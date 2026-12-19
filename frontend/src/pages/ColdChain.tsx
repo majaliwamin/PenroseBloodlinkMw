@@ -1,16 +1,18 @@
 import { useState } from 'react';
 import { useApi } from '../lib/useApi';
 import { useAuth, hasRole } from '../lib/auth';
-import { apiPost, errorMessage } from '../lib/api';
+import { apiPost, apiPatch, errorMessage } from '../lib/api';
 import { dateTime, statusLabel, mm } from '../lib/format';
 import { Icon } from '../components/Icons';
 import { LineChart } from '../components/LineChart';
-import { Banner, Card, ErrorState, Loading, StatusPill, Toast } from '../components/ui';
+import { Banner, Card, ErrorState, Field, Loading, Modal, StatusPill, Toast } from '../components/ui';
 
 interface Compartment {
   id: string; aircraft_id: string; aircraft_code: string; aircraft_status: string; code: string; label: string; product: string;
   sensor_id: string; sensor_model: string; min_c: number; max_c: number; target_c: number; current_temp_c: number | null;
   sensor_connected: boolean; last_reading_at: string; agitation: boolean; note: string; status: string; within_range: boolean;
+  sensor_manufacturer?: string; sensor_serial?: string; sensor_firmware?: string; calibration_status?: string;
+  calibration_certificate?: string; calibrated_at?: string; calibration_due_at?: string; power_status?: string; agitation_status?: string;
   readings: { id: string; at: string; temp_c: number | null; connected: boolean; source: string }[];
 }
 interface ColdResponse { compartments: Compartment[]; all_normal: boolean; generated_at: string; disclaimer: string }
@@ -25,6 +27,7 @@ export function ColdChainPage() {
   const [toast, setToast] = useState<{ msg: string; tone: 'info' | 'error' | 'ok' } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  const [evidenceFor, setEvidenceFor] = useState<Compartment | null>(null);
   const [minV, setMinV] = useState('');
   const [maxV, setMaxV] = useState('');
 
@@ -109,6 +112,7 @@ export function ColdChainPage() {
                 ) : (
                   <div className="btn-row">
                     <button className="btn btn-sm" onClick={() => { setEditing(c.id); setMinV(String(c.min_c)); setMaxV(String(c.max_c)); }}>Edit demo thresholds</button>
+                    {canSim && <button className="btn btn-sm" onClick={() => setEvidenceFor(c)}>Sensor &amp; calibration evidence</button>}
                   </div>
                 )
               )}
@@ -131,8 +135,65 @@ export function ColdChainPage() {
       </div>
 
       <p className="page-note"><Icon name="info" size={14} /> Readings, excursions and sensor faults are DEMO values produced by the demo adapter. A real sensor adapter posts readings to <span className="mono">/api/cold-chain/ingest</span>.</p>
+      {evidenceFor && <CompartmentEvidenceModal compartment={evidenceFor} onClose={() => setEvidenceFor(null)} onDone={(msg) => { setEvidenceFor(null); setToast({ msg, tone: 'ok' }); reload(); }} />}
       {toast && <Toast message={toast.msg} tone={toast.tone} onDone={() => setToast(null)} />}
       {void mm}
     </div>
+  );
+}
+
+
+
+function CompartmentEvidenceModal({ compartment, onClose, onDone }: {
+  compartment: Compartment; onClose: () => void; onDone: (message: string) => void;
+}) {
+  const [manufacturer, setManufacturer] = useState(compartment.sensor_manufacturer ?? '');
+  const [serial, setSerial] = useState(compartment.sensor_serial ?? '');
+  const [firmware, setFirmware] = useState(compartment.sensor_firmware ?? '');
+  const [calibration, setCalibration] = useState(compartment.calibration_status ?? 'NOT_VERIFIED');
+  const [certificate, setCertificate] = useState(compartment.calibration_certificate ?? '');
+  const [calibratedAt, setCalibratedAt] = useState(compartment.calibrated_at ?? '');
+  const [dueAt, setDueAt] = useState(compartment.calibration_due_at ?? '');
+  const [power, setPower] = useState(compartment.power_status ?? 'NOT_VERIFIED');
+  const [agitation, setAgitation] = useState(compartment.agitation_status ?? (compartment.product === 'PLATELETS' ? 'NOT_VERIFIED' : 'NOT_APPLICABLE'));
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setBusy(true);
+    try {
+      await apiPatch('/cold-chain/' + compartment.id + '/evidence', {
+        sensor_manufacturer: manufacturer, sensor_serial: serial, sensor_firmware: firmware,
+        calibration_status: calibration, calibration_certificate: certificate,
+        calibrated_at: calibratedAt, calibration_due_at: dueAt,
+        power_status: power, agitation_status: agitation,
+      });
+      onDone('Compartment evidence saved. Physical sensor, calibration and actuator performance still require independent verification.');
+    } catch (err) { setError(errorMessage(err)); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <Modal title={'Sensor evidence — ' + compartment.aircraft_code + ' / ' + compartment.code} onClose={onClose} wide>
+      <form className="form-grid two" onSubmit={submit}>
+        <Field label="Sensor manufacturer"><input value={manufacturer} onChange={(e) => setManufacturer(e.target.value)} /></Field>
+        <Field label="Sensor serial number"><input value={serial} onChange={(e) => setSerial(e.target.value)} /></Field>
+        <Field label="Sensor firmware"><input value={firmware} onChange={(e) => setFirmware(e.target.value)} /></Field>
+        <Field label="Calibration status"><select value={calibration} onChange={(e) => setCalibration(e.target.value)}><option value="NOT_VERIFIED">Not verified</option><option value="VALID">Valid</option><option value="EXPIRED">Expired</option><option value="FAILED">Failed</option></select></Field>
+        <Field label="Calibration certificate reference"><input value={certificate} onChange={(e) => setCertificate(e.target.value)} /></Field>
+        <Field label="Calibrated at (ISO-8601)"><input value={calibratedAt} onChange={(e) => setCalibratedAt(e.target.value)} placeholder="2026-12-01T10:00:00Z" /></Field>
+        <Field label="Calibration due (ISO-8601)"><input value={dueAt} onChange={(e) => setDueAt(e.target.value)} placeholder="2027-12-01T10:00:00Z" /></Field>
+        <Field label="Compartment power status"><select value={power} onChange={(e) => setPower(e.target.value)}><option value="NOT_VERIFIED">Not verified</option><option value="OPERATIONAL">Operational</option><option value="FAULT">Fault</option></select></Field>
+        <Field label="Agitation status"><select value={agitation} onChange={(e) => setAgitation(e.target.value)}><option value="NOT_VERIFIED">Not verified</option><option value="OPERATIONAL">Operational</option><option value="FAULT">Fault</option><option value="NOT_APPLICABLE">Not applicable</option></select></Field>
+        <p className="hint span-2">Only enter values supported by calibration certificates and witnessed hardware tests. This form records evidence metadata; it does not calibrate or test a physical device.</p>
+        {error && <div className="form-error span-2"><Icon name="alertCircle" size={15} /> {error}</div>}
+        <div className="modal-actions span-2">
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save sensor evidence'}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
