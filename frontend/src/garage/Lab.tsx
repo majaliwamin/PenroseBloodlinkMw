@@ -1,3 +1,4 @@
+import {defaults,type Study} from './engineering';
 import {useEffect,useState} from 'react';
 import {apiGet,apiPost,errorMessage} from '../lib/api';
 import {useApi} from '../lib/useApi';
@@ -5,7 +6,7 @@ import {useAuth} from '../lib/auth';
 import {standard,example,simulate,PARTS,type Assembly,type PartId,type Edit} from './model';
 
 type Review={checks:string[];notes:string;disposition:'Not reviewed'|'Review noted'|'Question raised'};
-type Design={parts:Assembly;scenario:typeof example;reviews:Record<string,Review>};
+type Design={study?:Study;parts:Assembly;scenario:typeof example;reviews:Record<string,Review>};
 type Revision={project:string;revision:number;author:string;saved:string;title:string};
 export function useLaboratory(id:string, reviews:Design['reviews'], replace:(r:Design['reviews'])=>void){
   const {user}=useAuth();
@@ -18,7 +19,8 @@ export function useLaboratory(id:string, reviews:Design['reviews'], replace:(r:D
   const [message,status]=useState('');
   const [busy,setBusy]=useState(false);
   const [saved,setSaved]=useState('');
-  const design={parts,scenario,reviews};
+  const [study,setStudy]=useState(defaults);
+  const design={parts,scenario,reviews,study};
   const fingerprint=JSON.stringify({title,design});
   const dirty=saved!==fingerprint;
   async function save(copy=false){
@@ -34,8 +36,8 @@ export function useLaboratory(id:string, reviews:Design['reviews'], replace:(r:D
     try{
       const d=row?await apiGet<Design>('/garage/'+row.project+'/'+row.revision):{parts:standard(),scenario:example,reviews:{}};
       const name=row?.title??'New design';
-      setParts(d.parts);setScenario(d.scenario);replace(d.reviews);setTitle(name);setBase(row??null);
-      setSaved(row?JSON.stringify({title:name,design:{parts:d.parts,scenario:d.scenario,reviews:d.reviews}}):'');status(row?'Opened revision '+row.revision:'New draft');
+      setStudy(d.study??defaults);setParts(d.parts);setScenario(d.scenario);replace(d.reviews);setTitle(name);setBase(row??null);
+      setSaved(row?JSON.stringify({title:name,design:{parts:d.parts,scenario:d.scenario,reviews:d.reviews,study:d.study??defaults}}):'');status(row?'Opened revision '+row.revision:'New draft');
     }catch(e){status(errorMessage(e))}finally{setBusy(false)}
   }
   const bar=<section className="card lab-bar">
@@ -49,7 +51,7 @@ export function useLaboratory(id:string, reviews:Design['reviews'], replace:(r:D
     <button className="btn" disabled={busy||!title.trim()} onClick={()=>save(true)}>Save copy</button></>:<span>Local sandbox · Database saves require Admin or Dr. Majaliwa and an aircraft record.</span>}
     <span role="status">{history.error||message} {dirty?' · Unsaved draft':' · In database'}</span>
   </section>;
-  return {parts,setParts,scenario,setScenario,bar,design,dirty,busy};
+  return {study,setStudy,parts,setParts,scenario,setScenario,bar,design,dirty,busy};
 }
 type Lab=ReturnType<typeof useLaboratory>;
 export function Tools({lab,id}:{lab:Lab;id:PartId}){
