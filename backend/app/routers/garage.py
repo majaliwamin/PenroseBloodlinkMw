@@ -49,7 +49,23 @@ class Scenario(Strict):
     payload: float = Field(ge=0, le=100000)
 
 
+class Study(Strict):
+    mm: float = Field(ge=0.0001, le=100000)
+    speed: float = Field(ge=0, le=100000)
+    wind: float = Field(ge=0, le=100000)
+    density: float = Field(ge=0.0001, le=100000)
+    cd: float = Field(ge=0.0001, le=100000)
+    area: float = Field(ge=0.0001, le=100000)
+    span: float = Field(ge=0.0001, le=100000)
+    width: float = Field(ge=0.0001, le=100000)
+    height: float = Field(ge=0.0001, le=100000)
+    force: float = Field(ge=0.0001, le=100000)
+    modulus: float = Field(ge=0.0001, le=100000)
+    yieldMPa: float = Field(ge=0.0001, le=100000)
+
+
 class Design(Strict):
+    study: Study | None = None
     parts: dict[str, Component]
     scenario: Scenario
     reviews: dict[str, Review]
