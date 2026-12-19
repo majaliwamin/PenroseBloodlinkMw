@@ -59,11 +59,35 @@ def record_custody(body: CustodyEventIn, db: Session = Depends(get_db),
             raise HTTPException(status_code=404, detail="Blood unit not found.")
         if mission and mission.destination_id != user.hospital_id:
             raise HTTPException(status_code=404, detail="Mission not found.")
+    if mission and not db.query(m.MissionUnit).filter(
+        m.MissionUnit.mission_id == mission.id, m.MissionUnit.unit_id == unit.id
+    ).first():
+        raise HTTPException(status_code=409, detail="The blood unit is not listed on this mission manifest.")
     allowed = {"PACKED", "SEALED", "RELEASED_TO_COURIER", "HANDOVER_AT_DESTINATION",
                "SEAL_VERIFIED", "TEMPERATURE_REVIEWED", "RECEIVED", "REJECTED_AT_RECEIPT"}
     event_type = body.event_type.upper()
     if event_type not in allowed:
         raise HTTPException(status_code=422, detail=f"event_type must be one of: {', '.join(sorted(allowed))}.")
+    previous_events = db.query(m.CustodyEvent).filter(
+        m.CustodyEvent.unit_id == unit.id,
+        m.CustodyEvent.mission_id == (mission.id if mission else ""),
+    ).order_by(m.CustodyEvent.occurred_at.asc()).all()
+    completed_steps = {event.event_type for event in previous_events}
+    prerequisites = {
+        "PACKED": set(),
+        "SEALED": {"PACKED"},
+        "RELEASED_TO_COURIER": {"SEALED"},
+        "HANDOVER_AT_DESTINATION": {"RELEASED_TO_COURIER"},
+        "SEAL_VERIFIED": {"HANDOVER_AT_DESTINATION"},
+        "TEMPERATURE_REVIEWED": {"HANDOVER_AT_DESTINATION"},
+        "RECEIVED": {"HANDOVER_AT_DESTINATION", "SEAL_VERIFIED", "TEMPERATURE_REVIEWED"},
+        "REJECTED_AT_RECEIPT": {"HANDOVER_AT_DESTINATION"},
+    }
+    missing = prerequisites[event_type] - completed_steps
+    if missing:
+        raise HTTPException(status_code=409, detail=f"Custody sequence incomplete. Record first: {', '.join(sorted(missing))}.")
+    if event_type in completed_steps:
+        raise HTTPException(status_code=409, detail=f"Custody event {event_type} has already been recorded for this unit and mission.")
     occurred_at = body.occurred_at or now_iso()
     if not parse_iso(occurred_at):
         raise HTTPException(status_code=422, detail="occurred_at must be an ISO-8601 timestamp.")
@@ -95,6 +119,10 @@ def get_custody(unit_ref: str, db: Session = Depends(get_db),
     rows = db.query(m.CustodyEvent).filter(m.CustodyEvent.unit_id == unit.id).order_by(
         m.CustodyEvent.occurred_at.asc(), m.CustodyEvent.recorded_at.asc()
     ).all()
+    if user.role == ROLE_HOSPITAL_CLINICIAN:
+        rows = [event for event in rows if not event.mission_id or (
+            (linked := db.get(m.Mission, event.mission_id)) is not None and linked.destination_id == user.hospital_id
+        )]
     return {"unit_ref": unit.unit_code, "events": [
         {"id": x.id, "mission_id": x.mission_id, "event_type": x.event_type, "actor": x.actor_name,
          "facility_id": x.facility_id, "seal_id": x.seal_id, "occurred_at": x.occurred_at,
