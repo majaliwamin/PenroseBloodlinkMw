@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useApi } from '../lib/useApi';
 import { useAuth, hasRole } from '../lib/auth';
 import { apiPost, apiPatch, errorMessage } from '../lib/api';
-import { dateTime, statusLabel, mm } from '../lib/format';
+import { statusLabel, mm } from '../lib/format';
 import { Icon } from '../components/Icons';
 import { LineChart } from '../components/LineChart';
 import { Card, ErrorState, Field, Loading, Modal, StatusPill, Toast } from '../components/ui';
@@ -78,7 +78,7 @@ export function ColdChainPage() {
                   <div className="cold-card-title">{c.label}</div>
                   <div className="sub-text">{c.aircraft_code} · Compartment {c.code} · Sensor <span className="mono">{c.sensor_id}</span></div>
                 </div>
-                <StatusPill status={statusLabel(c.status)} tone={STATUS_TONE[c.status] ?? 'neutral'} />
+                <StatusPill status="NO SENSOR" tone="warn" />
               </div>
 
               <div className="cold-card-value">
