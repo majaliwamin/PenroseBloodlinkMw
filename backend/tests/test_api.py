@@ -686,6 +686,11 @@ def test_blood_unit_custody_events_are_traceable_and_scoped(client):
     admin = auth(client, "admin")
     units = client.get("/api/inventory", headers=admin).json()["units"]
     unit = units[0]
+    packed = client.post("/api/evidence/custody", headers=admin, json={
+        "unit_ref": unit["unit_code"], "event_type": "PACKED",
+        "facility_id": "BANK-BT", "note": "Test pack event",
+    })
+    assert packed.status_code == 201
     created = client.post("/api/evidence/custody", headers=admin, json={
         "unit_ref": unit["unit_code"], "event_type": "SEALED",
         "facility_id": "BANK-BT", "seal_id": "SEAL-TEST-001",
