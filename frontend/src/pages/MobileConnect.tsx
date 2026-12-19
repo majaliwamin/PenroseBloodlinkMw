@@ -9,7 +9,7 @@ export function MobileConnectPage() {
   const [error, setError] = useState('');
   const [connected, setConnected] = useState(false);
   const [control, setControl] = useState({ pitch: 0, roll: 0 });
-  const controlRef = useRef({ pitch: 0, roll: 0 });
+  const controlRef = useRef({ pitch: 0, roll: 0, throttle: 0 });
   const [latest, setLatest] = useState<{ latitude: number; longitude: number; altitude: number | null } | null>(null);
   const watch = useRef<number | null>(null);
   const token = useRef('');
@@ -54,7 +54,7 @@ export function MobileConnectPage() {
             horizontal_accuracy_m: c.accuracy, vertical_accuracy_m: c.altitudeAccuracy,
             speed_mps: c.speed, gps_heading_deg: c.heading,
             device_heading_deg: o.alpha, pitch_deg: controlRef.current.pitch !== 0 ? controlRef.current.pitch * 30 : o.beta, roll_deg: controlRef.current.roll !== 0 ? controlRef.current.roll * 30 : o.gamma,
-            acceleration_x_mps2: a.x, acceleration_y_mps2: a.y, acceleration_z_mps2: a.z,
+            acceleration_x_mps2: a.x, acceleration_y_mps2: a.y, acceleration_z_mps2: controlRef.current.throttle !== 0 ? controlRef.current.throttle * 3 : a.z,
             captured_at_ms: Date.now(), source: 'PHONE_BROWSER_GPS',
           };
           setLatest({ latitude: c.latitude, longitude: c.longitude, altitude: c.altitude });
@@ -98,8 +98,10 @@ export function MobileConnectPage() {
           <button onPointerDown={()=>{controlRef.current.roll=-1;setControl({...controlRef.current});}} onPointerUp={()=>{controlRef.current.roll=0;setControl({...controlRef.current});}} onPointerLeave={()=>{controlRef.current.roll=0;setControl({...controlRef.current});}}>LEFT</button>
           <button onPointerDown={()=>{controlRef.current.pitch=-1;setControl({...controlRef.current});}} onPointerUp={()=>{controlRef.current.pitch=0;setControl({...controlRef.current});}} onPointerLeave={()=>{controlRef.current.pitch=0;setControl({...controlRef.current});}}>BACK</button>
           <button onPointerDown={()=>{controlRef.current.roll=1;setControl({...controlRef.current});}} onPointerUp={()=>{controlRef.current.roll=0;setControl({...controlRef.current});}} onPointerLeave={()=>{controlRef.current.roll=0;setControl({...controlRef.current});}}>RIGHT</button>
+          <button onPointerDown={()=>{controlRef.current.throttle=1;setControl({...controlRef.current});}} onPointerUp={()=>{controlRef.current.throttle=0;setControl({...controlRef.current});}} onPointerLeave={()=>{controlRef.current.throttle=0;setControl({...controlRef.current});}}>CLIMB</button>
+          <button onPointerDown={()=>{controlRef.current.throttle=-1;setControl({...controlRef.current});}} onPointerUp={()=>{controlRef.current.throttle=0;setControl({...controlRef.current});}} onPointerLeave={()=>{controlRef.current.throttle=0;setControl({...controlRef.current});}}>DESCEND</button>
         </div>
-        <small>Active input: {control.pitch>0?"Forward":control.pitch<0?"Reverse":control.roll<0?"Left":control.roll>0?"Right":"Neutral"}</small>
+        <small>Active input: {control.pitch>0?"Forward":control.pitch<0?"Reverse":control.roll<0?"Left":control.roll>0?"Right":control.throttle>0?"Climb":control.throttle<0?"Descend":"Neutral"}</small>
       </section>}
       {connected && <p className="mobile-connect-help">Keep this page open, allow location access and keep the phone online. The remote controls a software simulation only.</p>}
       {!connected && !error && <p className="mobile-connect-help">This one-time pairing code expires shortly and can only be used once.</p>}
