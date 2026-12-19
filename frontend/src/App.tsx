@@ -16,6 +16,7 @@ import { ReportsPage } from './pages/Reports';
 import { AdministrationPage } from './pages/Administration';
 import { EvidenceCenterPage } from './pages/EvidenceCenter';
 import { MobileSimulatorPage } from './pages/MobileSimulator';
+import { MobileConnectPage } from './pages/MobileConnect';
 
 function RequireAuth() {
   const { user, loading, publicDemo, developmentMode } = useAuth();
@@ -45,6 +46,7 @@ export function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<LoginRoute />} />
+          <Route path="/mobile-connect" element={<MobileConnectPage />} />
           <Route element={<RequireAuth />}>
             <Route path="/" element={<DashboardPage />} />
             <Route path="/inventory" element={<BloodInventoryPage />} />
