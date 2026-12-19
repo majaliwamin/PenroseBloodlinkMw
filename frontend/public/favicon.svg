@@ -1,15 +1,43 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 6 100 100" role="img" aria-labelledby="title">
+  <title id="title">Penrose BloodlinkMw — impossible triangle and blood drop</title>
   <defs>
-    <linearGradient id="fvA" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f1f4f7"/><stop offset="0.55" stop-color="#b8c1cb"/><stop offset="1" stop-color="#7c8792"/></linearGradient>
-    <linearGradient id="fvB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d5dbe2"/><stop offset="1" stop-color="#8a95a1"/></linearGradient>
-    <linearGradient id="fvC" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6eaee"/><stop offset="1" stop-color="#697481"/></linearGradient>
-    <linearGradient id="fvDrop" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ef4b57"/><stop offset="1" stop-color="#b3162a"/></linearGradient>
+    <linearGradient id="face-light" x1="0" y1="0" x2="0.25" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.48" stop-color="#e4e9f3"/>
+      <stop offset="1" stop-color="#a2afc5"/>
+    </linearGradient>
+    <linearGradient id="face-mid" x1="0" y1="0" x2="1" y2="0.85">
+      <stop offset="0" stop-color="#e6eafa"/>
+      <stop offset="0.55" stop-color="#a4aec5"/>
+      <stop offset="1" stop-color="#63718c"/>
+    </linearGradient>
+    <linearGradient id="face-dark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7e8ca8"/>
+      <stop offset="0.52" stop-color="#495870"/>
+      <stop offset="1" stop-color="#919fba"/>
+    </linearGradient>
+    <linearGradient id="drop" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#ff717c"/>
+      <stop offset="0.55" stop-color="#e5364b"/>
+      <stop offset="1" stop-color="#a30f2c"/>
+    </linearGradient>
   </defs>
-  <polygon points="60,8 112,98 8,98" fill="#0f1330"/>
-  <polygon points="10,98 32,88 88,88 110,98" fill="url(#fvB)" stroke="#4d5864" stroke-width="1.4"/>
-  <polygon points="60,10 60,42 32,88 10,98" fill="url(#fvC)" stroke="#4d5864" stroke-width="1.4"/>
-  <polygon points="60,10 110,98 88,88 60,42" fill="url(#fvA)" stroke="#4d5864" stroke-width="1.4"/>
-  <path d="M60 46 C60 46 75 64 75 74 A15 15 0 1 1 45 74 C45 64 60 46 60 46 Z" fill="url(#fvDrop)"/>
-  <rect x="52" y="72.8" width="16" height="4.4" rx="1.4" fill="#fff"/>
-  <rect x="57.8" y="67" width="4.4" height="16" rx="1.4" fill="#fff"/>
+  <!-- Three hooked faces, rotated by 120 degrees about (60,65).
+       Each face passes one corner and terminates behind the next; the
+       cyclic occlusion creates the impossible tribar, not a flat outline. -->
+  <g stroke="#303d56" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round">
+    <polygon points="52.206,18.5 67.794,18.5 104.167,81.5 37.772,81.5 40.947,76 79.053,76 85.403,76" fill="url(#face-light)"/>
+    <polygon points="104.167,81.5 96.373,95 23.627,95 56.825,37.5 60,43 40.947,76 37.772,81.5" fill="url(#face-mid)"/>
+    <polygon points="23.627,95 15.833,81.5 52.206,18.5 85.403,76 79.053,76 60,43 56.825,37.5" fill="url(#face-dark)"/>
+  </g>
+  <g fill="none" stroke="#fff" stroke-width="0.65" stroke-linecap="round" stroke-linejoin="round" opacity=".62">
+    <path d="M54 20.2H66.8L101.8 80"/>
+    <path d="M102.3 83.1L95.4 93.5H25.9"/>
+    <path d="M17.7 81.5L52.3 21.7"/>
+  </g>
+  <!-- Medical symbol occupies the negative-space opening, preserving
+       the three visible impossible joints. -->
+  <path d="M60 50.5C60 50.5 68.5 61.8 68.5 66.5a8.5 8.5 0 1 1-17 0C51.5 61.8 60 50.5 60 50.5Z" fill="url(#drop)" stroke="#96112b" stroke-width=".65"/>
+  <path d="M56 61.7q-2 3.1-1.3 5.6" fill="none" stroke="#ffbbc1" stroke-width="1" stroke-linecap="round"/>
+  <path d="M54.9 66.3h3.6v-3.6h3v3.6h3.6v3h-3.6v3.6h-3v-3.6h-3.6Z" fill="#fff" transform="translate(0 -1.9)"/>
 </svg>
