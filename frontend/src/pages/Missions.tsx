@@ -4,7 +4,7 @@ import { useAuth, hasRole } from '../lib/auth';
 import { apiPost, errorMessage } from '../lib/api';
 import { clockTime, dateOnly, dateTime, statusLabel, PRODUCT_SHORT, pct } from '../lib/format';
 import { Icon } from '../components/Icons';
-import { Banner, Card, EmptyState, ErrorState, Loading, Modal, StatusPill, Toast } from '../components/ui';
+import { Card, EmptyState, ErrorState, Loading, Modal, StatusPill, Toast } from '../components/ui';
 
 interface MissionBrief {
   id: string; ref: string; request_ref: string | null; aircraft_id: string; aircraft_code: string;
@@ -46,12 +46,7 @@ export function MissionsPage() {
   const notify = (msg: string, tone: 'info' | 'error' | 'ok' = 'ok') => setToast({ msg, tone });
 
   return (
-    <div className="page">
-      <Banner tone="danger">
-        <strong>Real flights are disabled.</strong> Missions move only through the labelled <strong>DEMO simulation</strong> controls, which change records in this database. The system is supervisory and never sends commands to an aircraft.
-      </Banner>
-
-      <Card
+    <div className="page"><Card
         title="Missions"
         actions={<button className="btn" onClick={reload}><Icon name="refresh" size={15} /> Refresh</button>}
         noPad
