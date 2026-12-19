@@ -67,10 +67,33 @@ export function MobileConnectPage() {
           if (!sent.ok) throw new Error('Phone telemetry session expired. Generate a new QR code.');
           setStatus('Connected · sending live phone measurements');
         };
-        if (!navigator.geolocation) throw new Error('This browser does not provide geolocation.');
-        watch.current = navigator.geolocation.watchPosition((p) => { lastPosition.current=p; void send(p).catch((e: unknown) => setError(e instanceof Error ? e.message : 'Telemetry upload failed.')); },
-          (e) => setError(e.message), { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
-        heartbeat.current = window.setInterval(() => { if (lastPosition.current) void send(lastPosition.current).catch((e: unknown) => setError(e instanceof Error ? e.message : 'Remote control update failed.')); }, 500);
+        if (navigator.geolocation) {
+          watch.current = navigator.geolocation.watchPosition((p) => {
+            lastPosition.current = p;
+            void send(p).catch((e: unknown) => setError(e instanceof Error ? e.message : 'Telemetry upload failed.'));
+          }, (e) => setStatus(`Paired · GPS unavailable (${e.message}); remote controls remain active`),
+          { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+        } else {
+          setStatus('Paired · GPS unavailable; remote controls active');
+        }
+        // Remote inputs are sent independently: GPS permission is not required to fly the software simulation.
+        heartbeat.current = window.setInterval(() => {
+          void fetch('/api/mobile-pairing/control', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token.current}` },
+            body: JSON.stringify({
+              pitch: controlRef.current.pitch,
+              roll: controlRef.current.roll,
+              climb: controlRef.current.throttle,
+              engine_started: controlRef.current.engineStarted,
+              throttle_pct: controlRef.current.throttlePct,
+              captured_at_ms: Date.now(),
+            }),
+          }).then((response) => {
+            if (!response.ok) throw new Error('Phone remote session expired. Generate a new QR code.');
+            setStatus('Connected · remote controls active');
+          }).catch((e: unknown) => setError(e instanceof Error ? e.message : 'Remote control update failed.'));
+        }, 200);
       } catch (e) { setStatus('Connection failed'); setError(e instanceof Error ? e.message : 'Unable to pair phone.'); }
     };
     void connect();

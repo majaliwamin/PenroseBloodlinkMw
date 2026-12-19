@@ -125,6 +125,38 @@ def _device_session(authorization: str | None) -> tuple[str, dict]:
 
 
 @router.post("/telemetry")
+class ControlIn(BaseModel):
+    pitch: float = Field(default=0, ge=-1, le=1)
+    roll: float = Field(default=0, ge=-1, le=1)
+    climb: float = Field(default=0, ge=-1, le=1)
+    engine_started: bool = False
+    throttle_pct: float = Field(default=0, ge=0, le=100)
+    captured_at_ms: int = Field(ge=0)
+
+
+@router.post("/control")
+def submit_control(body: ControlIn, authorization: str | None = Header(default=None)):
+    """Accept remote-control inputs independently of GPS availability."""
+    pair_id, item = _device_session(authorization)
+    record = {
+        **(item.get("latest") or {}),
+        "pitch_deg": body.pitch * 30,
+        "roll_deg": body.roll * 30,
+        "acceleration_z_mps2": body.climb * 3,
+        "engine_started": body.engine_started,
+        "throttle_pct": body.throttle_pct,
+        "control_captured_at_ms": body.captured_at_ms,
+        "control_received_at_ms": int(time.time() * 1000),
+        "control_source": "PHONE_REMOTE",
+    }
+    with _LOCK:
+        current = _SESSIONS.get(pair_id)
+        if current is None:
+            raise HTTPException(status_code=401, detail="Pairing session expired.")
+        current["latest"] = record
+    return {"accepted": True, "received_at_ms": record["control_received_at_ms"]}
+
+
 def submit_telemetry(body: TelemetryIn, authorization: str | None = Header(default=None)):
     pair_id, item = _device_session(authorization)
     record = body.model_dump()
