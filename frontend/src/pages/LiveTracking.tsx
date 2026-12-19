@@ -4,7 +4,7 @@ import { apiPost, errorMessage } from '../lib/api';
 import { clockTime, dateTime, statusLabel, timeAgo } from '../lib/format';
 import { Icon } from '../components/Icons';
 import { MapView, type MapRoute } from '../components/MapView';
-import { Banner, Card, ErrorState, Loading, StatusPill } from '../components/ui';
+import { Card, ErrorState, Loading, StatusPill } from '../components/ui';
 import { useState } from 'react';
 import { Toast } from '../components/ui';
 
@@ -52,10 +52,7 @@ export function LiveTrackingPage() {
   };
 
   return (
-    <div className="page">
-      <Banner tone="demo">{data.disclaimer} Adapters: {Object.entries(data.adapters).map(([k, v]) => `${k}=${v.join('/')}`).join(' · ')}</Banner>
-
-      <div className="tracking-grid">
+    <div className="page"><div className="tracking-grid">
         <Card title={<><span className="dot-green inline" /> Live map <span className="tag-demo">DEMO</span></>} noPad className="tracking-map-card">
           <div className="tracking-map-body">
             <MapView
