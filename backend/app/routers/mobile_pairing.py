@@ -11,8 +11,9 @@ from threading import RLock
 
 import qrcode
 from qrcode.image.svg import SvgPathImage
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
+from io import BytesIO
 
 from .. import models as m
 from ..security import get_current_user
@@ -67,7 +68,7 @@ def _session(pair_id: str) -> dict:
 
 
 @router.post("/create")
-def create_pairing(_user: m.User = Depends(get_current_user)):
+def create_pairing(request: Request, _user: m.User = Depends(get_current_user)):
     with _LOCK:
         _purge()
         pair_id = secrets.token_urlsafe(12)
@@ -79,8 +80,16 @@ def create_pairing(_user: m.User = Depends(get_current_user)):
             "latest": None, "samples": [], "connected_at": None,
         }
     # The pairing secret is placed in the URL fragment, which browsers do not send to the server.
-    return {"pair_id": pair_id, "pairing_code": code, "expires_in_seconds": _PAIR_TTL,
-            "connect_path": f"/mobile-connect#code={code}"}
+    connect_url = f"{str(request.base_url).rstrip('/')}/mobile-connect#code={code}"
+    qr = qrcode.QRCode(box_size=7, border=3)
+    qr.add_data(connect_url)
+    qr.make(fit=True)
+    image = qr.make_image(image_factory=SvgPathImage)
+    buffer = BytesIO()
+    image.save(buffer)
+    qr_svg = base64.b64encode(buffer.getvalue()).decode("ascii")
+    return {"pair_id": pair_id, "expires_in_seconds": _PAIR_TTL,
+            "connect_url": connect_url, "qr_svg_data": f"data:image/svg+xml;base64,{qr_svg}"}
 
 
 @router.post("/connect")
