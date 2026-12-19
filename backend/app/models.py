@@ -171,6 +171,10 @@ class CompartmentReading(Base):
     temp_c: Mapped[float | None] = mapped_column(Float, nullable=True)
     sensor_connected: Mapped[int] = mapped_column(Integer, default=1)
     source: Mapped[str] = mapped_column(Text, default="demo")
+    sensor_sequence: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    device_timestamp: Mapped[str] = mapped_column(Text, default="")
+    server_received_at: Mapped[str] = mapped_column(Text, default="")
+    quality_flag: Mapped[str] = mapped_column(Text, default="UNVERIFIED")
 
 
 class Mission(Base):
