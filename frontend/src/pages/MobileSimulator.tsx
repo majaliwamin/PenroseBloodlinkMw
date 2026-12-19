@@ -59,7 +59,6 @@ export function MobileSimulatorPage() {
   const map = routePoints.length ? mapGeometry(routePoints) : null;
   const routeCoordinateKey = routePoints.map(p=>coordinateKey(p.latitude,p.longitude)).join("|");
   useEffect(() => {
-    let active = true;
     const missing = [...new Map(routePoints.map(p => [coordinateKey(p.latitude,p.longitude), p])).entries()]
       .filter(([key]) => !elevationCache.has(key));
     const loadElevations = async () => {
@@ -70,18 +69,23 @@ export function MobileSimulatorPage() {
           const url = new URL("https://api.open-meteo.com/v1/elevation");
           url.searchParams.set("latitude", batch.map(([,p])=>p.latitude).join(","));
           url.searchParams.set("longitude", batch.map(([,p])=>p.longitude).join(","));
-          const response = await fetch(url.toString());
-          if (!response.ok) throw new Error("Terrain elevation lookup failed");
-          const data = await response.json() as { elevation?: number[] };
-          (data.elevation || []).forEach((value,index) => {
-            if (Number.isFinite(value)) elevationCache.set(batch[index][0], value);
+          const response = await fetch(url.toString(), { headers: { Accept: "application/json" } });
+          if (!response.ok) throw new Error("Terrain elevation service returned HTTP " + response.status);
+          const data = await response.json() as { elevation?: number[]; error?: boolean; reason?: string };
+          if (!Array.isArray(data.elevation)) throw new Error(data.reason || "Terrain elevation response was incomplete");
+          data.elevation.forEach((value,index) => {
+            if (Number.isFinite(value) && batch[index]) elevationCache.set(batch[index][0], value);
           });
-        } catch { /* Never display uncorrected sea-level altitude as AGL. */ }
+          // Publish each batch immediately. A moving GPS route must not cancel
+          // the state update for earlier terrain lookups.
+          setGroundElevations(previous => ({...previous, ...Object.fromEntries(elevationCache.entries())}));
+        } catch (e) {
+          console.warn("Penrose terrain elevation lookup failed:", e);
+        }
       }
-      if (active) setGroundElevations(Object.fromEntries(elevationCache.entries()));
+      setGroundElevations(previous => ({...previous, ...Object.fromEntries(elevationCache.entries())}));
     };
     void loadElevations();
-    return () => { active = false; };
   }, [routeCoordinateKey]);
   const distances = routePoints.map((p,i)=>i===0?0:haversine(routePoints[i-1],p));
   const cumulative = distances.reduce<number[]>((a,d)=>[...a,(a[a.length-1]||0)+d],[]);
