@@ -55,10 +55,10 @@ def record_custody(body: CustodyEventIn, db: Session = Depends(get_db),
     unit = _find_unit(db, body.unit_ref)
     mission = _find_mission(db, body.mission_ref) if body.mission_ref else None
     if user.role == ROLE_HOSPITAL_CLINICIAN:
-        if not user.hospital_id or unit.location_id not in {user.hospital_id, "BANK-BT", "PB001", "PB002"}:
-            raise HTTPException(status_code=404, detail="Blood unit not found.")
-        if mission and mission.destination_id != user.hospital_id:
+        if not user.hospital_id or not mission or mission.destination_id != user.hospital_id:
             raise HTTPException(status_code=404, detail="Mission not found.")
+        if unit.location_id not in {user.hospital_id, "BANK-BT", "PB001", "PB002"}:
+            raise HTTPException(status_code=404, detail="Blood unit not found.")
     if mission and not db.query(m.MissionUnit).filter(
         m.MissionUnit.mission_id == mission.id, m.MissionUnit.unit_id == unit.id
     ).first():
@@ -68,6 +68,10 @@ def record_custody(body: CustodyEventIn, db: Session = Depends(get_db),
     event_type = body.event_type.upper()
     if event_type not in allowed:
         raise HTTPException(status_code=422, detail=f"event_type must be one of: {', '.join(sorted(allowed))}.")
+    if user.role == ROLE_HOSPITAL_CLINICIAN and event_type not in {
+        "HANDOVER_AT_DESTINATION", "SEAL_VERIFIED", "TEMPERATURE_REVIEWED", "RECEIVED", "REJECTED_AT_RECEIPT"
+    }:
+        raise HTTPException(status_code=403, detail="Hospital clinicians may record destination handover and receipt evidence only.")
     previous_events = db.query(m.CustodyEvent).filter(
         m.CustodyEvent.unit_id == unit.id,
         m.CustodyEvent.mission_id == (mission.id if mission else ""),
