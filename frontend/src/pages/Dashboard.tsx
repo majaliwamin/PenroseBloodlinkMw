@@ -151,10 +151,7 @@ export function DashboardPage() {
                   <div className="cold-value">
                     — <span>°C</span>
                   </div>
-                  <div className={`cold-range ${c.within_range ? 'ok' : 'bad'}`}>
-                    <span className="check-dot"><Icon name={c.within_range ? 'checkCircle' : 'alertCircle'} size={16} /></span>
-                    {c.within_range ? `Within range (${c.min_c % 1 === 0 ? c.min_c.toFixed(0) : c.min_c}–${c.max_c % 1 === 0 ? c.max_c.toFixed(0) : c.max_c}°C)` : `Out of range (${c.min_c}–${c.max_c}°C)`}
-                  </div>
+                  <div className="cold-range">No physical sensor connected</div>
                   <LineChart points={c.readings.filter((reading) => reading.source === 'physical')} domain={dom.domain} ticks={dom.ticks} color={color} height={104} />
                 </div>
               );
