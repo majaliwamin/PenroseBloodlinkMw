@@ -1,0 +1,11 @@
+[Unit]
+Description=Penrose BloodlinkMw database backup
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=penrose
+Group=penrose
+WorkingDirectory=/opt/penrose
+EnvironmentFile=/etc/penrose/backup.env
+ExecStart=/usr/bin/python3 /opt/penrose/scripts/backup.py

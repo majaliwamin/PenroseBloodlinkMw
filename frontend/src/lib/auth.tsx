@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { apiGet, apiPost, getToken, setToken, type User } from './api';
+import { apiGet, apiPost, setToken, type AuthOptions, type User } from './api';
 
 interface AuthContextValue {
   user: User | null;
@@ -12,21 +12,25 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState<boolean>(() => !!getToken());
+  const [loading, setLoading] = useState(true);
 
   const logout = useCallback(() => {
+    if (user) {
+      void apiPost('/auth/logout', {}).catch((error: unknown) => {
+        console.warn('Server-side logout failed; clearing this browser session locally.', error);
+      });
+    }
     setToken(null);
     setUser(null);
-  }, []);
+  }, [user]);
 
   useEffect(() => {
-    const token = getToken();
-    if (!token) {
-      setLoading(false);
-      return;
-    }
     let alive = true;
-    apiGet<User>('/auth/me')
+    apiGet<AuthOptions>('/auth/options')
+      .then((options) => {
+        if (options.auth_mode === 'oidc') setToken(null);
+        return apiGet<User>('/auth/me');
+      })
       .then((u) => {
         if (alive) setUser(u);
       })

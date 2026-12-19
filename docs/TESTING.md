@@ -1,24 +1,23 @@
 # Testing and verification evidence
 
-All checks below were run on the build machine (Windows, Git Bash, Python 3.14.7, Node 24). Results are stated only where the check was actually observed.
+Results are stated only where the check was actually observed. The repository CI workflow runs backend tests on SQLite and PostgreSQL, frontend tests and a production build; pull requests also run dependency review, and CodeQL runs on pushes, pull requests and a weekly schedule.
 
 ## Automated checks
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Backend API tests (pytest, 19 tests) on SQLite | `cd backend && ./.venv/Scripts/python.exe -m pytest` | **19 passed** (1 third-party deprecation warning from FastAPI's TestClient about `httpx`) |
-| Backend API tests (pytest, 19 tests) on PostgreSQL 16.11 | `DATABASE_URL=postgresql+psycopg://bloodlinkmw:bloodlinkmw@127.0.0.1:5432/bloodlinkmw_test ./.venv/Scripts/python.exe -m pytest` | **19 passed** (same warning), no SQL changes needed |
-| Migrations on PostgreSQL 16.11 | `DATABASE_URL=postgresql+psycopg://bloodlinkmw:bloodlinkmw@127.0.0.1:5432/bloodlinkmw` + `run_migrations(engine)` | `001_initial`, `002_ai_acknowledgements` applied; 16 tables in `public` |
-| Live smoke test against the server on PostgreSQL 16.11 | `./backend/.venv/Scripts/python.exe scripts/smoke.py http://127.0.0.1:8011` | **51/51 checks passed** (exit 0); `/api/health` reported `db_target: PostgreSQL (production / staging)` |
-| Frontend type check | `cd frontend && npx tsc -b` | exit 0 |
-| Frontend unit tests (vitest, 4 tests for format helpers) | `cd frontend && npx vitest run` | **4 passed** |
-| Frontend production build | `cd frontend && npm run build` | built `frontend/dist` (tsc -b + vite build) |
-| Live smoke test against the running server | `./backend/.venv/Scripts/python.exe scripts/smoke.py http://127.0.0.1:8010` | **51/51 checks passed** (exit 0) |
+| Backend API tests on SQLite | `cd backend && python -m pytest` | **25 passed**, 1 PostgreSQL-only concurrency test skipped |
+| Backend API tests on PostgreSQL 16 | `DATABASE_URL=postgresql+psycopg://... python -m pytest` | **26 passed**, including concurrent active-aircraft assignment |
+| Frontend unit tests | `cd frontend && npm test` | **4 passed** |
+| Frontend production build | `cd frontend && npm run build` | Passed (TypeScript check + Vite build) |
+| Live smoke test | `python scripts/smoke.py <base_url>` | 55 checks, including readiness, audit-chain integrity and session revocation |
 
 ### What `backend/tests/test_api.py` covers
 
 - Reference dashboard values: KPIs 24 (+2), 1 of 2 drones, 3 (+1), 6 all connected; inventory table 14/8/12/6; recent missions order and labels; active mission PB-105 / PB001 / ETA 12 / 8.6 km; cold chain 4.1 °C and 22.8 °C; 4 alerts with 2 unread.
 - Inventory listing, registration role restriction, unit detail traceability, status change and audit.
+- Database-backed login throttling, logout token revocation, audit hash-chain tamper detection and readiness checks.
+- Consistent SQLite backup creation, private backup file permissions, optional retention pruning, and active mission uniqueness.
 - Delivery request creation (including clinician own-hospital restriction), review, cancel.
 - Mission workflow: create from approved request, manifest validation per compartment, approve, dispatch; **launch always 423 `REAL_FLIGHT_OPS_DISABLED`**; DEMO simulation steps; cancel releases units; advisory is read-only.
 - Aircraft: list, adapters (all disconnected, uncertified), patch, maintenance log; command endpoint **423**.
@@ -55,7 +54,7 @@ Run in the Freebuff Local browser tab at 1600×900 against `http://127.0.0.1:801
 
 ## Known limits of this verification
 
-- Real PostgreSQL was not installed on the build machine. To run the PostgreSQL check, a temporary local PostgreSQL 16.11 server (official PostgreSQL binaries, `postgres.exe --version` = "PostgreSQL 16.11") was started on `127.0.0.1:5432` with a scratch data directory under the system temp folder. `psycopg[binary]` 3.3.10 was installed in the backend venv. The role `bloodlinkmw` and databases `bloodlinkmw` and `bloodlinkmw_test` were created. The server, the test databases and the temporary files were removed after the checks. No repository SQL file needed a change for PostgreSQL; only `backend/tests/conftest.py` changed so an external `DATABASE_URL` is used when set (otherwise it uses a throwaway SQLite file).
+- PostgreSQL 16.11 had been tested before the latest migration and hardening changes. The current migration/test combination is configured in CI; its result must be observed there before claiming current PostgreSQL validation.
 - No real hardware adapters exist; sensor/telemetry behaviour was tested only through the DEMO adapters and DEMO simulation endpoints.
 - UI interaction checks were limited to route rendering, layout measurements, the mobile drawer toggle and the login form. Button-level workflows (inventory register, request review, mission manifest, cold-chain simulation) were verified through the API tests and the live smoke script, not by clicking every button in the browser.
 - On this machine the browser tab is often hidden behind the Desktop window. Hidden tabs pause CSS transitions and timers, so screenshots were taken with the preview full-page option and animations (for example the drawer slide) were verified by class and computed style, not by sight.

@@ -1,5 +1,12 @@
 """API, database, permissions, workflow and safety tests for Penrose BloodlinkMw (DEMO data)."""
+import os
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
 from conftest import auth
+from app.database import SessionLocal
+from app.models import AuditLog
 
 
 # ------------------------------------------------------------------ auth and health
@@ -12,6 +19,8 @@ def test_health_reports_demo_and_disabled_flight_ops(client):
     assert body["flight_ops_enabled"] is False
     assert body["real_blood_transport_enabled"] is False
     assert body["ai_advisory_only"] is True
+    ready = client.get("/api/ready")
+    assert ready.status_code == 200 and ready.json()["database"] == "available"
 
 
 def test_login_success_failure_and_me(client):
@@ -38,6 +47,139 @@ def test_demo_accounts_listed(client):
     names = [a["username"] for a in r.json()]
     assert "dr.majaliwa" in names and "lab.officer" in names and "aviation" in names
     assert len(names) == 7
+
+
+def test_auth_options_hide_oidc_when_not_configured(client):
+    assert client.get("/api/auth/options").json() == {
+        "auth_mode": "local",
+        "oidc_login_enabled": False,
+        "oidc_configured": False,
+    }
+    assert client.get("/api/auth/oidc/login").status_code == 404
+
+
+def test_oidc_mode_disables_local_password_login(client, monkeypatch):
+    from app.routers import auth as auth_router
+
+    monkeypatch.setattr(auth_router, "AUTH_MODE", "oidc")
+    assert client.post("/api/auth/login", json={"username": "admin", "password": "demo1234"}).status_code == 403
+    assert client.get("/api/auth/demo-accounts").status_code == 404
+
+
+def test_oidc_callback_sets_cookie_session_for_prelinked_account(client, monkeypatch):
+    from app.models import User
+    from app.routers import auth as auth_router
+    from app import security as security_module
+
+    issuer = "https://id.example.test"
+    subject = "provider-subject-callback"
+    with SessionLocal() as db:
+        user = db.query(User).filter(User.username == "dr.majaliwa").first()
+        user.oidc_issuer = issuer
+        user.oidc_subject = subject
+        db.commit()
+        user_id = user.id
+
+    class MockOidcClient:
+        async def authorize_access_token(self, _request):
+            return {"userinfo": {"sub": subject}}
+
+    monkeypatch.setattr(auth_router, "AUTH_MODE", "oidc")
+    monkeypatch.setattr(auth_router, "OIDC_CONFIGURED", True)
+    monkeypatch.setattr(auth_router, "OIDC_COOKIE_SECURE", False)
+    monkeypatch.setattr(auth_router, "OIDC_ISSUER_URL", issuer)
+    monkeypatch.setattr(auth_router.oauth, "bloodlink_oidc", MockOidcClient(), raising=False)
+    monkeypatch.setattr(security_module, "AUTH_MODE", "oidc")
+    client.cookies.clear()
+
+    response = client.get("/api/auth/oidc/callback?code=mock&state=mock", follow_redirects=False)
+    assert response.status_code == 303 and response.headers["location"] == "/"
+    assert "blmw_session=" in response.headers["set-cookie"]
+    assert "httponly" in response.headers["set-cookie"].lower()
+    profile = client.get("/api/auth/me")
+    assert profile.status_code == 200 and profile.json()["id"] == user_id
+    assert client.get("/api/auth/me", headers={"Authorization": "Bearer stale"}).status_code == 401
+    assert client.post("/api/auth/logout").status_code == 403
+    csrf = client.cookies.get("blmw_csrf")
+    assert client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf}).status_code == 200
+    client.cookies.clear()
+
+
+def test_cookie_authenticated_writes_require_csrf_token(client):
+    token = auth(client, "dr.majaliwa")["Authorization"].split(" ", 1)[1]
+    cookie = f"blmw_session={token}; blmw_csrf=test-csrf-token"
+    denied = client.post("/api/auth/logout", headers={"Cookie": cookie})
+    assert denied.status_code == 403
+    accepted = client.post(
+        "/api/auth/logout",
+        headers={"Cookie": cookie, "X-CSRF-Token": "test-csrf-token"},
+    )
+    assert accepted.status_code == 200
+
+
+def test_login_rate_limit_persists_failed_attempts(client):
+    from app.routers.auth import _attempt_count, _ip_fingerprint, _record_failed_login
+    import time
+
+    fingerprint = _ip_fingerprint("testclient")
+    now = time.time()
+    with SessionLocal() as db:
+        for _ in range(5):
+            _record_failed_login(db, fingerprint, now)
+        assert _attempt_count(db, fingerprint, now) == 5
+    blocked = client.post("/api/auth/login", json={"username": "dr.majaliwa", "password": "demo1234"})
+    assert blocked.status_code == 429
+
+
+def test_logout_revokes_existing_token(client):
+    token = auth(client, "dr.majaliwa")["Authorization"].split(" ", 1)[1]
+    headers = {"Authorization": f"Bearer {token}"}
+    assert client.post("/api/auth/logout", headers=headers).status_code == 200
+    assert client.get("/api/auth/me", headers=headers).status_code == 401
+
+
+def test_admin_links_unique_oidc_identity_and_revokes_sessions(client, monkeypatch):
+    from app.routers import admin as admin_router
+
+    issuer = "https://id.example.test"
+    monkeypatch.setattr(admin_router, "OIDC_ISSUER_URL", issuer)
+    monkeypatch.setattr(admin_router, "OIDC_CONFIGURED", True)
+    admin = auth(client, "admin")
+    users = client.get("/api/admin/users", headers=admin).json()["users"]
+    target = next(user for user in users if user["username"] == "dispatch")
+    other = next(user for user in users if user["username"] == "aviation")
+    old_session = auth(client, "dispatch")
+
+    linked = client.put(
+        f"/api/admin/users/{target['id']}/oidc-identity",
+        json={"subject": "provider-subject-1"},
+        headers=admin,
+    )
+    assert linked.status_code == 200 and linked.json()["oidc_linked"] is True
+    assert client.get("/api/auth/me", headers=old_session).status_code == 401
+    duplicate = client.put(
+        f"/api/admin/users/{other['id']}/oidc-identity",
+        json={"subject": "provider-subject-1"},
+        headers=admin,
+    )
+    assert duplicate.status_code == 409
+    monkeypatch.setattr(admin_router, "AUTH_MODE", "oidc")
+    assert client.post("/api/admin/demo-reset", headers=admin).status_code == 409
+    unlinked = client.delete(f"/api/admin/users/{target['id']}/oidc-identity", headers=admin)
+    assert unlinked.status_code == 200 and unlinked.json()["oidc_linked"] is False
+
+
+def test_audit_hash_chain_detects_tampering(client):
+    headers = auth(client, "dr.majaliwa")
+    initial = client.get("/api/admin/audit/integrity", headers=headers)
+    assert initial.status_code == 200 and initial.json()["valid"] is True
+    with SessionLocal() as db:
+        entry = db.query(AuditLog).filter(AuditLog.entry_hash.is_not(None)).first()
+        assert entry is not None
+        entry.detail += " tampered"
+        db.commit()
+    result = client.get("/api/admin/audit/integrity", headers=headers)
+    assert result.status_code == 200 and result.json()["valid"] is False
 
 
 # ------------------------------------------------------------------ dashboard
@@ -174,6 +316,10 @@ def test_mission_workflow_and_real_launch_blocked(client):
     ref = ms["ref"]
     assert ms["status"] == "PLANNED" and ms["aircraft_code"] == "PB002"
     assert client.get("/api/delivery-requests", headers=disp).json()["requests"][0]["status"] == "ASSIGNED"
+    competing = client.post("/api/delivery-requests", json={"hospital_id": "HOSP-ZOM", "product": "PRBC", "units_requested": 1}, headers=disp).json()
+    assert client.post(f"/api/delivery-requests/{competing['ref']}/review", json={"decision": "APPROVED", "note": "stock checked"}, headers=lab).status_code == 200
+    conflict = client.post("/api/missions", json={"request_ref": competing["ref"], "aircraft_id": "PB002"}, headers=disp)
+    assert conflict.status_code == 409 and "already assigned to active mission" in conflict.json()["detail"]
 
     # permissions
     assert client.post(f"/api/missions/{ref}/approve", headers=disp).status_code == 403
@@ -181,6 +327,18 @@ def test_mission_workflow_and_real_launch_blocked(client):
 
     # manifest: wrong compartment refused, right compartment accepted
     prbc = [u for u in client.get("/api/inventory?product=PRBC&status=AVAILABLE", headers=lab).json()["units"] if u["location_type"] == "BANK"][0]
+    platelet = [u for u in client.get("/api/inventory?product=PLATELETS&status=AVAILABLE", headers=lab).json()["units"] if u["location_type"] == "BANK"][0]
+    mismatch = client.post(f"/api/missions/{ref}/manifest", json={"units": [{"unit_ref": platelet["unit_code"], "compartment_code": "C2"}]}, headers=lab)
+    assert mismatch.status_code == 409 and "does not match the requested product" in mismatch.json()["detail"]
+    duplicate = client.post(
+        f"/api/missions/{ref}/manifest",
+        json={"units": [
+            {"unit_ref": prbc["id"], "compartment_code": "C1"},
+            {"unit_ref": prbc["unit_code"], "compartment_code": "C1"},
+        ]},
+        headers=lab,
+    )
+    assert duplicate.status_code == 422 and "listed twice" in duplicate.json()["detail"]
     wrong = client.post(f"/api/missions/{ref}/manifest", json={"units": [{"unit_ref": prbc["unit_code"], "compartment_code": "C2"}]}, headers=lab)
     assert wrong.status_code == 409
     assert client.post(f"/api/missions/{ref}/manifest", json={"units": [{"unit_ref": prbc["unit_code"], "compartment_code": "C1"}]}, headers=disp).status_code == 403
@@ -233,6 +391,39 @@ def test_mission_cancel_releases_reserved_units(client):
     c = client.post(f"/api/missions/{ms['ref']}/cancel", headers=disp)
     assert c.status_code == 200 and c.json()["status"] == "CANCELLED"
     assert client.get(f"/api/inventory/{plasma['unit_code']}", headers=lab).json()["unit"]["status"] == "AVAILABLE"
+
+
+@pytest.mark.skipif(
+    not os.environ.get("DATABASE_URL", "").startswith("postgresql"),
+    reason="Row-lock concurrency behavior is validated on PostgreSQL.",
+)
+def test_concurrent_mission_assignment_cannot_double_book_aircraft(client):
+    disp = auth(client, "dispatch")
+    lab = auth(client, "lab.officer")
+    avia = auth(client, "aviation")
+    assert client.post("/api/demo/simulate/battery", json={"aircraft_id": "PB002", "battery_pct": 90}, headers=avia).status_code == 200
+    refs = []
+    for hospital_id in ("HOSP-ZOM", "HOSP-CHIR"):
+        response = client.post(
+            "/api/delivery-requests",
+            json={"hospital_id": hospital_id, "product": "PRBC", "units_requested": 1},
+            headers=disp,
+        )
+        assert response.status_code == 201, response.text
+        request = response.json()
+        refs.append(request["ref"])
+        assert client.post(
+            f"/api/delivery-requests/{request['ref']}/review",
+            json={"decision": "APPROVED", "note": "Concurrency test"},
+            headers=lab,
+        ).status_code == 200
+
+    def assign(request_ref: str):
+        return client.post("/api/missions", json={"request_ref": request_ref, "aircraft_id": "PB002"}, headers=disp).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        statuses = list(pool.map(assign, refs))
+    assert sorted(statuses) == [201, 409]
 
 
 # ------------------------------------------------------------------ aircraft and safety gate
@@ -305,6 +496,10 @@ def test_cold_chain_sensor_disconnect_and_abnormal_reading(client):
     assert ing.status_code == 200 and ing.json()["status"] == "NORMAL"
     bad = client.post("/api/cold-chain/ingest", json={"sensor_id": "TMP-PB002-01", "temp_c": 14.0, "connected": True}, headers=avia)
     assert bad.status_code == 200 and bad.json()["status"] == "EXCURSION" and bad.json()["alert_created"] is True
+    alert_count = len(client.get("/api/alerts", headers=avia).json()["alerts"])
+    duplicate_bad = client.post("/api/cold-chain/ingest", json={"sensor_id": "TMP-PB002-01", "temp_c": 14.5, "connected": True}, headers=avia)
+    assert duplicate_bad.status_code == 200 and duplicate_bad.json()["alert_created"] is False
+    assert len(client.get("/api/alerts", headers=avia).json()["alerts"]) == alert_count
 
     # thresholds: only blood bank officer / admin
     assert client.post("/api/cold-chain/PB001-C1/thresholds", json={"min_c": 2, "max_c": 6}, headers=avia).status_code == 403

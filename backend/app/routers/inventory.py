@@ -166,7 +166,9 @@ def unit_detail(ref: str, db: Session = Depends(get_db), user: m.User = Depends(
 @router.post("/{ref}/status")
 def change_status(ref: str, body: StatusIn, db: Session = Depends(get_db),
                   user: m.User = Depends(require_roles(ROLE_BLOOD_BANK_OFFICER, ROLE_ADMIN))):
-    u = _find_unit(db, ref)
+    u = db.query(m.BloodUnit).filter((m.BloodUnit.id == ref) | (m.BloodUnit.unit_code == ref)).with_for_update().first()
+    if not u:
+        raise HTTPException(status_code=404, detail="Blood unit not found.")
     target = body.status.upper()
     allowed = TRANSITIONS.get(u.status, set())
     if target not in allowed:

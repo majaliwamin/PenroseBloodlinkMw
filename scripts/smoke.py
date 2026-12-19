@@ -50,6 +50,8 @@ def login(username: str, password: str = "demo1234"):
 def main():
     status, health = call("GET", "/api/health")
     check("health ok and DEMO flags off", status == 200 and health.get("demo_mode") is True and health.get("flight_ops_enabled") is False and health.get("real_blood_transport_enabled") is False and health.get("ai_advisory_only") is True, str(health))
+    status, readiness = call("GET", "/api/ready")
+    check("database readiness", status == 200 and readiness.get("database") == "available", str(readiness))
 
     status, html = call("GET", "/")
     check("SPA index served", status == 200 and "<div id=\"root\">" in str(html), f"status {status}")
@@ -96,6 +98,9 @@ def main():
     ]:
         status, _ = call("GET", path, tok)
         check(f"GET {path} ({name})", status == 200, f"status {status}")
+
+    status, integrity = call("GET", "/api/admin/audit/integrity", tok)
+    check("audit hash chain valid", status == 200 and integrity.get("valid") is True, str(integrity))
 
     status, csv = call("GET", "/api/reports/export?type=inventory", tok)
     check("CSV export", status == 200 and "unit" in str(csv).splitlines()[0].lower(), f"status {status}")
@@ -160,6 +165,10 @@ def main():
     tok, _ = login("dr.majaliwa")
     status, d = call("GET", "/api/dashboard", tok)
     check("dashboard clean again after reset", status == 200 and d["kpis"]["completed_today"]["value"] == 3 and sum(1 for a in d["alerts"] if not a.get("read")) == 2, str(d.get("kpis", {}).get("completed_today")))
+    status, _ = call("POST", "/api/auth/logout", tok)
+    check("logout revokes bearer token", status == 200, f"status {status}")
+    status, _ = call("GET", "/api/auth/me", tok)
+    check("revoked bearer token rejected", status == 401, f"status {status}")
 
     failed = [c for c in CHECKS if not c[1]]
     print(f"\n{len(CHECKS) - len(failed)}/{len(CHECKS)} checks passed")

@@ -53,11 +53,12 @@ def simulate_coldchain(body: ColdSimIn, db: Session = Depends(get_db),
     if connected and temp is not None:
         c.current_temp_c = round(temp, 1)
     c.last_reading_at = iso(now)
+    alert_created = False
     if result["alert"]:
         a = result["alert"]
-        add_alert(db, a["severity"], a["category"], a["title"], a["message"], a["source_ref"])
+        alert_created = add_alert(db, a["severity"], a["category"], a["title"], a["message"], a["source_ref"])
     db.commit()
-    return {"compartment": compartment_dict(db, c), "status": result["status"], "alert_created": bool(result["alert"]),
+    return {"compartment": compartment_dict(db, c), "status": result["status"], "alert_created": alert_created,
             "note": "DEMO simulation. No real sensor was changed."}
 
 

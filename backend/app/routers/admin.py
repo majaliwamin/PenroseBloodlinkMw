@@ -3,15 +3,19 @@ import re
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import models as m
-from ..config import APP_VERSION, DB_TARGET, DEMO_MODE, FLIGHT_OPS_ENABLED, REAL_BLOOD_TRANSPORT_ENABLED
+from ..config import (
+    APP_VERSION, AUTH_MODE, DB_TARGET, DEMO_MODE, FLIGHT_OPS_ENABLED, OIDC_CONFIGURED, OIDC_ISSUER_URL,
+    REAL_BLOOD_TRANSPORT_ENABLED,
+)
 from ..database import get_db
 from ..open_questions import OPEN_QUESTIONS
 from ..security import (
     ROLE_ADMIN, ROLE_AUDITOR, ROLE_CONTROL_DIRECTOR, ROLES, ROLE_MATRIX, audit, get_current_user, hash_password,
-    require_roles,
+    require_roles, verify_audit_chain,
 )
 from ..seed import seed_demo
 from ..utils import new_id, now_iso
@@ -67,6 +71,60 @@ def create_user(body: UserIn, db: Session = Depends(get_db), user: m.User = Depe
     return user_public(u, db)
 
 
+class OidcIdentityIn(BaseModel):
+    subject: str = Field(min_length=1, max_length=512)
+
+
+@router.put("/users/{user_id}/oidc-identity")
+def link_oidc_identity(
+    user_id: str,
+    body: OidcIdentityIn,
+    db: Session = Depends(get_db),
+    user: m.User = Depends(require_roles(ROLE_ADMIN)),
+):
+    target = db.get(m.User, user_id)
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found.")
+    if not OIDC_CONFIGURED:
+        raise HTTPException(status_code=409, detail="Configure the OIDC provider before linking an identity.")
+    existing = db.query(m.User).filter(
+        m.User.oidc_issuer == OIDC_ISSUER_URL,
+        m.User.oidc_subject == body.subject,
+        m.User.id != target.id,
+    ).first()
+    if existing:
+        raise HTTPException(status_code=409, detail="That OIDC identity is already linked to another account.")
+    target.oidc_issuer = OIDC_ISSUER_URL
+    target.oidc_subject = body.subject
+    target.token_version += 1
+    audit(db, user, "OIDC_IDENTITY_LINKED", "user", target.username, "OIDC identity linked by an administrator.")
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="That OIDC identity is already linked to another account.") from exc
+    return user_public(target, db)
+
+
+@router.delete("/users/{user_id}/oidc-identity")
+def unlink_oidc_identity(
+    user_id: str,
+    db: Session = Depends(get_db),
+    user: m.User = Depends(require_roles(ROLE_ADMIN)),
+):
+    target = db.get(m.User, user_id)
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found.")
+    if not target.oidc_issuer and not target.oidc_subject:
+        raise HTTPException(status_code=409, detail="User has no linked OIDC identity.")
+    target.oidc_issuer = None
+    target.oidc_subject = None
+    target.token_version += 1
+    audit(db, user, "OIDC_IDENTITY_UNLINKED", "user", target.username, "OIDC identity unlinked by an administrator.")
+    db.commit()
+    return user_public(target, db)
+
+
 @router.patch("/users/{user_id}")
 def update_user(user_id: str, body: UserPatch, db: Session = Depends(get_db), user: m.User = Depends(require_roles(ROLE_ADMIN))):
     u = db.get(m.User, user_id)
@@ -89,6 +147,8 @@ def update_user(user_id: str, body: UserPatch, db: Session = Depends(get_db), us
                 v = 1 if v else 0
             setattr(u, k, v)
             changes.append(k)
+    if any(key in data for key in ("password", "role", "active")):
+        u.token_version += 1
     audit(db, user, "USER_UPDATED", "user", u.username, f"Changed: {', '.join(changes) or 'nothing'}.")
     db.commit()
     return user_public(u, db)
@@ -106,7 +166,14 @@ def audit_trail(limit: int = 100, action: str = "", db: Session = Depends(get_db
         q = q.filter(m.AuditLog.action == action)
     rows = q.order_by(m.AuditLog.at.desc()).limit(max(1, min(limit, 500))).all()
     actions = sorted({a for (a,) in db.query(m.AuditLog.action).distinct().all()})
-    return {"entries": [{"id": l.id, "at": l.at, "actor_name": l.actor_name, "role": l.role, "action": l.action, "entity": l.entity, "entity_id": l.entity_id, "detail": l.detail} for l in rows], "actions": actions}
+    return {"entries": [{"id": l.id, "at": l.at, "actor_name": l.actor_name, "role": l.role, "action": l.action,
+                         "entity": l.entity, "entity_id": l.entity_id, "detail": l.detail,
+                         "previous_hash": l.previous_hash, "entry_hash": l.entry_hash} for l in rows], "actions": actions}
+
+
+@router.get("/audit/integrity")
+def audit_integrity(db: Session = Depends(get_db), user: m.User = Depends(require_roles(*ADMIN_VIEW))):
+    return verify_audit_chain(db)
 
 
 @router.get("/settings")
@@ -129,6 +196,8 @@ def open_questions(user: m.User = Depends(get_current_user)):
 
 @router.post("/demo-reset")
 def demo_reset(db: Session = Depends(get_db), user: m.User = Depends(require_roles(ROLE_ADMIN))):
+    if AUTH_MODE == "oidc":
+        raise HTTPException(status_code=409, detail="Demo reset is disabled while federated sign-in is enabled.")
     result = seed_demo(db)
     u = db.query(m.User).filter(m.User.username == user.username).first()
     audit(db, u or user, "DEMO_DATA_RESET", "system", "", "Demo dataset reset by administrator.")

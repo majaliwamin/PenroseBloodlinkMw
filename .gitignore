@@ -13,3 +13,4 @@ frontend/*.log
 # Local env
 .env
 .env.*
+!.env.example

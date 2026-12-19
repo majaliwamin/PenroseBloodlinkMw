@@ -114,7 +114,11 @@ def create_request(body: RequestIn, db: Session = Depends(get_db),
 @router.post("/{ref}/review")
 def review_request(ref: str, body: ReviewIn, db: Session = Depends(get_db),
                    user: m.User = Depends(require_roles(ROLE_BLOOD_BANK_OFFICER, ROLE_DISPATCHER, ROLE_CONTROL_DIRECTOR, ROLE_ADMIN))):
-    r = _find(db, ref)
+    r = db.query(m.DeliveryRequest).filter(
+        (m.DeliveryRequest.id == ref) | (m.DeliveryRequest.ref == ref)
+    ).with_for_update().first()
+    if not r:
+        raise HTTPException(status_code=404, detail="Delivery request not found.")
     if r.status != "REQUESTED":
         raise HTTPException(status_code=409, detail=f"Only REQUESTED deliveries can be reviewed (current: {r.status}).")
     decision = body.decision.upper()
@@ -135,7 +139,11 @@ def review_request(ref: str, body: ReviewIn, db: Session = Depends(get_db),
 
 @router.post("/{ref}/cancel")
 def cancel_request(ref: str, db: Session = Depends(get_db), user: m.User = Depends(get_current_user)):
-    r = _find(db, ref)
+    r = db.query(m.DeliveryRequest).filter(
+        (m.DeliveryRequest.id == ref) | (m.DeliveryRequest.ref == ref)
+    ).with_for_update().first()
+    if not r:
+        raise HTTPException(status_code=404, detail="Delivery request not found.")
     allowed = {ROLE_DISPATCHER, ROLE_CONTROL_DIRECTOR, ROLE_ADMIN}
     if user.role == ROLE_HOSPITAL_CLINICIAN:
         if r.hospital_id != user.hospital_id:

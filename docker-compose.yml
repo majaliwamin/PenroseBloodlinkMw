@@ -1,0 +1,22 @@
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      BLOODLINK_SECRET: ${BLOODLINK_SECRET:?Set BLOODLINK_SECRET in .env}
+      BLOODLINK_TOKEN_TTL: ${BLOODLINK_TOKEN_TTL:-43200}
+      BLOODLINK_PBKDF2_ITERATIONS: ${BLOODLINK_PBKDF2_ITERATIONS:-600000}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://127.0.0.1:8000}
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////data/bloodlinkmw.db}
+    volumes:
+      - app_data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/ready', timeout=2)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  app_data:

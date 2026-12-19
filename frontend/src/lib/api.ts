@@ -41,10 +41,17 @@ export interface User {
   hospital_name: string;
   initials: string;
   active?: boolean;
+  oidc_linked?: boolean;
+}
+
+export interface AuthOptions {
+  auth_mode: 'local' | 'oidc';
+  oidc_login_enabled: boolean;
+  oidc_configured: boolean;
 }
 
 export interface ApiOptions {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
 }
 
@@ -53,12 +60,18 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
+  const method = options.method ?? 'GET';
+  if (method !== 'GET') {
+    const csrf = document.cookie.split('; ').find((part) => part.startsWith('blmw_csrf='))?.slice('blmw_csrf='.length);
+    if (csrf) headers['X-CSRF-Token'] = decodeURIComponent(csrf);
+  }
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
-      method: options.method ?? 'GET',
+      method,
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      credentials: 'same-origin',
     });
   } catch {
     throw new ApiError(0, 'Cannot reach the BloodlinkMw server. Check that the backend is running.');
@@ -94,6 +107,7 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
 
 export const apiGet = <T,>(path: string) => api<T>(path);
 export const apiPost = <T,>(path: string, body: unknown = {}) => api<T>(path, { method: 'POST', body });
+export const apiPut = <T,>(path: string, body: unknown) => api<T>(path, { method: 'PUT', body });
 export const apiPatch = <T,>(path: string, body: unknown) => api<T>(path, { method: 'PATCH', body });
 
 export function errorMessage(err: unknown): string {

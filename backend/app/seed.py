@@ -29,7 +29,7 @@ GROUPS = {
     "WHOLE_BLOOD": ["O+", "A+", "B+", "O-", "A+", "O+"],
 }
 ALL_TABLES = [
-    m.AiAcknowledgement, m.AuditLog, m.Alert, m.MissionEvent, m.MissionUnit, m.Mission, m.CompartmentReading,
+    m.AiAcknowledgement, m.AuditLog, m.LoginAttempt, m.Alert, m.MissionEvent, m.MissionUnit, m.Mission, m.CompartmentReading,
     m.Compartment, m.Aircraft, m.DeliveryRequest, m.UnitEvent, m.BloodUnit, m.Hospital, m.User, m.Setting,
 ]
 
@@ -37,6 +37,9 @@ ALL_TABLES = [
 def wipe(db: Session) -> None:
     for table in ALL_TABLES:
         db.execute(delete(table))
+    chain_state = db.get(m.AuditChainState, 1)
+    if chain_state:
+        chain_state.last_hash = ""
     db.flush()
 
 
