@@ -21,7 +21,7 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/requests', label: 'Delivery Requests', icon: 'clipboard' },
   { to: '/missions', label: 'Missions', icon: 'drone' },
   { to: '/tracking', label: 'Live Tracking', icon: 'pin' },
-  { to: '/mobile-simulator', label: 'Mobile Field Simulator', icon: 'smartphone' },
+  { to: '/mobile-simulator', label: 'Mobile Field Simulator', icon: 'pin' },
   { to: '/cold-chain', label: 'Cold-Chain Monitor', icon: 'thermometer' },
   { to: '/hospitals', label: 'Hospitals', icon: 'hospital' },
   { to: '/aircraft', label: 'Aircraft', icon: 'plane' },
