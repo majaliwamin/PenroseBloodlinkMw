@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useApi } from '../lib/useApi';
 import { useAuth, hasRole } from '../lib/auth';
-import { apiPatch, apiPost, errorMessage, type User } from '../lib/api';
+import { api, apiPatch, apiPost, apiPut, errorMessage, type User } from '../lib/api';
 import { dateTime, timeAgo } from '../lib/format';
 import { Icon } from '../components/Icons';
 import { Banner, Card, EmptyState, ErrorState, Field, Loading, Modal, StatusPill, Toast } from '../components/ui';
@@ -44,7 +44,9 @@ function UsersTab({ notify }: { notify: (msg: string, tone?: 'info' | 'error' | 
   const usersApi = useApi<{ users: User[] }>('/admin/users');
   const rolesApi = useApi<{ roles: RoleInfo[]; matrix: { action: string; roles: string[] }[] }>('/admin/roles');
   const hospitalsApi = useApi<{ hospitals: { id: string; name: string }[] }>('/hospitals');
+  const authOptionsApi = useApi<{ oidc_configured: boolean }>('/auth/options');
   const [showNew, setShowNew] = useState(false);
+  const [linkingUser, setLinkingUser] = useState<User | null>(null);
   const [busy, setBusy] = useState(false);
 
   const toggleActive = async (u: User) => {
@@ -53,6 +55,24 @@ function UsersTab({ notify }: { notify: (msg: string, tone?: 'info' | 'error' | 
       await apiPatch(`/admin/users/${u.id}`, { active: !u.active });
       notify(`${u.display_name} ${u.active ? 'deactivated' : 'activated'}.`);
       usersApi.reload();
+    } catch (e) {
+      notify(errorMessage(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleOidcIdentity = async (u: User) => {
+    if (u.oidc_linked && !window.confirm(`Unlink the OIDC identity for ${u.display_name}? This revokes their active sessions.`)) return;
+    setBusy(true);
+    try {
+      if (u.oidc_linked) {
+        await api(`/admin/users/${u.id}/oidc-identity`, { method: 'DELETE' });
+        notify(`OIDC identity unlinked for ${u.display_name}.`);
+        usersApi.reload();
+      } else {
+        setLinkingUser(u);
+      }
     } catch (e) {
       notify(errorMessage(e), 'error');
     } finally {
@@ -72,7 +92,7 @@ function UsersTab({ notify }: { notify: (msg: string, tone?: 'info' | 'error' | 
         {usersApi.data && (
           <div className="table-wrap">
             <table className="data-table">
-              <thead><tr><th>User</th><th>Username</th><th>Role</th><th>Hospital</th><th>State</th><th /></tr></thead>
+              <thead><tr><th>User</th><th>Username</th><th>Role</th><th>Hospital</th><th>State</th><th>OIDC</th><th /></tr></thead>
               <tbody>
                 {usersApi.data.users.map((u) => (
                   <tr key={u.id}>
@@ -81,7 +101,12 @@ function UsersTab({ notify }: { notify: (msg: string, tone?: 'info' | 'error' | 
                     <td>{u.role_label}</td>
                     <td>{u.hospital_name || '—'}</td>
                     <td><StatusPill status={u.active ? 'Active' : 'Inactive'} tone={u.active ? 'ok' : 'crit'} /></td>
-                    <td className="right"><button className="btn btn-sm" disabled={busy} onClick={() => toggleActive(u)}>{u.active ? 'Deactivate' : 'Activate'}</button></td>
+                    <td><StatusPill status={u.oidc_linked ? 'Linked' : 'Not linked'} tone={u.oidc_linked ? 'ok' : 'neutral'} /></td>
+                    <td className="right">
+                      {(authOptionsApi.data?.oidc_configured || u.oidc_linked) && <button className="btn btn-sm" disabled={busy} onClick={() => void toggleOidcIdentity(u)}>{u.oidc_linked ? 'Unlink OIDC' : 'Link OIDC'}</button>}
+                      {' '}
+                      <button className="btn btn-sm" disabled={busy} onClick={() => toggleActive(u)}>{u.active ? 'Deactivate' : 'Activate'}</button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -114,7 +139,41 @@ function UsersTab({ notify }: { notify: (msg: string, tone?: 'info' | 'error' | 
       </Card>
 
       {showNew && <NewUserModal roles={rolesApi.data?.roles ?? []} hospitals={hospitalsApi.data?.hospitals ?? []} onClose={() => setShowNew(false)} onDone={(msg) => { setShowNew(false); notify(msg); usersApi.reload(); }} />}
+      {linkingUser && <LinkOidcModal user={linkingUser} onClose={() => setLinkingUser(null)} onDone={() => { const name = linkingUser.display_name; setLinkingUser(null); notify(`OIDC identity linked for ${name}.`); usersApi.reload(); }} />}
     </>
+  );
+}
+
+function LinkOidcModal({ user, onClose, onDone }: { user: User; onClose: () => void; onDone: () => void }) {
+  const [subject, setSubject] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setBusy(true);
+    try {
+      await apiPut(`/admin/users/${user.id}/oidc-identity`, { subject });
+      onDone();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title={`Link OIDC identity: ${user.display_name}`} onClose={onClose}>
+      <form className="form-grid" onSubmit={submit}>
+        <Field label="Provider subject (sub)" hint="Copy the stable sub claim from the trusted identity provider. Email addresses are not used for account matching.">
+          <input value={subject} onChange={(e) => setSubject(e.target.value)} required minLength={1} maxLength={512} />
+        </Field>
+        {error && <div className="form-error"><Icon name="alertCircle" size={15} /> {error}</div>}
+        <div className="modal-actions">
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Linking…' : 'Link identity'}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

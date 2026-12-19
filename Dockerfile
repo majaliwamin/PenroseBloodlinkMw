@@ -1,0 +1,17 @@
+FROM node:24-alpine AS frontend
+WORKDIR /app/frontend
+COPY frontend/package*.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
+FROM python:3.14-slim AS runtime
+WORKDIR /app
+ENV PYTHONUNBUFFERED=1
+COPY backend/requirements.txt /app/backend/requirements.txt
+RUN python -m pip install --no-cache-dir -r /app/backend/requirements.txt
+COPY backend/ /app/backend/
+COPY --from=frontend /app/frontend/dist /app/frontend/dist
+WORKDIR /app/backend
+EXPOSE 8000
+CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

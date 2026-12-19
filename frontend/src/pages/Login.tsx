@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
-import { errorMessage, apiGet } from '../lib/api';
+import { errorMessage, apiGet, type AuthOptions } from '../lib/api';
 import { Logo } from '../components/Logo';
 import { Icon } from '../components/Icons';
 
@@ -25,6 +25,14 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [accounts, setAccounts] = useState<DemoAccount[] | null>(null);
   const [acctError, setAcctError] = useState('');
+  const [authOptions, setAuthOptions] = useState<AuthOptions | null>(null);
+  const [optionsError, setOptionsError] = useState('');
+
+  useEffect(() => {
+    apiGet<AuthOptions>('/auth/options')
+      .then(setAuthOptions)
+      .catch((err: unknown) => setOptionsError(errorMessage(err)));
+  }, []);
 
   if (!loading && user) return <Navigate to={location.state?.from ?? '/'} replace />;
 
@@ -68,6 +76,18 @@ export function LoginPage() {
       <div className="login-panel">
         <form className="login-card" onSubmit={submit}>
           <h2>Sign in</h2>
+          {optionsError && <div className="form-error" role="alert"><Icon name="alertCircle" size={16} /> Sign-in configuration unavailable: {optionsError}</div>}
+          {!authOptions && !optionsError && <p className="login-hint">Loading sign-in options…</p>}
+          {authOptions?.auth_mode === 'oidc' && authOptions.oidc_login_enabled && (
+            <>
+              <p className="login-hint">Sign in with your organization's identity provider.</p>
+              <a className="btn btn-primary btn-block" href="/api/auth/oidc/login">Continue with organization SSO</a>
+            </>
+          )}
+          {authOptions?.auth_mode === 'oidc' && !authOptions.oidc_login_enabled && (
+            <div className="form-error" role="alert">Organization sign-in is not configured. Contact the system administrator.</div>
+          )}
+          {authOptions?.auth_mode === 'local' && <>
           <p className="login-hint">Use a DEMO account to explore the control centre.</p>
           <label className="field">
             <span className="field-label">Username</span>
@@ -99,6 +119,7 @@ export function LoginPage() {
               </div>
             )}
           </div>
+          </>}
         </form>
         <p className="login-foot">Penrose BloodlinkMw v1.0.0 · Engineering foundation with DEMO data</p>
       </div>

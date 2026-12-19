@@ -4,16 +4,24 @@ Run locally:
     .venv/Scripts/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 """
 import logging
+import os
+import time
+import uuid
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException
+from fastapi import Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.sessions import SessionMiddleware
+from sqlalchemy import text
 
 from .config import (
-    APP_NAME, APP_VERSION, CORS_ORIGINS, DB_TARGET, DEMO_MODE, FLIGHT_OPS_ENABLED, FRONTEND_DIST,
-    REAL_BLOOD_TRANSPORT_ENABLED,
+    APP_NAME, APP_VERSION, AUTH_MODE, CORS_ORIGINS, DB_TARGET, DEMO_MODE, FLIGHT_OPS_ENABLED, FRONTEND_DIST,
+    OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_CONFIGURED, OIDC_COOKIE_SECURE, OIDC_ISSUER_URL, OIDC_REDIRECT_URI,
+    REAL_BLOOD_TRANSPORT_ENABLED, SECRET_KEY,
 )
 from .database import SessionLocal, engine
 from .migrate import run_migrations
@@ -28,6 +36,46 @@ log = logging.getLogger("bloodlinkmw")
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    database_url = os.environ.get("DATABASE_URL", "")
+    known_demo_secrets = {
+        "bloodlinkmw-demo-secret-change-in-production",
+        "replace-with-at-least-32-random-bytes",
+    }
+    oidc_values_present = any(os.environ.get(key) for key in (
+        "OIDC_ISSUER_URL", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_REDIRECT_URI",
+    ))
+    if AUTH_MODE not in {"local", "oidc"}:
+        raise RuntimeError("AUTH_MODE must be either 'local' or 'oidc'.")
+    if oidc_values_present and not OIDC_CONFIGURED:
+        raise RuntimeError("Configure all OIDC_ISSUER_URL, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET and OIDC_REDIRECT_URI values.")
+    if AUTH_MODE == "oidc":
+        if not OIDC_CONFIGURED:
+            raise RuntimeError("AUTH_MODE=oidc requires complete OIDC provider configuration.")
+        if len(SECRET_KEY) < 32 or SECRET_KEY in known_demo_secrets:
+            raise RuntimeError("OIDC requires a unique BLOODLINK_SECRET of at least 32 characters.")
+        if not OIDC_COOKIE_SECURE and not OIDC_REDIRECT_URI.startswith(("http://localhost", "http://127.0.0.1")):
+            raise RuntimeError("OIDC_COOKIE_SECURE may be disabled only for a localhost callback URI.")
+        issuer = urlsplit(OIDC_ISSUER_URL)
+        callback = urlsplit(OIDC_REDIRECT_URI)
+        if (
+            not issuer.netloc or issuer.scheme not in {"https", "http"} or issuer.username or issuer.password
+            or issuer.query or issuer.fragment
+        ):
+            raise RuntimeError("OIDC_ISSUER_URL must be an absolute URL (HTTPS except for localhost).")
+        if (
+            not callback.netloc or callback.scheme not in {"https", "http"} or callback.username or callback.password
+            or callback.query or callback.fragment
+        ):
+            raise RuntimeError("OIDC_REDIRECT_URI must be an absolute URL (HTTPS except for localhost).")
+        if issuer.scheme != "https" and issuer.hostname not in {"localhost", "127.0.0.1"}:
+            raise RuntimeError("OIDC issuer URLs must use HTTPS outside localhost.")
+        if callback.scheme != "https" and callback.hostname not in {"localhost", "127.0.0.1"}:
+            raise RuntimeError("OIDC callback URLs must use HTTPS outside localhost.")
+    if database_url.startswith("postgresql"):
+        if len(SECRET_KEY) < 32 or SECRET_KEY in known_demo_secrets:
+            raise RuntimeError("Set BLOODLINK_SECRET to a unique random value of at least 32 characters for PostgreSQL deployments.")
+        if not os.environ.get("CORS_ORIGINS", "").strip():
+            raise RuntimeError("Set CORS_ORIGINS explicitly for PostgreSQL deployments.")
     applied = run_migrations(engine)
     if applied:
         log.info("Applied migrations: %s", ", ".join(applied))
@@ -56,6 +104,31 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    if AUTH_MODE == "oidc" and OIDC_CONFIGURED:
+        app.add_middleware(
+            SessionMiddleware,
+            secret_key=SECRET_KEY,
+            session_cookie="blmw_oidc_state",
+            max_age=600,
+            same_site="lax",
+            https_only=OIDC_COOKIE_SECURE,
+        )
+
+    @app.middleware("http")
+    async def request_observability(request: Request, call_next):
+        try:
+            request_id = str(uuid.UUID(request.headers.get("x-request-id", "")))
+        except ValueError:
+            request_id = str(uuid.uuid4())
+        started = time.perf_counter()
+        response = await call_next(request)
+        elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
+        response.headers["x-request-id"] = request_id
+        log.info(
+            "http request method=%s path=%s status=%s duration_ms=%s request_id=%s",
+            request.method, request.url.path, response.status_code, elapsed_ms, request_id,
+        )
+        return response
 
     for r in (auth, alerts, dashboard, inventory, requests, missions, tracking, coldchain, hospitals, aircraft, ai, reports, admin, demo):
         app.include_router(r.router)
@@ -68,6 +141,16 @@ def create_app() -> FastAPI:
             "real_blood_transport_enabled": REAL_BLOOD_TRANSPORT_ENABLED, "ai_advisory_only": True,
             "data_label": "DEMO DATA",
         }
+
+    @app.get("/api/ready", tags=["system"])
+    def readiness():
+        try:
+            with engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+        except Exception as exc:
+            log.exception("Database readiness check failed")
+            raise HTTPException(status_code=503, detail={"status": "not_ready", "database": "unavailable"}) from exc
+        return {"status": "ready", "database": "available", "demo_mode": DEMO_MODE}
 
     # Serve the built frontend (single origin) when frontend/dist exists.
     if FRONTEND_DIST.exists():

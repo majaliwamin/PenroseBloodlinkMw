@@ -11,7 +11,8 @@ sys.path.insert(0, str(ROOT))
 if not os.environ.get("DATABASE_URL"):
     _tmp = pathlib.Path(tempfile.mkdtemp(prefix="blmw_test_")) / "test.db"
     os.environ["DATABASE_URL"] = f"sqlite:///{_tmp.as_posix()}"
-os.environ["BLOODLINK_SECRET"] = "test-secret"
+os.environ["BLOODLINK_SECRET"] = "test-secret-for-testing-only-32-chars"
+os.environ["CORS_ORIGINS"] = "http://testserver"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

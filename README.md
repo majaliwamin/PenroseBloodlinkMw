@@ -11,11 +11,13 @@ Control-centre web application for coordinating **mock** drone blood deliveries 
 | Frontend | React 19, TypeScript, Vite 6, React Router 7 (no UI library; hand-made SVG icons, logo, line charts and map) |
 | Backend | Python 3.14, FastAPI, SQLAlchemy 2, Uvicorn |
 | Database | SQLAlchemy ORM over SQLite file for the local demo. PostgreSQL is the production target: set `DATABASE_URL=postgresql+psycopg://user:pass@host/db` and install `psycopg[binary]` (see `requirements.txt`). SQL in `backend/migrations/` uses only portable types (`TEXT`/`INTEGER`/`REAL`, ISO-8601 UTC timestamps, application-generated text IDs). |
-| Auth | Stdlib PBKDF2 password hash + HMAC-signed demo bearer tokens. DEMO password: `demo1234`. |
+| Auth | Stdlib PBKDF2 password hash + HMAC-signed local demo tokens; optional generic OIDC authorization-code sign-in with pre-linked identities. DEMO password: `demo1234` (local mode only). |
 
-The demo runs on SQLite by default. The PostgreSQL path is tested with PostgreSQL 16.11 (`DATABASE_URL` + `psycopg`): the migrations, the 19 pytest tests and the 51-check smoke script all pass on it. See `docs/TESTING.md`.
+The demo runs on SQLite by default. CI runs the migrations and backend tests on SQLite and PostgreSQL, frontend tests and a production build, independent Python and JavaScript dependency vulnerability audits on pushes and pull requests, and scheduled CodeQL analysis. Dependabot checks Python, npm and GitHub Actions dependencies weekly. See `docs/TESTING.md`.
 
 ## Quick start (Windows, Git Bash)
+
+Use Node.js 24 for the frontend build and tests, matching CI.
 
 ```bash
 cd penrose-bloodlinkmw
@@ -39,7 +41,7 @@ npm run build      # outputs frontend/dist, which FastAPI serves
 npm run dev        # optional dev server on http://127.0.0.1:5173 (proxies /api to :8000)
 ```
 
-On start the backend applies pending migrations, seeds DEMO data when the database is empty, and moves existing demo event times forward ("re-anchor") so relative labels such as "10 min ago", "Completed Today" and expiry countdowns stay correct. `POST /api/admin/demo-reset` (admin) rebuilds the DEMO dataset.
+On start the backend applies pending migrations, seeds DEMO data when the database is empty, and moves existing demo event times forward ("re-anchor") so relative labels such as "10 min ago", "Completed Today" and expiry countdowns stay correct. `POST /api/admin/demo-reset` (admin) rebuilds the DEMO dataset; reset is disabled while OIDC sign-in is enabled so account links are not lost.
 
 ## DEMO accounts
 
@@ -74,10 +76,24 @@ See `docs/` for architecture, API, data model, hardware adapters, safety rules, 
 ## Tests
 
 ```bash
-cd backend && ./.venv/Scripts/python.exe -m pytest        # API + workflow tests (19)
+cd backend && ./.venv/Scripts/python.exe -m pytest        # API + workflow tests
 cd frontend && npx vitest run                             # format helper tests (4)
 cd frontend && npm run build                              # tsc -b + vite build
 ```
+
+## Deployment configuration
+
+Copy `.env.example` to `.env`, set `BLOODLINK_SECRET` to a strong random value, and use an explicit PostgreSQL `DATABASE_URL` outside local demos. Check `/api/health` for service state and `/api/ready` for database readiness.
+
+The included `Dockerfile` builds the React frontend and serves it from FastAPI. A local container can be started with `docker compose up --build`.
+
+> Deployment does not enable real flight or real blood transport. Those controls remain hard-disabled in code and require a separately validated clinical/aviation system.
+
+See [docs/OPERATIONS.md](docs/OPERATIONS.md) for scheduled backups, audit integrity, health checks and deployment security boundaries.
+
+## License
+
+This project is licensed under the MIT License. See [LICENSE](LICENSE).
 
 ## Repository layout
 
@@ -85,7 +101,7 @@ cd frontend && npm run build                              # tsc -b + vite build
 penrose-bloodlinkmw/
   backend/
     app/            FastAPI app, models, seed, routers, services, ai, adapters
-    migrations/     portable SQL migrations (001_initial, 002_ai_acknowledgements)
+    migrations/     portable SQL migrations (001_initial through 004_active_mission_constraints)
     tests/          pytest API tests
   frontend/
     src/            React app (pages, components, lib)

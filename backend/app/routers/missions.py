@@ -9,6 +9,7 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import models as m
@@ -149,18 +150,28 @@ class AdvisoryIn(BaseModel):
 @router.post("", status_code=201)
 def create_mission(body: MissionIn, db: Session = Depends(get_db),
                    user: m.User = Depends(require_roles(ROLE_DISPATCHER, ROLE_CONTROL_DIRECTOR, ROLE_ADMIN))):
-    r = db.get(m.DeliveryRequest, body.request_ref) or db.query(m.DeliveryRequest).filter(m.DeliveryRequest.ref == body.request_ref).first()
+    r = db.query(m.DeliveryRequest).filter(
+        (m.DeliveryRequest.id == body.request_ref) | (m.DeliveryRequest.ref == body.request_ref)
+    ).with_for_update().first()
     if not r:
         raise HTTPException(status_code=404, detail="Delivery request not found.")
     if r.status != "APPROVED":
         raise HTTPException(status_code=409, detail=f"Only APPROVED requests can be assigned to a mission (current: {r.status}).")
-    aircraft = db.get(m.Aircraft, body.aircraft_id) or db.query(m.Aircraft).filter(m.Aircraft.code == body.aircraft_id).first()
+    aircraft = db.query(m.Aircraft).filter(
+        (m.Aircraft.id == body.aircraft_id) | (m.Aircraft.code == body.aircraft_id)
+    ).with_for_update().first()
     if not aircraft:
         raise HTTPException(status_code=404, detail="Aircraft not found.")
     if aircraft.status not in ("STANDBY", "CHARGING"):
         raise HTTPException(status_code=409, detail=f"Aircraft {aircraft.code} is not available (status: {aircraft.status}).")
     if aircraft.battery_pct < 30:
         raise HTTPException(status_code=409, detail=f"Aircraft {aircraft.code} battery is {aircraft.battery_pct}%, below the 30% dispatch reserve. Charge first.")
+    assigned = db.query(m.Mission).filter(
+        m.Mission.aircraft_id == aircraft.id,
+        m.Mission.status.in_(ACTIVE_STATUSES),
+    ).first()
+    if assigned:
+        raise HTTPException(status_code=409, detail=f"Aircraft {aircraft.code} is already assigned to active mission {assigned.ref}.")
     origin_id = "BANK-BT"
     km, eta = estimate_route(db, origin_id, r.hospital_id)
     nums = []
@@ -180,14 +191,25 @@ def create_mission(body: MissionIn, db: Session = Depends(get_db),
     r.status = "ASSIGNED"
     audit(db, user, "MISSION_CREATED", "mission", ref, f"Request {r.ref} -> aircraft {aircraft.code}, {km} km, ETA {eta} min (demo).")
     add_alert(db, "info", "mission", f"Mission {ref} planned", f"Request {r.ref} assigned to aircraft {aircraft.code}. Awaiting approval. (DEMO data)", ref)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="The request or aircraft was assigned concurrently. Refresh and retry with current availability.",
+        ) from exc
     return mission_dict(db, ms, detail=True)
 
 
 @router.post("/{ref}/manifest")
 def set_manifest(ref: str, body: ManifestIn, db: Session = Depends(get_db),
                  user: m.User = Depends(require_roles(ROLE_BLOOD_BANK_OFFICER, ROLE_ADMIN))):
-    ms = _find_mission(db, ref)
+    ms = db.query(m.Mission).filter(
+        (m.Mission.ref == ref) | (m.Mission.id == ref)
+    ).with_for_update().first()
+    if not ms:
+        raise HTTPException(status_code=404, detail="Mission not found.")
     if ms.status not in EDITABLE_STATUSES:
         raise HTTPException(status_code=409, detail=f"The manifest can be changed only while the mission is {', '.join(EDITABLE_STATUSES)} (current: {ms.status}).")
     if not body.units:
@@ -197,17 +219,24 @@ def set_manifest(ref: str, body: ManifestIn, db: Session = Depends(get_db),
         raise HTTPException(status_code=409, detail="Assign an aircraft before setting the manifest.")
     comps = {c.code: c for c in db.query(m.Compartment).filter(m.Compartment.aircraft_id == aircraft.id).all()}
     now = utcnow()
-    seen = set()
+    seen_units = set()
     chosen = []
-    for item in body.units:
-        if item.unit_ref in seen:
-            raise HTTPException(status_code=422, detail=f"Unit {item.unit_ref} is listed twice.")
-        seen.add(item.unit_ref)
-        u = db.get(m.BloodUnit, item.unit_ref) or db.query(m.BloodUnit).filter(m.BloodUnit.unit_code == item.unit_ref).first()
+    req = db.get(m.DeliveryRequest, ms.request_id) if ms.request_id else None
+    if not req:
+        raise HTTPException(status_code=409, detail="A valid linked delivery request is required before setting the manifest.")
+    for item in sorted(body.units, key=lambda unit: unit.unit_ref):
+        u = db.query(m.BloodUnit).filter(
+            (m.BloodUnit.id == item.unit_ref) | (m.BloodUnit.unit_code == item.unit_ref)
+        ).with_for_update().first()
         if not u:
             raise HTTPException(status_code=404, detail=f"Unit {item.unit_ref} not found.")
+        if u.id in seen_units:
+            raise HTTPException(status_code=422, detail=f"Unit {u.unit_code} is listed twice.")
+        seen_units.add(u.id)
         if u.status != "AVAILABLE":
             raise HTTPException(status_code=409, detail=f"Unit {u.unit_code} is not AVAILABLE (status: {u.status}).")
+        if u.product != req.product:
+            raise HTTPException(status_code=409, detail=f"Unit {u.unit_code} ({u.product}) does not match the requested product ({req.product}).")
         exp = parse_iso(u.expires_at)
         if exp and exp <= now:
             raise HTTPException(status_code=409, detail=f"Unit {u.unit_code} is expired and cannot be loaded.")
@@ -217,6 +246,8 @@ def set_manifest(ref: str, body: ManifestIn, db: Session = Depends(get_db),
         if comp.product != u.product:
             raise HTTPException(status_code=409, detail=f"Unit {u.unit_code} ({u.product}) must go into the {comp.product} compartment, not {comp.code} ({comp.product}).")
         chosen.append((u, comp.code))
+    if len(chosen) != req.units_requested:
+        raise HTTPException(status_code=409, detail=f"The manifest must contain exactly {req.units_requested} unit(s) requested.")
     # release previous reservations
     for link in db.query(m.MissionUnit).filter(m.MissionUnit.mission_id == ms.id).all():
         old = db.get(m.BloodUnit, link.unit_id)
@@ -240,7 +271,9 @@ def set_manifest(ref: str, body: ManifestIn, db: Session = Depends(get_db),
 
 @router.post("/{ref}/approve")
 def approve_mission(ref: str, db: Session = Depends(get_db), user: m.User = Depends(require_roles(ROLE_CONTROL_DIRECTOR, ROLE_ADMIN))):
-    ms = _find_mission(db, ref)
+    ms = db.query(m.Mission).filter((m.Mission.ref == ref) | (m.Mission.id == ref)).with_for_update().first()
+    if not ms:
+        raise HTTPException(status_code=404, detail="Mission not found.")
     if ms.status != "PLANNED":
         raise HTTPException(status_code=409, detail=f"Only PLANNED missions can be approved (current: {ms.status}).")
     ms.status = "APPROVED"
@@ -253,7 +286,9 @@ def approve_mission(ref: str, db: Session = Depends(get_db), user: m.User = Depe
 
 @router.post("/{ref}/dispatch")
 def dispatch_mission(ref: str, db: Session = Depends(get_db), user: m.User = Depends(require_roles(ROLE_AVIATION_OPERATOR, ROLE_ADMIN))):
-    ms = _find_mission(db, ref)
+    ms = db.query(m.Mission).filter((m.Mission.ref == ref) | (m.Mission.id == ref)).with_for_update().first()
+    if not ms:
+        raise HTTPException(status_code=404, detail="Mission not found.")
     if ms.status != "APPROVED":
         raise HTTPException(status_code=409, detail=f"Only APPROVED missions can be dispatched (current: {ms.status}).")
     payload = db.query(m.MissionUnit).filter(m.MissionUnit.mission_id == ms.id).count()
@@ -284,7 +319,9 @@ def launch_mission(ref: str, db: Session = Depends(get_db), user: m.User = Depen
 def simulate_mission(ref: str, body: SimulateIn, db: Session = Depends(get_db),
                      user: m.User = Depends(require_roles(ROLE_AVIATION_OPERATOR, ROLE_ADMIN))):
     """DEMO simulation only. Changes records in this database. Never sends a command to an aircraft."""
-    ms = _find_mission(db, ref)
+    ms = db.query(m.Mission).filter((m.Mission.ref == ref) | (m.Mission.id == ref)).with_for_update().first()
+    if not ms:
+        raise HTTPException(status_code=404, detail="Mission not found.")
     step = body.step.lower()
     craft = db.get(m.Aircraft, ms.aircraft_id) if ms.aircraft_id else None
     now = utcnow()
@@ -373,7 +410,9 @@ def simulate_mission(ref: str, body: SimulateIn, db: Session = Depends(get_db),
 @router.post("/{ref}/cancel")
 def cancel_mission(ref: str, db: Session = Depends(get_db),
                    user: m.User = Depends(require_roles(ROLE_DISPATCHER, ROLE_CONTROL_DIRECTOR, ROLE_ADMIN))):
-    ms = _find_mission(db, ref)
+    ms = db.query(m.Mission).filter((m.Mission.ref == ref) | (m.Mission.id == ref)).with_for_update().first()
+    if not ms:
+        raise HTTPException(status_code=404, detail="Mission not found.")
     if ms.status not in ("PLANNED", "APPROVED", "DISPATCHED"):
         raise HTTPException(status_code=409, detail=f"A mission in status {ms.status} cannot be cancelled here.")
     now = utcnow()

@@ -1,6 +1,6 @@
 # Data model
 
-ORM: `backend/app/models.py`. Portable SQL: `backend/migrations/001_initial.sql`, `002_ai_acknowledgements.sql`. IDs are application-generated text (`usr_`, `unit_`, `dreq_`, `ms_`, `alr_`, ...). Timestamps are ISO-8601 UTC text (`2026-12-01T10:24:00Z`). Booleans are stored as 0/1 integers.
+ORM: `backend/app/models.py`. Portable SQL migrations: `backend/migrations/001_initial.sql` through `004_active_mission_constraints.sql`. IDs are application-generated text (`usr_`, `unit_`, `dreq_`, `ms_`, `alr_`, ...). Timestamps are ISO-8601 UTC text (`2026-12-01T10:24:00Z`). Booleans are stored as 0/1 integers.
 
 ## Tables
 
@@ -47,3 +47,5 @@ Seed data is internally consistent with the reference dashboard:
 ## Demo clock
 
 `settings.demo_anchor_at` stores the seed moment. On server start, `reanchor_demo()` (DEMO mode only) shifts all `at` / `*_at` timestamp columns by the elapsed time so that relative labels and expiry countdowns remain as designed. `POST /api/admin/demo-reset` wipes and re-seeds the dataset.
+
+Users may have a nullable `(oidc_issuer, oidc_subject)` pair, uniquely indexed when both values are present. The pair is linked by an administrator; sign-in never provisions an account or matches by email.

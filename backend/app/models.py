@@ -15,6 +15,9 @@ class User(Base):
     hospital_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
     active: Mapped[int] = mapped_column(Integer, default=1)
+    token_version: Mapped[int] = mapped_column(Integer, default=0)
+    oidc_issuer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    oidc_subject: Mapped[str | None] = mapped_column(Text, nullable=True)
     initials: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[str] = mapped_column(Text, nullable=False)
 
@@ -206,6 +209,21 @@ class AuditLog(Base):
     entity: Mapped[str] = mapped_column(Text, default="")
     entity_id: Mapped[str] = mapped_column(Text, default="")
     detail: Mapped[str] = mapped_column(Text, default="")
+    previous_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    entry_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class AuditChainState(Base):
+    __tablename__ = "audit_chain_state"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    last_hash: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+
+class LoginAttempt(Base):
+    __tablename__ = "login_attempts"
+    ip_fingerprint: Mapped[str] = mapped_column(Text, primary_key=True)
+    window_started: Mapped[float] = mapped_column(Float, nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
 
 class Setting(Base):

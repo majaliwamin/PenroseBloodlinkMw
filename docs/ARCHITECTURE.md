@@ -14,7 +14,7 @@ FastAPI app (backend/app/main.py)
    ├── adapters/       hardware adapter interfaces + DEMO placeholders + registry
    ├── safety.py       SupervisoryCommandGate (always blocks real commands)
    ├── security.py     PBKDF2 hashing, HMAC demo tokens, RBAC helpers, audit writer
-   ├── models.py       SQLAlchemy ORM (14 tables)
+   ├── models.py       SQLAlchemy ORM (17 tables)
    ├── migrate.py      applies backend/migrations/*.sql in order
    └── seed.py         DEMO dataset, ensure_seed, reanchor_demo
    │
@@ -51,7 +51,7 @@ Design values reproduce the reference screenshot at 1600×900: 222 px navy sideb
 - **Routers** are thin: validation, RBAC checks, calls to models/services, audit writes.
 - **RBAC**: `security.py` defines seven roles and `require_roles(...)`. Hospital clinicians are restricted to their own hospital for requests.
 - **Audit**: `audit(db, actor, action, entity, entity_id, detail)` writes to `audit_logs`.
-- **Migrations**: `migrations/001_initial.sql`, `002_ai_acknowledgements.sql`. `migrate.py` records applied files in `schema_migrations`. `database.py` bootstraps tables with `Base.metadata.create_all` when the schema is empty so a fresh SQLite file works without a migration tool.
+- **Migrations**: `migrations/001_initial.sql` through `004_active_mission_constraints.sql`. `migrate.py` records applied files in `schema_migrations`; the migrations include session revocation, login throttling, audit integrity, and one-active-mission constraints.
 - **Demo clock**: `seed.py` sets `settings.demo_anchor_at`. On startup `reanchor_demo` moves all stored event timestamps forward by the elapsed time so the DEMO remains internally consistent when reopened later.
 
 ## Data flows

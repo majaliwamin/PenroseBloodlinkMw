@@ -122,8 +122,13 @@ def export_report(type: str = Query("inventory"), db: Session = Depends(get_db),
         if user.role not in (ROLE_ADMIN, ROLE_AUDITOR, ROLE_CONTROL_DIRECTOR):
             raise HTTPException(status_code=403, detail="Only admin, auditor and control director can export the audit trail.")
         logs = db.query(m.AuditLog).order_by(m.AuditLog.at.desc()).limit(5000).all()
-        rows = [[l.at, l.actor_name, l.role, l.action, l.entity, l.entity_id, l.detail] for l in logs]
+        rows = [[l.at, l.actor_name, l.role, l.action, l.entity, l.entity_id, l.detail,
+                 l.previous_hash or "", l.entry_hash or ""] for l in logs]
         audit(db, user, "REPORT_EXPORTED", "report", "audit", "Audit CSV exported.")
         db.commit()
-        return _csv_response("bloodlinkmw-audit.csv", ["at", "actor", "role", "action", "entity", "entity_id", "detail"], rows)
+        return _csv_response(
+            "bloodlinkmw-audit.csv",
+            ["at", "actor", "role", "action", "entity", "entity_id", "detail", "previous_hash", "entry_hash"],
+            rows,
+        )
     raise HTTPException(status_code=422, detail="type must be inventory, missions, alerts or audit.")

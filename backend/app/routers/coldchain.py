@@ -70,6 +70,11 @@ def set_thresholds(compartment_id: str, body: ThresholdsIn, db: Session = Depend
     c.min_c, c.max_c = body.min_c, body.max_c
     audit(db, user, "COMPARTMENT_THRESHOLDS_CHANGED", "compartment", c.id,
           f"{c.label} range {old} -> {body.min_c:g}-{body.max_c:g} °C. DEMO thresholds: clinical approval required before real use.")
+    if c.sensor_connected and c.current_temp_c is not None and not body.min_c <= c.current_temp_c <= body.max_c:
+        result = evaluate_reading(c, c.current_temp_c, True)
+        if result["alert"]:
+            alert = result["alert"]
+            add_alert(db, alert["severity"], alert["category"], alert["title"], alert["message"], alert["source_ref"])
     db.commit()
     return compartment_dict(db, c)
 
@@ -101,10 +106,11 @@ def ingest(body: IngestIn, db: Session = Depends(get_db),
     if connected and temp is not None:
         c.current_temp_c = round(temp, 1)
     c.last_reading_at = iso(now)
+    alert_created = False
     if result["alert"]:
         a = result["alert"]
-        add_alert(db, a["severity"], a["category"], a["title"], a["message"], a["source_ref"])
+        alert_created = add_alert(db, a["severity"], a["category"], a["title"], a["message"], a["source_ref"])
     audit(db, user, "SENSOR_READING_INGESTED", "compartment", c.id,
           f"{c.sensor_id}: {'disconnected' if not connected else f'{temp} C'} -> {result['status']}.")
     db.commit()
-    return {"compartment": compartment_dict(db, c), "status": result["status"], "alert_created": bool(result["alert"])}
+    return {"compartment": compartment_dict(db, c), "status": result["status"], "alert_created": alert_created}
