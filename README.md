@@ -13,9 +13,11 @@ Control-centre web application for coordinating **mock** drone blood deliveries 
 | Database | SQLAlchemy ORM over SQLite file for the local demo. PostgreSQL is the production target: set `DATABASE_URL=postgresql+psycopg://user:pass@host/db` and install `psycopg[binary]` (see `requirements.txt`). SQL in `backend/migrations/` uses only portable types (`TEXT`/`INTEGER`/`REAL`, ISO-8601 UTC timestamps, application-generated text IDs). |
 | Auth | Stdlib PBKDF2 password hash + HMAC-signed local demo tokens; optional generic OIDC authorization-code sign-in with pre-linked identities. DEMO password: `demo1234` (local mode only). |
 
-The demo runs on SQLite by default. CI runs the migrations and backend tests on SQLite and PostgreSQL, frontend tests and a production build, dependency review on pull requests, and scheduled CodeQL analysis. Dependabot checks Python, npm and GitHub Actions dependencies weekly. See `docs/TESTING.md`.
+The demo runs on SQLite by default. CI runs the migrations and backend tests on SQLite and PostgreSQL, frontend tests and a production build, independent Python and JavaScript dependency vulnerability audits on pushes and pull requests, and scheduled CodeQL analysis. Dependabot checks Python, npm and GitHub Actions dependencies weekly. See `docs/TESTING.md`.
 
 ## Quick start (Windows, Git Bash)
+
+Use Node.js 24 for the frontend build and tests, matching CI.
 
 ```bash
 cd penrose-bloodlinkmw

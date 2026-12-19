@@ -1,6 +1,15 @@
 # Testing and verification evidence
 
-Results are stated only where the check was actually observed. The repository CI workflow runs backend tests on SQLite and PostgreSQL, frontend tests and a production build; pull requests also run dependency review, and CodeQL runs on pushes, pull requests and a weekly schedule.
+Results are stated only where the check was actually observed. The repository CI workflow runs backend tests on SQLite and PostgreSQL, frontend tests and a production build; independent dependency vulnerability audits run on pushes and pull requests, and CodeQL runs on pushes to main, pull requests targeting main and a weekly schedule.
+
+## Independent dependency vulnerability audits
+
+CI uses two independent jobs instead of the GitHub Dependency Review action, which requires a repository-level Dependency Graph setting. Both use read-only repository permissions and fail the build on known vulnerabilities or audit errors:
+
+- Python: install `pip-audit==2.10.1` in the CI environment and run `python -m pip_audit --strict -r requirements-dev.txt` in `backend/`. The development manifest references the runtime manifest; the audit resolves their transitive dependencies against public Python package advisories. Python requirements are not a lockfile, so results cover the versions resolved at audit time.
+- JavaScript: use Node.js 24, run `npm ci --ignore-scripts` in `frontend/`, and run `npm audit --audit-level=low --include=dev --include=optional`. This audits the committed npm lockfile, including development and optional packages reported by the registry. Low and higher severity findings fail the job.
+
+Neither scan bypasses or ignores advisory findings. Both depend on current advisory data from their upstream services; a clean result is not a guarantee that dependencies are free of undisclosed vulnerabilities, nor is it clinical or aviation certification.
 
 ## Automated checks
 
