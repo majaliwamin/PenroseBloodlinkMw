@@ -5,7 +5,7 @@ import { PARTS, standard, type Assembly, type PartId } from '../garage/model';
 import './VirtualFlight.css';
 
 type PairSession = { pair_id: string; expires_in_seconds: number; connect_url: string; qr_svg_data: string };
-type PairStatus = { connected: boolean; device_label: string | null; latest: Record<string, number | string | null> | null };
+type PairStatus = { connected: boolean; device_label: string | null; latest: Record<string, number | string | boolean | null> | null };
 type Flight = { x:number; y:number; altitude:number; heading:number; speed:number; pitch:number; roll:number; verticalSpeed:number; rotorRpm:number[]; rotorAngles:number[] };
 const initial:Flight={x:0,y:0,altitude:0,heading:0,speed:0,pitch:0,roll:0,verticalSpeed:0,rotorRpm:[0,0,0,0,0,0],rotorAngles:[0,0,0,0,0,0]};
 const clamp=(n:number,min:number,max:number)=>Math.max(min,Math.min(max,n));
@@ -91,6 +91,7 @@ export function VirtualFlightPage(){
     return()=>{active=false;window.clearInterval(t);};
   },[pair?.pair_id]);
   const pairPhone=async()=>{setBusy(true);setError('');try{const s=await apiPost<PairSession>('/mobile-pairing/create');setPair(s);setRemote(null);}catch(e){setError(e instanceof Error?e.message:'Could not create phone pairing.');}finally{setBusy(false);}};
+  useEffect(()=>{if(mode!=='mobile'||!remote?.connected||!remote.latest)return;if(typeof remote.latest.engine_started==='boolean')setEngineStarted(remote.latest.engine_started);if(typeof remote.latest.throttle_pct==='number')setThrottle(clamp(remote.latest.throttle_pct,0,100));},[mode,remote?.connected,remote?.latest?.engine_started,remote?.latest?.throttle_pct]);
   const stop=()=>{held.current.clear();setKeys([]);setEngineStarted(false);setThrottle(0);setFlight(initial);};
   const release=()=>{held.current.clear();setKeys([]);};
   const hold=(key:string,on:boolean)=>{if(on)held.current.add(key);else held.current.delete(key);setKeys([...held.current]);};

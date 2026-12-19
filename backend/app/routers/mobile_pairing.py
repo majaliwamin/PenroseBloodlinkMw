@@ -56,6 +56,8 @@ class TelemetryIn(BaseModel):
     acceleration_x_mps2: float | None = Field(default=None, ge=-200, le=200)
     acceleration_y_mps2: float | None = Field(default=None, ge=-200, le=200)
     acceleration_z_mps2: float | None = Field(default=None, ge=-200, le=200)
+    engine_started: bool = False
+    throttle_pct: float = Field(default=0, ge=0, le=100)
     captured_at_ms: int = Field(ge=0)
     source: str = "PHONE_BROWSER_GPS"
 
