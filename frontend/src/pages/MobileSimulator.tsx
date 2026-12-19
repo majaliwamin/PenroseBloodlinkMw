@@ -14,6 +14,22 @@ const fmt = (n: number | null | undefined, digits = 6) => n == null || !Number.i
 const metres = (n: number | null | undefined) => n == null || !Number.isFinite(n) ? '—' : `${n.toFixed(1)} m`;
 const csvCell = (v: unknown) => `"${String(v ?? '').replaceAll('"', '""')}"`;
 
+
+type TrackPoint = { latitude: number; longitude: number; altitude: number | null; timestamp: number };
+const haversine = (a: TrackPoint, b: TrackPoint) => {
+  const rad = (v: number) => v * Math.PI / 180;
+  const dLat = rad(b.latitude-a.latitude), dLon = rad(b.longitude-a.longitude);
+  const h = Math.sin(dLat/2)**2 + Math.cos(rad(a.latitude))*Math.cos(rad(b.latitude))*Math.sin(dLon/2)**2;
+  return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1-h));
+};
+const mapGeometry = (points: TrackPoint[], zoom = 15) => {
+  const size=256, world=size*2**zoom, centerLat=points.reduce((n,p)=>n+p.latitude,0)/points.length, centerLon=points.reduce((n,p)=>n+p.longitude,0)/points.length;
+  const project=(lat:number,lon:number)=>({x:(lon+180)/360*world,y:(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*world});
+  const center=project(centerLat,centerLon), left=Math.floor(center.x/size)-1, top=Math.floor(center.y/size)-1;
+  const xy=points.map(p=>{const q=project(p.latitude,p.longitude);return {x:q.x-left*size,y:q.y-top*size};});
+  return {tiles:Array.from({length:9},(_,i)=>({x:(left+i%3)*size,y:(top+Math.floor(i/3))*size,z:zoom,tx:left+i%3,ty:top+Math.floor(i/3)})),xy};
+};
+
 type PairSession = { pair_id: string; expires_in_seconds: number; connect_url: string; qr_svg_data: string };
 type PairStatus = { connected: boolean; device_label: string | null; latest: Record<string, number | string | null> | null; sample_count: number; samples: Array<Record<string, number | string | null>> };
 
@@ -30,6 +46,21 @@ export function MobileSimulatorPage() {
   const [pairStatus, setPairStatus] = useState<PairStatus | null>(null);
   const [pairBusy, setPairBusy] = useState(false);
   const [pairError, setPairError] = useState('');
+  const pairedPoints: TrackPoint[] = (pairStatus?.samples || []).map(p => ({
+    latitude:Number(p.latitude), longitude:Number(p.longitude),
+    altitude:p.altitude_m == null ? null : Number(p.altitude_m),
+    timestamp:Number(p.captured_at_ms || p.received_at_ms || 0),
+  })).filter(p=>Number.isFinite(p.latitude)&&Number.isFinite(p.longitude));
+  const localPoints: TrackPoint[] = samples.map(p=>({latitude:p.latitude,longitude:p.longitude,altitude:p.altitude,timestamp:p.timestamp}));
+  const routePoints = pairedPoints.length ? pairedPoints : (localPoints.length ? localPoints : (fix ? [{latitude:fix.latitude,longitude:fix.longitude,altitude:fix.altitude,timestamp:fix.timestamp}] : []));
+  const map = routePoints.length ? mapGeometry(routePoints) : null;
+  const distances = routePoints.map((p,i)=>i===0?0:haversine(routePoints[i-1],p));
+  const cumulative = distances.reduce<number[]>((a,d)=>[...a,(a[a.length-1]||0)+d],[]);
+  const altitudePoints = routePoints.map((p,i)=>({distance:cumulative[i],altitude:p.altitude})).filter(p=>p.altitude!=null&&Number.isFinite(p.altitude));
+  const altMin = altitudePoints.length ? Math.min(...altitudePoints.map(p=>p.altitude as number)) : 0;
+  const altMax = altitudePoints.length ? Math.max(...altitudePoints.map(p=>p.altitude as number)) : 1;
+  const altitudePolyline = altitudePoints.map((p,i)=>`${altitudePoints.length<2?24:24+(p.distance/Math.max(cumulative[cumulative.length-1],1))*712},${208-((p.altitude as number)-altMin)/Math.max(altMax-altMin,1)*176}`).join(' ');
+
   const watchId = useRef<number | null>(null);
   const recordingRef = useRef(false);
   const sensorRef = useRef<{ stop(): void } | null>(null);
@@ -171,6 +202,26 @@ export function MobileSimulatorPage() {
       <article className="sim-metric"><span>Vertical accuracy</span><strong>{metres(fix?.altitudeAccuracy)}</strong><small>May not be provided</small></article>
       <article className="sim-metric"><span>Ground speed</span><strong>{fix?.speed == null ? '—' : `${(fix.speed * 3.6).toFixed(1)} km/h`}</strong><small>GPS-derived</small></article>
     </div>
+
+    <section className="sim-panel sim-route-panel">
+      <div className="sim-log-head"><div><h3>Live field map</h3><p>{pairedPoints.length ? 'Showing measurements received from the paired phone.' : 'Showing this phone’s recorded journey or current GPS position.'}</p></div><span>{routePoints.length} GPS points</span></div>
+      {map && <div className="sim-map-frame"><svg viewBox="0 0 768 512" role="img" aria-label="OpenStreetMap route plot">
+        {map.tiles.map(t=><image key={t.tx+'-'+t.ty} href={`https://tile.openstreetmap.org/${t.z}/${t.tx}/${t.ty}.png`} x={t.x} y={t.y} width="256" height="256"/>)}
+        {map.xy.length>1 && <polyline points={map.xy.map(p=>`${p.x},${p.y}`).join(' ')} fill="none" stroke="#e34b42" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round"/>}
+        {map.xy.length>0 && <><circle cx={map.xy[0].x} cy={map.xy[0].y} r="8" fill="#16875d" stroke="white" strokeWidth="3"/><circle cx={map.xy[map.xy.length-1].x} cy={map.xy[map.xy.length-1].y} r="9" fill="#e34b42" stroke="white" strokeWidth="3"/></>}
+      </svg></div>}
+      {!map && <div className="sim-map-empty">Waiting for GPS points. Connect the phone sensors or pair a second phone.</div>}
+      <p className="sim-map-attribution">© OpenStreetMap contributors · Map tiles require an internet connection. Route is a visual record only, not a navigation instruction.</p>
+    </section>
+    <section className="sim-panel sim-altitude-panel">
+      <div className="sim-log-head"><div><h3>Altitude profile</h3><p>GPS altitude plotted against cumulative recorded distance.</p></div><span>{altitudePoints.length} altitude fixes</span></div>
+      {altitudePoints.length>0 ? <><svg viewBox="0 0 760 230" role="img" aria-label="Altitude profile chart" className="sim-altitude-chart">
+        {[0,1,2,3].map(i=><g key={i}><line x1="24" x2="736" y1={24+i*58} y2={24+i*58} stroke="currentColor" opacity=".13"/><text x="18" y={28+i*58} textAnchor="end">{(altMax-(altMax-altMin)*i/3).toFixed(0)}</text></g>)}
+        {altitudePolyline && <polyline points={altitudePolyline} fill="none" stroke="#277db8" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round"/>}
+        <text x="24" y="226">0 m</text><text x="736" y="226" textAnchor="end">{(cumulative[cumulative.length-1]||0).toFixed(0)} m</text>
+      </svg><div className="sim-altitude-summary"><span>Minimum <b>{metres(altMin)}</b></span><span>Maximum <b>{metres(altMax)}</b></span><span>Net change <b>{metres((altitudePoints[altitudePoints.length-1].altitude as number)-(altitudePoints[0].altitude as number))}</b></span></div></> : <div className="sim-map-empty">No GPS altitude values are available yet. Some phones do not report vertical position.</div>}
+      <p>Altitude values are device GPS estimates and may be noisy or missing. This profile is for field observation only; it is not a certified elevation or aircraft flight profile.</p>
+    </section>
     <div className="sim-columns">
       <section className="sim-panel"><h3>Phone orientation</h3><div className="sim-readings"><div><span>Heading / azimuth</span><b>{orientation.alpha == null ? '—' : `${orientation.alpha.toFixed(1)}°`}</b></div><div><span>Pitch</span><b>{orientation.beta == null ? '—' : `${orientation.beta.toFixed(1)}°`}</b></div><div><span>Roll</span><b>{orientation.gamma == null ? '—' : `${orientation.gamma.toFixed(1)}°`}</b></div></div><p>Orientation is relative to the phone and can be affected by magnetic interference and device/browser support.</p></section>
       <section className="sim-panel"><h3>Motion and pressure sensors</h3><div className="sim-readings"><div><span>Acceleration X</span><b>{fmt(motion.x,2)} m/s²</b></div><div><span>Acceleration Y</span><b>{fmt(motion.y,2)} m/s²</b></div><div><span>Acceleration Z</span><b>{fmt(motion.z,2)} m/s²</b></div><div><span>Ambient pressure</span><b>{pressure == null ? 'Not exposed' : `${pressure.toFixed(2)} kPa`}</b></div></div><p>Barometric altitude will be enabled only where the browser exposes a pressure sensor. Pressure alone needs a reference pressure to estimate altitude.</p></section>
