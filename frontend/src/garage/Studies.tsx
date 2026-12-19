@@ -1,9 +1,11 @@
+import {settings} from './systems';
+import {SystemsPanel} from './SystemsPanel';
 import {useState,useMemo,useEffect,useRef} from 'react';
 import {beam,bounds,inspect,sweep,type flow} from './numerical';
 import {PARTS} from './model';
 import type {Solid,Study} from './engineering';
 
-export const options={grid:24,steps:80,elements:12,group:0,dx:0,dy:0,dz:100,axis:0,nominal:100,tolerance:.1,reading:100,uncertainty:.02};
+export const options={...settings,grid:24,steps:80,elements:12,group:0,dx:0,dy:0,dz:100,axis:0,nominal:100,tolerance:.1,reading:100,uncertainty:.02};
 type Config=typeof options;
 type Props={items:Solid[];s:Study;config:Config;set:(v:Config)=>void;tab:number};
 function FieldMap({result}:{result:ReturnType<typeof flow>}){
@@ -52,6 +54,7 @@ export function Studies({items,s,config:c,set,tab}:Props){
    }
    return [...hits].sort((a,b)=>a[1]-b[1]);
  },[tab,items,group,c]);
+ if(tab>=8)return <SystemsPanel items={items} s={s} c={c} change={patch=>set({...c,...patch})} tab={tab}/>;
  if(tab===5){
    const nodes=beam(s,c.elements);
    return <><p>Euler–Bernoulli finite elements · fixed root, rectangular section, static tip force. Edit the dimensions and load under Structural stress. Small elastic deflections only.</p>
