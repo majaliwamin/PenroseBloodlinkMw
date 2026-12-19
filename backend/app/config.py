@@ -1,0 +1,32 @@
+"""Runtime configuration for the Penrose BloodlinkMw backend.
+
+Environment variables:
+  DATABASE_URL       SQLAlchemy URL. Default: SQLite file next to this folder.
+                     PostgreSQL example: postgresql+psycopg://user:pass@host:5432/bloodlinkmw
+  BLOODLINK_SECRET   HMAC secret for demo tokens. Change it in any shared environment.
+  CORS_ORIGINS       Comma separated list of allowed browser origins (Vite dev server).
+"""
+import os
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+MIGRATIONS_DIR = BASE_DIR / "migrations"
+FRONTEND_DIST = BASE_DIR.parent / "frontend" / "dist"
+
+DATABASE_URL = os.environ.get("DATABASE_URL", f"sqlite:///{(BASE_DIR / 'bloodlinkmw.db').as_posix()}")
+SECRET_KEY = os.environ.get("BLOODLINK_SECRET", "bloodlinkmw-demo-secret-change-in-production")
+TOKEN_TTL_SECONDS = int(os.environ.get("BLOODLINK_TOKEN_TTL", str(12 * 3600)))
+CORS_ORIGINS = [o.strip() for o in os.environ.get(
+    "CORS_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:4173"
+).split(",") if o.strip()]
+
+APP_NAME = "Penrose BloodlinkMw API"
+APP_VERSION = "1.0.0"
+
+# ---- Safety gates. These are code constants on purpose: no API or UI can enable them. ----
+DEMO_MODE = True
+FLIGHT_OPS_ENABLED = False           # Real flight commands and real launches stay disabled.
+REAL_BLOOD_TRANSPORT_ENABLED = False  # Real blood transport stays disabled.
+
+DEMO_PASSWORD = "demo1234"
+DB_TARGET = "PostgreSQL (production / staging)" if DATABASE_URL.startswith("postgresql") else "SQLite (local demo)"

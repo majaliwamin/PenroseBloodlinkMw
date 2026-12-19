@@ -1,0 +1,55 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AuthProvider, useAuth } from './lib/auth';
+import { AppLayout } from './components/Layout';
+import { LoginPage } from './pages/Login';
+import { DashboardPage } from './pages/Dashboard';
+import { BloodInventoryPage } from './pages/BloodInventory';
+import { DeliveryRequestsPage } from './pages/DeliveryRequests';
+import { MissionsPage } from './pages/Missions';
+import { LiveTrackingPage } from './pages/LiveTracking';
+import { ColdChainPage } from './pages/ColdChain';
+import { HospitalsPage } from './pages/Hospitals';
+import { AircraftPage } from './pages/Aircraft';
+import { AIIntelligencePage } from './pages/AIIntelligence';
+import { ReportsPage } from './pages/Reports';
+import { AdministrationPage } from './pages/Administration';
+
+function RequireAuth() {
+  const { user, loading } = useAuth();
+  if (loading) {
+    return (
+      <div className="boot">
+        <div className="spinner" />
+        <span>Loading Penrose BloodlinkMw…</span>
+      </div>
+    );
+  }
+  if (!user) return <Navigate to="/login" replace />;
+  return <AppLayout />;
+}
+
+export function App() {
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route element={<RequireAuth />}>
+            <Route path="/" element={<DashboardPage />} />
+            <Route path="/inventory" element={<BloodInventoryPage />} />
+            <Route path="/requests" element={<DeliveryRequestsPage />} />
+            <Route path="/missions" element={<MissionsPage />} />
+            <Route path="/tracking" element={<LiveTrackingPage />} />
+            <Route path="/cold-chain" element={<ColdChainPage />} />
+            <Route path="/hospitals" element={<HospitalsPage />} />
+            <Route path="/aircraft" element={<AircraftPage />} />
+            <Route path="/ai" element={<AIIntelligencePage />} />
+            <Route path="/reports" element={<ReportsPage />} />
+            <Route path="/administration" element={<AdministrationPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Route>
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
+  );
+}

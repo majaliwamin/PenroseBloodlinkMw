@@ -1,0 +1,77 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { apiGet, apiPost, getToken, setToken, type User } from './api';
+
+interface AuthContextValue {
+  user: User | null;
+  loading: boolean;
+  login: (username: string, password: string) => Promise<void>;
+  logout: () => void;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState<boolean>(() => !!getToken());
+
+  const logout = useCallback(() => {
+    setToken(null);
+    setUser(null);
+  }, []);
+
+  useEffect(() => {
+    const token = getToken();
+    if (!token) {
+      setLoading(false);
+      return;
+    }
+    let alive = true;
+    apiGet<User>('/auth/me')
+      .then((u) => {
+        if (alive) setUser(u);
+      })
+      .catch(() => {
+        if (alive) {
+          setToken(null);
+          setUser(null);
+        }
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const onUnauthorized = () => {
+      setToken(null);
+      setUser(null);
+    };
+    window.addEventListener('blmw:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('blmw:unauthorized', onUnauthorized);
+  }, []);
+
+  const login = useCallback(async (username: string, password: string) => {
+    const res = await apiPost<{ token: string; user: User }>('/auth/login', { username, password });
+    setToken(res.token);
+    setUser(res.user);
+  }, []);
+
+  const value = useMemo(() => ({ user, loading, login, logout }), [user, loading, login, logout]);
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
+  return ctx;
+}
+
+/** Role check helper. Admin passes every check unless the list is empty. */
+export function hasRole(user: User | null, roles?: string[]): boolean {
+  if (!user) return false;
+  if (!roles || roles.length === 0) return true;
+  return roles.includes(user.role);
+}

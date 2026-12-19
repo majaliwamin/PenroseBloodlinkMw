@@ -1,0 +1,5 @@
+fastapi>=0.110
+uvicorn[standard]>=0.29
+sqlalchemy>=2.0
+# PostgreSQL driver for production / staging (DATABASE_URL=postgresql+psycopg://...)
+psycopg[binary]>=3.1

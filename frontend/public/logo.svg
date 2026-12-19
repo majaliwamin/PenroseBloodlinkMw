@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="Penrose BloodlinkMw logo">
+  <defs>
+    <linearGradient id="lg-right" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f7f9fb"/><stop offset="0.5" stop-color="#c3ccd5"/><stop offset="1" stop-color="#8b96a2"/></linearGradient>
+    <linearGradient id="lg-left" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#dfe5ea"/><stop offset="0.55" stop-color="#a3aeba"/><stop offset="1" stop-color="#68737f"/></linearGradient>
+    <linearGradient id="lg-bottom" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9edf1"/><stop offset="1" stop-color="#7e8a96"/></linearGradient>
+    <linearGradient id="lg-drop" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0525d"/><stop offset="1" stop-color="#b0142a"/></linearGradient>
+    <filter id="lg-shadow" x="-25%" y="-25%" width="150%" height="150%"><feDropShadow dx="0" dy="2.5" stdDeviation="2.4" flood-color="#05081c" flood-opacity="0.55"/></filter>
+  </defs>
+  <g filter="url(#lg-shadow)">
+    <polygon points="8,100 30,88 90,88 112,100" fill="url(#lg-bottom)" stroke="#4f5a66" stroke-width="1.2" stroke-linejoin="round"/>
+    <polygon points="60,8 60,40 32,88 8,100" fill="url(#lg-left)" stroke="#4f5a66" stroke-width="1.2" stroke-linejoin="round"/>
+    <polygon points="60,8 112,100 88,88 60,40" fill="url(#lg-right)" stroke="#4f5a66" stroke-width="1.2" stroke-linejoin="round"/>
+    <polygon points="60,40 66,44 40,86 32,88" fill="#59636f" opacity="0.5"/>
+    <polygon points="60,40 54,46 82,86 88,88" fill="#ffffff" opacity="0.32"/>
+    <path d="M60 43 C60 43 75 62 75 72 A15 15 0 1 1 45 72 C45 62 60 43 60 43 Z" fill="url(#lg-drop)" stroke="#8f0f20" stroke-width="1"/>
+    <path d="M52 64 C50 67 48.5 70 48.6 73" stroke="#ff9aa1" stroke-width="2" fill="none" stroke-linecap="round" opacity="0.65"/>
+    <rect x="52" y="70.7" width="16" height="4.6" rx="1.6" fill="#fff"/>
+    <rect x="57.7" y="65" width="4.6" height="16" rx="1.6" fill="#fff"/>
+  </g>
+</svg>

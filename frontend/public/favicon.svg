@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <defs>
+    <linearGradient id="fvA" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f1f4f7"/><stop offset="0.55" stop-color="#b8c1cb"/><stop offset="1" stop-color="#7c8792"/></linearGradient>
+    <linearGradient id="fvB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d5dbe2"/><stop offset="1" stop-color="#8a95a1"/></linearGradient>
+    <linearGradient id="fvC" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6eaee"/><stop offset="1" stop-color="#697481"/></linearGradient>
+    <linearGradient id="fvDrop" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ef4b57"/><stop offset="1" stop-color="#b3162a"/></linearGradient>
+  </defs>
+  <polygon points="60,8 112,98 8,98" fill="#0f1330"/>
+  <polygon points="10,98 32,88 88,88 110,98" fill="url(#fvB)" stroke="#4d5864" stroke-width="1.4"/>
+  <polygon points="60,10 60,42 32,88 10,98" fill="url(#fvC)" stroke="#4d5864" stroke-width="1.4"/>
+  <polygon points="60,10 110,98 88,88 60,42" fill="url(#fvA)" stroke="#4d5864" stroke-width="1.4"/>
+  <path d="M60 46 C60 46 75 64 75 74 A15 15 0 1 1 45 74 C45 64 60 46 60 46 Z" fill="url(#fvDrop)"/>
+  <rect x="52" y="72.8" width="16" height="4.4" rx="1.4" fill="#fff"/>
+  <rect x="57.8" y="67" width="4.4" height="16" rx="1.4" fill="#fff"/>
+</svg>

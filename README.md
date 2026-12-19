@@ -1,0 +1,95 @@
+# Penrose BloodlinkMw — Intelligent Medical Aerial Logistics
+
+Control-centre web application for coordinating **mock** drone blood deliveries between a blood bank and hospitals. Every record in this repository is **DEMO data**. No real aircraft, real blood, real temperature sensor or real hospital partnership is represented.
+
+> **Safety position.** Real flight commands and real blood transport are disabled in code (`FLIGHT_OPS_ENABLED=False`, `REAL_BLOOD_TRANSPORT_ENABLED=False`). The application is supervisory only. The AI module is advisory only: it never releases blood, decides compatibility or overrides aviation safety. This application is **not IAT/validation approved for clinical or operational use**.
+
+## Stack
+
+| Layer | Choice |
+| --- | --- |
+| Frontend | React 19, TypeScript, Vite 6, React Router 7 (no UI library; hand-made SVG icons, logo, line charts and map) |
+| Backend | Python 3.14, FastAPI, SQLAlchemy 2, Uvicorn |
+| Database | SQLAlchemy ORM over SQLite file for the local demo. PostgreSQL is the production target: set `DATABASE_URL=postgresql+psycopg://user:pass@host/db` and install `psycopg[binary]` (see `requirements.txt`). SQL in `backend/migrations/` uses only portable types (`TEXT`/`INTEGER`/`REAL`, ISO-8601 UTC timestamps, application-generated text IDs). |
+| Auth | Stdlib PBKDF2 password hash + HMAC-signed demo bearer tokens. DEMO password: `demo1234`. |
+
+PostgreSQL is not installed on the build machine, so the demo runs on SQLite. The schema and migrations avoid SQLite-only syntax so that the same code runs on PostgreSQL once `DATABASE_URL` is set and `psycopg` is installed.
+
+## Quick start (Windows, Git Bash)
+
+```bash
+cd penrose-bloodlinkmw
+
+# 1. Backend environment
+cd backend
+python -m venv .venv
+./.venv/Scripts/python.exe -m pip install -r requirements-dev.txt
+
+# 2. Run the API (serves the built frontend too)
+./.venv/Scripts/python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Open `http://127.0.0.1:8000/` and sign in with a DEMO account (for example `dr.majaliwa` / `demo1234`). The login page lists all accounts. If port 8000 is busy, use another port, for example `--port 8010`. For frontend-only development the Vite proxy targets `127.0.0.1:8000` (`frontend/vite.config.ts`).
+
+```bash
+# Frontend build (only when you change frontend code)
+cd frontend
+npm install
+npm run build      # outputs frontend/dist, which FastAPI serves
+npm run dev        # optional dev server on http://127.0.0.1:5173 (proxies /api to :8000)
+```
+
+On start the backend applies pending migrations, seeds DEMO data when the database is empty, and moves existing demo event times forward ("re-anchor") so relative labels such as "10 min ago", "Completed Today" and expiry countdowns stay correct. `POST /api/admin/demo-reset` (admin) rebuilds the DEMO dataset.
+
+## DEMO accounts
+
+| Username | Name | Role | Notes |
+| --- | --- | --- | --- |
+| `dr.majaliwa` | Dr. Majaliwa | Control Director | Approves missions, acknowledges AI insights |
+| `dispatch` | Grace Phiri | Dispatcher | Reviews requests, assigns aircraft, creates missions |
+| `lab.officer` | Dr. Thoko Banda | Blood Bank Officer | Registers units, sets status, edits manifests, sets cold-chain thresholds |
+| `aviation` | Kondwani Mbewe | Aviation Operator | Aircraft registry, maintenance log, demo flight simulation |
+| `qech.clinician` | Dr. Ruth Kachala | Hospital Clinician (QECH) | Creates requests for own hospital only |
+| `auditor` | Sam Nkhoma | Auditor | Read-only audit, reports, AI insights |
+| `admin` | System Administrator | Administrator | Users, roles, settings, demo reset |
+
+Password for all DEMO accounts: `demo1234`.
+
+## Modules
+
+1. **Dashboard** — reference layout: 4 KPI cards, Live Tracking map, Cold-Chain Status, Blood Inventory table, Recent Missions, Alerts & Notifications.
+2. **Blood Inventory** — units, statuses, traceability events, register/status changes (blood bank officer or admin only).
+3. **Delivery Requests** — request list, create, review, cancel; hospital clinicians see and create only for their hospital.
+4. **Missions** — request-linked missions; manifest (two compartments), approve, dispatch, launch (blocked 423), DEMO simulation, cancel, advisory.
+5. **Live Tracking** — active flight, route, drone position, telemetry, compartment summary (illustrative map).
+6. **Cold-Chain Monitor** — two independent carrier compartments per aircraft (C1 RBC, C2 Platelets), readings, history charts, thresholds, sensor disconnect handling, DEMO simulation of faults.
+7. **Hospitals** — registry, cold-storage capability, connectivity, edit (admin/control director/dispatcher).
+8. **Aircraft** — DEMO fleet, carrier compartments, hardware adapter registry (all adapters report disconnected / not certified), maintenance log, command endpoint (blocked 423).
+9. **AI Intelligence** — advisory insights (demand forecast, shortage, expiry, delivery, cold chain, maintenance, ops summary), acknowledgement, capabilities and limits.
+10. **Reports** — summary counts, activity chart and CSV exports (inventory, missions, alerts, audit).
+11. **Administration** — users, roles, audit log, settings, open clinical/aviation/engineering questions, DEMO reset.
+
+See `docs/` for architecture, API, data model, hardware adapters, safety rules, clinical open questions and testing evidence.
+
+## Tests
+
+```bash
+cd backend && ./.venv/Scripts/python.exe -m pytest        # API + workflow tests (19)
+cd frontend && npx vitest run                             # format helper tests (4)
+cd frontend && npm run build                              # tsc -b + vite build
+```
+
+## Repository layout
+
+```
+penrose-bloodlinkmw/
+  backend/
+    app/            FastAPI app, models, seed, routers, services, ai, adapters
+    migrations/     portable SQL migrations (001_initial, 002_ai_acknowledgements)
+    tests/          pytest API tests
+  frontend/
+    src/            React app (pages, components, lib)
+    public/         logo, favicon, map-terrain.svg
+  docs/             architecture, API, adapters, safety, data model, clinical questions, testing
+  scripts/          smoke test and screenshot helpers
+```
