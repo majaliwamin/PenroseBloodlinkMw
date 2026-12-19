@@ -1,0 +1,77 @@
+.garage-page {gap:14px;min-width:0}
+.garage-project {display:flex;flex-direction:row;align-items:center;padding:14px 16px;gap:12px;flex-wrap:wrap}
+.garage-project-icon {display:grid;place-items:center;width:48px;height:48px;flex:none;border-radius:13px;background:#eae5fd;color:#6848d4}
+.garage-project-title {flex:1;min-width:210px}
+.garage-project-title h2 {font-size:18px;line-height:1.25}
+.garage-project-title p,.garage-summary p {font-size:12px;color:var(--muted);margin-top:4px}
+.garage-aircraft {display:flex;flex-direction:column;gap:4px;min-width:0}
+.garage-aircraft select {max-width:240px}
+.garage-workspace {display:grid;grid-template-columns:minmax(170px,210px) minmax(0,1fr) minmax(205px,265px);gap:12px;align-items:stretch;min-width:0}
+.garage-panel-head {display:flex;align-items:center;justify-content:space-between;gap:6px;padding:13px 12px;border-bottom:1px solid var(--line)}
+.garage-panel-head h3,.garage-summary h3 {font-size:14px;font-weight:750}
+.garage-panel-head > span {font-size:11px;color:var(--muted);text-align:right}
+.garage-search {display:flex;gap:6px;align-items:center;margin:10px;padding:7px 8px;border:1px solid var(--line);border-radius:8px;color:var(--muted)}
+.garage-search input {min-width:0;width:100%;border:0;background:transparent;font-size:12px}
+.garage-part-list {max-height:575px;overflow:auto;min-height:0;scrollbar-width:thin}
+.garage-group {padding:0 7px 7px}
+.garage-group h4 {font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;padding:5px 7px;margin:0}
+.garage-part-row {display:flex;align-items:center;gap:2px;border:1px solid transparent;border-radius:7px;margin:1px 0}
+.garage-part-row:hover {background:#f6f7fb}
+.garage-part-row.active {background:#eee9ff;border-color:#d9ccff;color:#5335b9}
+.garage-part-select {display:flex;align-items:center;gap:7px;flex:1;min-width:0;text-align:left;padding:7px;background:transparent;border:none;font-size:11.5px;font-weight:650}
+.garage-part-select span:last-child {min-width:0;overflow-wrap:anywhere}
+.garage-part-select small {display:block;font-size:10px;color:var(--muted);font-weight:400}
+.garage-part-color {width:11px;height:11px;flex:none;border-radius:3px;border:1px solid #263a5450}
+.garage-eye {position:relative;display:grid;place-items:center;flex:none;background:none;border:none;color:#65748a;width:27px;height:30px}
+.garage-eye[aria-pressed=true] {opacity:.55}
+.garage-eye-off {position:absolute;width:18px;height:1.5px;background:currentColor;transform:rotate(-45deg)}
+.garage-show-all {margin:auto 10px 10px}
+.garage-empty {padding:12px;color:var(--muted);font-size:12px}
+.garage-view {overflow:hidden}
+.garage-toolbar {display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between;padding:9px}
+.garage-view-buttons {display:flex;flex-wrap:wrap;gap:4px}
+.garage-view-buttons .btn {padding-inline:9px}
+.garage-view-buttons .btn[aria-pressed=true] {background:#eee9ff;color:#5433bc;border-color:#c7b8fc}
+.garage-canvas-wrap {position:relative;min-height:360px;flex:1;overflow:hidden;background:#17263a}
+.garage-canvas-wrap canvas {display:block;width:100%;height:100%;min-height:420px;position:absolute;inset:0;touch-action:none;cursor:grab;outline-offset:-3px}
+.garage-canvas-wrap canvas:active {cursor:grabbing}
+.garage-canvas-wrap canvas:focus-visible {outline:2px solid #bca7ff}
+.garage-scene-label {position:absolute;top:16px;left:16px;color:#e0eafa;pointer-events:none;display:flex;flex-direction:column;font-size:13px;font-weight:800;letter-spacing:.075em}
+.garage-scene-label small {font-size:9px;color:#aabbd1;font-weight:600;margin-top:3px}
+.garage-scene-hint {position:absolute;bottom:12px;right:13px;color:#bdcbe0;font-size:10px;pointer-events:none;background:#132137cc;padding:5px 7px;border-radius:5px}
+.garage-canvas-fallback {position:absolute;inset:35% 15% auto;text-align:center;color:white}
+.garage-controls {display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px;background:#fff;border-top:1px solid var(--line)}
+.garage-explode {display:flex;flex:1;flex-direction:column;min-width:125px;gap:4px;font-size:11px;color:var(--muted)}
+.garage-explode span {display:flex;justify-content:space-between;gap:8px}
+.garage-explode strong {color:var(--ink)}
+.garage-explode input,.garage-check input,.garage-summary progress {accent-color:#7653dc}
+.garage-explode input {width:100%;margin:0}
+.garage-detail {padding:12px;display:flex;flex-direction:column;gap:12px}
+.garage-selected {display:flex;gap:9px;align-items:center}
+.garage-selected .garage-part-color {width:29px;height:29px;border-radius:7px}
+.garage-selected h3 {font-size:14px;line-height:1.25}
+.garage-selected span {font-size:11px;color:var(--muted)}
+.garage-description {color:#48566d;font-size:12px}
+.garage-kv {display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:0;padding:10px 0;border-block:1px solid var(--line);font-size:11px}
+.garage-kv dt {color:var(--muted)}
+.garage-kv dd {text-align:right;margin:0;font-weight:650;overflow-wrap:anywhere}
+.garage-review {display:flex;flex-direction:column;gap:9px}
+.garage-review h4 {font-size:12px;margin:0}
+.garage-check {display:flex;gap:7px;align-items:flex-start;font-size:11.5px}
+.garage-check input {flex:none;margin:2px 0 0}
+.garage-review textarea {font-size:12px}
+.garage-summary {display:flex;flex-direction:row;align-items:center;gap:18px;padding:14px 16px;flex-wrap:wrap}
+.garage-summary > div:not(.garage-export) {flex:1;min-width:165px}
+.garage-summary progress {width:100%;max-width:210px;height:7px}
+.garage-summary .link-btn {font-size:11px;padding:0}
+.garage-export {display:flex;gap:6px;flex-wrap:wrap}
+.garage-notice {flex:1 1 100%;color:#25684b!important}
+@media(max-width:1250px){.garage-workspace {grid-template-columns:172px minmax(0,1fr) 215px}.garage-part-select {font-size:11px}.garage-toolbar{flex-direction:column}.garage-canvas-wrap{min-height:420px}}
+@media(max-width:1000px){.garage-workspace {grid-template-columns:minmax(160px,190px) minmax(0,1fr)}.garage-inspector{grid-column:1/-1}.garage-detail{display:grid;grid-template-columns:1fr 1fr;align-items:start}.garage-selected,.garage-description,.garage-kv {grid-column:1}.garage-review {grid-column:2;grid-row:1/4}.garage-canvas-wrap{min-height:500px}}
+@media(max-width:600px){.garage-project {gap:10px}.garage-project-title{min-width:0}.garage-project-title h2{font-size:15px}.garage-aircraft {flex:1 1 100%}.garage-aircraft select {max-width:100%;width:100%}.garage-workspace{display:flex;flex-direction:column}.garage-view{order:-1}.garage-canvas-wrap{min-height:330px}.garage-canvas-wrap canvas{min-height:330px}.garage-part-list{max-height:300px}.garage-detail{display:flex}.garage-summary{align-items:flex-start}.garage-summary>div{flex:1 1 100%}.garage-view-buttons .btn{min-height:33px}.garage-scene-label{top:12px;left:12px}}
+/* Keep assembly controls within the initial desktop workspace. */
+@media(min-width:1001px) {
+  .garage-part-list {max-height:440px}
+  .garage-canvas-wrap {min-height:400px}
+  .garage-canvas-wrap canvas {min-height:400px}
+}

@@ -10,6 +10,7 @@ import { LiveTrackingPage } from './pages/LiveTracking';
 import { ColdChainPage } from './pages/ColdChain';
 import { HospitalsPage } from './pages/Hospitals';
 import { AircraftPage } from './pages/Aircraft';
+import { GaragePage } from './pages/Garage';
 import { AIIntelligencePage } from './pages/AIIntelligence';
 import { ReportsPage } from './pages/Reports';
 import { AdministrationPage } from './pages/Administration';
@@ -50,6 +51,7 @@ export function App() {
             <Route path="/cold-chain" element={<ColdChainPage />} />
             <Route path="/hospitals" element={<HospitalsPage />} />
             <Route path="/aircraft" element={<AircraftPage />} />
+            <Route path="/garage" element={<GaragePage />} />
             <Route path="/ai" element={<AIIntelligencePage />} />
             <Route path="/reports" element={<ReportsPage />} />
             <Route path="/administration" element={<AdministrationPage />} />
