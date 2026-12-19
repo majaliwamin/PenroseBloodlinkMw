@@ -129,3 +129,35 @@ export function buildModel({explode,cutaway,isolate,hidden}:ModelOptions):Face[]
   }
   return faces;
 }
+
+export type Edit={installed:boolean;scale:number;x:number;y:number;z:number;angle:number;color:string;mass:number};
+export type Assembly=Record<PartId,Edit>;
+export function standard():Assembly{
+  return Object.fromEntries(PARTS.map(p=>[p.id,{installed:true,scale:1,x:0,y:0,z:0,angle:0,color:p.color,mass:100}])) as Assembly;
+}
+export function transformModel(faces:Face[],parts?:Assembly):Face[]{
+  if(!parts)return faces;
+  const bounds=new Map<PartId,{lo:Vec;hi:Vec}>();
+  for(const f of faces){
+    const b=bounds.get(f.part)??{lo:[Infinity,Infinity,Infinity] as Vec,hi:[-Infinity,-Infinity,-Infinity] as Vec};
+    for(const v of f.points)for(let i=0;i<3;i++){
+      b.lo[i]=Math.min(b.lo[i],v[i]);b.hi[i]=Math.max(b.hi[i],v[i]);
+    }
+    bounds.set(f.part,b);
+  }
+  return faces.filter(f=>parts[f.part].installed).map(f=>{
+    const edit=parts[f.part],b=bounds.get(f.part)!;
+    const pivot=mul(add(b.lo,b.hi),.5);
+    const origin=add(pivot,[edit.x,edit.y,edit.z]);
+    const color=edit.color===PARTS.find(p=>p.id===f.part)!.color?f.color:edit.color;
+    return {...f,color,points:f.points.map(v=>add(origin,rotate(mul(sub(v,pivot),edit.scale),edit.angle*Math.PI/180,0)))};
+  });
+}
+export const example={capacity:200,draw:400,duration:20,payload:250};
+export function simulate(parts:Assembly,s:typeof example,minutes:number){
+  const included=PARTS.filter(p=>parts[p.id].installed);
+  const mass=included.reduce((sum,p)=>sum+parts[p.id].mass, s.payload);
+  const missing=PARTS.filter(p=>!parts[p.id].installed).map(p=>p.name);
+  const remaining=Math.max(0,s.capacity-s.draw*minutes/60);
+  return {mass,missing,remaining,percent:remaining/s.capacity*100,emptyAt:s.capacity/s.draw*60};
+}

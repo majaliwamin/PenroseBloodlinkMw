@@ -31,3 +31,18 @@ describe('Garage concept model',()=>{
     expect(clamp(-2,0,1)).toBe(0);expect(clamp(3,0,1)).toBe(1);
   });
 });
+
+import {standard,transformModel,simulate,example} from './model';
+it('applies component edits without changing the original',()=>{
+  const parts=standard(),faces=buildModel(assembled);
+  parts.frame.x=1;parts.arms.installed=false;
+  const result=transformModel(faces,parts);
+  expect(result.some(f=>f.part==='arms')).toBe(false);
+  expect(result[0].points[0][0]).toBeCloseTo(faces[0].points[0][0]+1);
+});
+it('tracks energy exhaustion and missing components',()=>{
+  const parts=standard();parts.esc.installed=false;
+  expect(simulate(parts,example,15).percent).toBe(50);
+  expect(simulate(parts,example,35).remaining).toBe(0);
+  expect(simulate(parts,example,0).missing).toContain('Motor controllers');
+});
