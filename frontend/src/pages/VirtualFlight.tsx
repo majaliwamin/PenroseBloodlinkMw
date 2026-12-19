@@ -62,7 +62,7 @@ export function VirtualFlightPage(){
         const effectiveThrottle=clamp(throttle+(held.current.has('r')?1.5:0)-(held.current.has('f')?1.5:0),0,100);
         const rpm=Array.from({length:6},(_,i)=>{
           const angle=i*Math.PI/3+Math.PI/6;
-          const mixed=effectiveThrottle*60+forward*650*Math.cos(angle)+lateral*650*Math.sin(angle)+yaw*260*(i%2?1:-1);
+          const mixed=900+effectiveThrottle*51+forward*650*Math.cos(angle)+lateral*650*Math.sin(angle)+yaw*260*(i%2?1:-1);
           const target=engineStarted?(manualMotors?clamp(motorRpm[i]||0,0,6000):clamp(mixed,0,6000)):0;
           const current=f.rotorRpm[i]||0;
           return current+clamp(target-current,-1800*dt,1800*dt);
