@@ -9,6 +9,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from .. import models as m
+from ..config import AUTH_MODE
 from ..database import get_db
 from ..security import (
     ROLE_ADMIN, ROLE_AUDITOR, ROLE_AVIATION_OPERATOR, ROLE_BLOOD_BANK_OFFICER, ROLE_CONTROL_DIRECTOR, ROLE_DISPATCHER,
@@ -103,20 +104,23 @@ def export_report(type: str = Query("inventory"), db: Session = Depends(get_db),
     if type == "inventory":
         units = db.query(m.BloodUnit).order_by(m.BloodUnit.product, m.BloodUnit.unit_code).all()
         rows = [[u.unit_code, u.product, u.blood_group, u.volume_ml, u.status, u.location_name, u.collected_at, u.expires_at] for u in units]
-        audit(db, user, "REPORT_EXPORTED", "report", "inventory", "Inventory CSV exported (DEMO data).")
-        db.commit()
+        if AUTH_MODE != "public_demo":
+            audit(db, user, "REPORT_EXPORTED", "report", "inventory", "Inventory CSV exported (DEMO data).")
+            db.commit()
         return _csv_response("bloodlinkmw-inventory-demo.csv", ["unit_code", "product", "blood_group", "volume_ml", "status", "location", "collected_at", "expires_at"], rows)
     if type == "missions":
         ms_rows = db.query(m.Mission).order_by(m.Mission.created_at.desc()).all()
         rows = [[ms.ref, ms.status, ms.priority, ms.aircraft_id, ms.origin_id, ms.destination_id, ms.distance_km, ms.progress, ms.eta_min, ms.created_at, ms.completed_at] for ms in ms_rows]
-        audit(db, user, "REPORT_EXPORTED", "report", "missions", "Missions CSV exported (DEMO data).")
-        db.commit()
+        if AUTH_MODE != "public_demo":
+            audit(db, user, "REPORT_EXPORTED", "report", "missions", "Missions CSV exported (DEMO data).")
+            db.commit()
         return _csv_response("bloodlinkmw-missions-demo.csv", ["ref", "status", "priority", "aircraft", "origin", "destination", "distance_km", "progress", "eta_min", "created_at", "completed_at"], rows)
     if type == "alerts":
         alerts = db.query(m.Alert).order_by(m.Alert.at.desc()).all()
         rows = [[a.at, a.severity, a.category, a.title, a.message, a.source_ref, "read" if a.read else "unread"] for a in alerts]
-        audit(db, user, "REPORT_EXPORTED", "report", "alerts", "Alerts CSV exported (DEMO data).")
-        db.commit()
+        if AUTH_MODE != "public_demo":
+            audit(db, user, "REPORT_EXPORTED", "report", "alerts", "Alerts CSV exported (DEMO data).")
+            db.commit()
         return _csv_response("bloodlinkmw-alerts-demo.csv", ["at", "severity", "category", "title", "message", "source_ref", "state"], rows)
     if type == "audit":
         if user.role not in (ROLE_ADMIN, ROLE_AUDITOR, ROLE_CONTROL_DIRECTOR):
@@ -124,8 +128,9 @@ def export_report(type: str = Query("inventory"), db: Session = Depends(get_db),
         logs = db.query(m.AuditLog).order_by(m.AuditLog.at.desc()).limit(5000).all()
         rows = [[l.at, l.actor_name, l.role, l.action, l.entity, l.entity_id, l.detail,
                  l.previous_hash or "", l.entry_hash or ""] for l in logs]
-        audit(db, user, "REPORT_EXPORTED", "report", "audit", "Audit CSV exported.")
-        db.commit()
+        if AUTH_MODE != "public_demo":
+            audit(db, user, "REPORT_EXPORTED", "report", "audit", "Audit CSV exported.")
+            db.commit()
         return _csv_response(
             "bloodlinkmw-audit.csv",
             ["at", "actor", "role", "action", "entity", "entity_id", "detail", "previous_hash", "entry_hash"],

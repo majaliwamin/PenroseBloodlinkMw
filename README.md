@@ -43,6 +43,22 @@ npm run dev        # optional dev server on http://127.0.0.1:5173 (proxies /api 
 
 On start the backend applies pending migrations, seeds DEMO data when the database is empty, and moves existing demo event times forward ("re-anchor") so relative labels such as "10 min ago", "Completed Today" and expiry countdowns stay correct. `POST /api/admin/demo-reset` (admin) rebuilds the DEMO dataset; reset is disabled while OIDC sign-in is enabled so account links are not lost.
 
+## Public DEMO preview (optional)
+
+For a password-free preview, set `AUTH_MODE=public_demo` and start the app.
+This mode opens the dashboard without a login, grants only auditor-level viewing
+of the synthetic dataset, rejects modifying HTTP requests and disallows password
+and OIDC sign-in. CSV exports remain available without modifying audit records.
+It always creates a fresh isolated temporary SQLite database, ignoring any
+configured database URL. Do not enter real patient or operational data.
+
+The Docker entrypoint selects the direct app startup in this explicit mode,
+including when a platform still has a legacy private-preview Docker command.
+All other authentication modes retain their normal configured startup command.
+To restore authentication, set `AUTH_MODE=local` (or configure `oidc`) and
+use an appropriate protected deployment command. No login or role functionality
+has been deleted. Real-world safety gates remain disabled in all modes.
+
 ## DEMO accounts
 
 | Username | Name | Role | Notes |

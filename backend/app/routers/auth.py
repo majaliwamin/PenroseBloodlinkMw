@@ -85,7 +85,7 @@ def user_public(u: User, db: Session | None = None) -> dict:
         hospital_name = h.name if h else ""
     return {
         "id": u.id, "username": u.username, "display_name": u.display_name, "title": u.title,
-        "role": u.role, "role_label": ROLES.get(u.role, {}).get("label", u.role),
+        "role": u.role, "role_label": "Public DEMO · Read-only" if AUTH_MODE == "public_demo" else ROLES.get(u.role, {}).get("label", u.role),
         "hospital_id": u.hospital_id, "hospital_name": hospital_name, "initials": u.initials,
         "active": bool(u.active), "oidc_linked": bool(u.oidc_issuer and u.oidc_subject),
     }
@@ -93,8 +93,8 @@ def user_public(u: User, db: Session | None = None) -> dict:
 
 @router.post("/login")
 def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
-    if AUTH_MODE == "oidc":
-        raise HTTPException(status_code=403, detail="Use your organization's sign-in provider.")
+    if AUTH_MODE != "local":
+        raise HTTPException(status_code=403, detail="Password sign-in is disabled in this mode.")
     ip = request.client.host if request.client else "unknown"
     fingerprint = _ip_fingerprint(ip)
     now = time.time()
@@ -130,7 +130,7 @@ def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
 @router.get("/demo-accounts")
 def demo_accounts(db: Session = Depends(get_db)):
     """DEMO login helpers shown on the sign-in page. Passwords are demo-only."""
-    if AUTH_MODE == "oidc":
+    if AUTH_MODE != "local":
         raise HTTPException(status_code=404, detail="Not found.")
     users = {u.username: u for u in db.query(User).all()}
     out = []

@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException
 from fastapi import Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 from sqlalchemy import text
@@ -36,7 +36,7 @@ log = logging.getLogger("bloodlinkmw")
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    database_url = os.environ.get("DATABASE_URL", "")
+    database_url = os.environ.get("DATABASE_URL", "") if AUTH_MODE != "public_demo" else ""
     known_demo_secrets = {
         "bloodlinkmw-demo-secret-change-in-production",
         "replace-with-at-least-32-random-bytes",
@@ -44,8 +44,10 @@ async def lifespan(_app: FastAPI):
     oidc_values_present = any(os.environ.get(key) for key in (
         "OIDC_ISSUER_URL", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_REDIRECT_URI",
     ))
-    if AUTH_MODE not in {"local", "oidc"}:
-        raise RuntimeError("AUTH_MODE must be either 'local' or 'oidc'.")
+    if AUTH_MODE not in {"local", "oidc", "public_demo"}:
+        raise RuntimeError("AUTH_MODE must be local, oidc or public_demo.")
+    if AUTH_MODE == "public_demo" and (not DEMO_MODE or FLIGHT_OPS_ENABLED or REAL_BLOOD_TRANSPORT_ENABLED or oidc_values_present):
+        raise RuntimeError("Public DEMO requires synthetic data, disabled real operations and no OIDC configuration.")
     if oidc_values_present and not OIDC_CONFIGURED:
         raise RuntimeError("Configure all OIDC_ISSUER_URL, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET and OIDC_REDIRECT_URI values.")
     if AUTH_MODE == "oidc":
@@ -121,7 +123,10 @@ def create_app() -> FastAPI:
         except ValueError:
             request_id = str(uuid.uuid4())
         started = time.perf_counter()
-        response = await call_next(request)
+        if AUTH_MODE == "public_demo" and request.method not in {"GET", "HEAD", "OPTIONS"}:
+            response = JSONResponse({"detail": "Public DEMO is read-only."}, status_code=403)
+        else:
+            response = await call_next(request)
         elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
         response.headers["x-request-id"] = request_id
         log.info(

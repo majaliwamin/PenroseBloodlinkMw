@@ -7,13 +7,22 @@ Environment variables:
   CORS_ORIGINS       Comma separated list of allowed browser origins (Vite dev server).
 """
 import os
+import tempfile
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 MIGRATIONS_DIR = BASE_DIR / "migrations"
 FRONTEND_DIST = BASE_DIR.parent / "frontend" / "dist"
 
-DATABASE_URL = os.environ.get("DATABASE_URL", f"sqlite:///{(BASE_DIR / 'bloodlinkmw.db').as_posix()}")
+AUTH_MODE = os.environ.get("AUTH_MODE", "local").strip().lower()
+# Public visitors must never see a previously populated or production database.
+# Keep a fresh, isolated, synthetic dataset for each public-demo process.
+_PUBLIC_DEMO_DIR = tempfile.TemporaryDirectory(prefix="bloodlink-public-demo-") if AUTH_MODE == "public_demo" else None
+DATABASE_URL = (
+    f"sqlite:///{(Path(_PUBLIC_DEMO_DIR.name) / 'demo.db').as_posix()}"
+    if _PUBLIC_DEMO_DIR else
+    os.environ.get("DATABASE_URL", f"sqlite:///{(BASE_DIR / 'bloodlinkmw.db').as_posix()}")
+)
 SECRET_KEY = os.environ.get("BLOODLINK_SECRET", "bloodlinkmw-demo-secret-change-in-production")
 TOKEN_TTL_SECONDS = int(os.environ.get("BLOODLINK_TOKEN_TTL", str(12 * 3600)))
 PBKDF2_ITERATIONS = int(os.environ.get("BLOODLINK_PBKDF2_ITERATIONS", "600000"))
@@ -22,7 +31,6 @@ LOGIN_RATE_LIMIT_WINDOW_SECONDS = int(os.environ.get("BLOODLINK_LOGIN_RATE_LIMIT
 CORS_ORIGINS = [o.strip() for o in os.environ.get(
     "CORS_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:4173"
 ).split(",") if o.strip()]
-AUTH_MODE = os.environ.get("AUTH_MODE", "local").strip().lower()
 OIDC_ISSUER_URL = os.environ.get("OIDC_ISSUER_URL", "").strip().rstrip("/")
 OIDC_CLIENT_ID = os.environ.get("OIDC_CLIENT_ID", "").strip()
 OIDC_CLIENT_SECRET = os.environ.get("OIDC_CLIENT_SECRET", "")

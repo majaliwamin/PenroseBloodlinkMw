@@ -25,7 +25,7 @@ export function ReportsPage() {
   const download = async (type: string, filename: string) => {
     setBusy(type);
     try {
-      const res = await fetch(`/api/reports/export?type=${type}`, { headers: { Authorization: `Bearer ${getToken() ?? ''}` } });
+      const res = await fetch(`/api/reports/export?type=${type}`, { headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {} });
       if (!res.ok) throw new Error(`Export failed (${res.status}).`);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
