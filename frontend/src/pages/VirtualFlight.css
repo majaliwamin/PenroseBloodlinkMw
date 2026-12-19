@@ -22,3 +22,13 @@
 .vf-scenarios>div{display:flex;flex-wrap:wrap;gap:6px}
 .vf-scenarios button{border:1px solid var(--line);background:var(--surface,#f5f6f8);color:var(--text);border-radius:7px;padding:7px 9px;font-size:11px;cursor:pointer}
 .vf-scenarios button:hover{border-color:#6488b0}
+
+.vf-engine-start{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--surface,#f5f6f8)}
+.vf-engine-start>div{display:flex;flex-direction:column;gap:5px}
+.vf-engine-start span{font-size:10px;letter-spacing:.08em;color:var(--muted);font-weight:800}
+.vf-engine-start b{font-size:12px;font-variant-numeric:tabular-nums}
+.vf-engine-start-button,.vf-engine-stop{border:0;border-radius:7px;padding:10px 14px;font-weight:800;font-size:11px;letter-spacing:.04em;cursor:pointer}
+.vf-engine-start-button{background:#16845e;color:white}
+.vf-engine-stop{background:#b42318;color:white}
+.vf-scenarios button:disabled{opacity:.4;cursor:not-allowed}
+.vf-engine-controls input:disabled{opacity:.4;cursor:not-allowed}
