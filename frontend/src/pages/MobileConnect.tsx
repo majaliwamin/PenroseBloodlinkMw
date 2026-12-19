@@ -16,6 +16,8 @@ export function MobileConnectPage() {
   const orientation = useRef<Orientation>({ alpha: null, beta: null, gamma: null });
   const motion = useRef<{ x: number | null; y: number | null; z: number | null }>({ x: null, y: null, z: null });
   const lastSent = useRef(0);
+  const lastPosition = useRef<GeolocationPosition | null>(null);
+  const heartbeat = useRef<number | null>(null);
 
   useEffect(() => {
     const onOrientation = (e: DeviceOrientationEvent) => { orientation.current = { alpha: e.alpha, beta: e.beta, gamma: e.gamma }; };
@@ -43,6 +45,7 @@ export function MobileConnectPage() {
         setConnected(true);
         setStatus('Paired · waiting for GPS permission');
         const send = async (position: GeolocationPosition) => {
+          lastPosition.current = position;
           const c = position.coords;
           const o = orientation.current;
           const a = motion.current;
@@ -52,12 +55,10 @@ export function MobileConnectPage() {
             speed_mps: c.speed, gps_heading_deg: c.heading,
             device_heading_deg: o.alpha, pitch_deg: controlRef.current.pitch !== 0 ? controlRef.current.pitch * 30 : o.beta, roll_deg: controlRef.current.roll !== 0 ? controlRef.current.roll * 30 : o.gamma,
             acceleration_x_mps2: a.x, acceleration_y_mps2: a.y, acceleration_z_mps2: a.z,
-            captured_at_ms: position.timestamp, source: 'PHONE_BROWSER_GPS',
+            captured_at_ms: Date.now(), source: 'PHONE_BROWSER_GPS',
           };
           setLatest({ latitude: c.latitude, longitude: c.longitude, altitude: c.altitude });
-          const now = Date.now();
-          if (now - lastSent.current < 1500) return;
-          lastSent.current = now;
+          lastSent.current = Date.now();
           const sent = await fetch('/api/mobile-pairing/telemetry', {
             method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token.current}` },
             body: JSON.stringify(payload),
@@ -66,8 +67,9 @@ export function MobileConnectPage() {
           setStatus('Connected · sending live phone measurements');
         };
         if (!navigator.geolocation) throw new Error('This browser does not provide geolocation.');
-        watch.current = navigator.geolocation.watchPosition((p) => { void send(p).catch((e: unknown) => setError(e instanceof Error ? e.message : 'Telemetry upload failed.')); },
+        watch.current = navigator.geolocation.watchPosition((p) => { lastPosition.current=p; void send(p).catch((e: unknown) => setError(e instanceof Error ? e.message : 'Telemetry upload failed.')); },
           (e) => setError(e.message), { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+        heartbeat.current = window.setInterval(() => { if (lastPosition.current) void send(lastPosition.current).catch((e: unknown) => setError(e instanceof Error ? e.message : 'Remote control update failed.')); }, 500);
       } catch (e) { setStatus('Connection failed'); setError(e instanceof Error ? e.message : 'Unable to pair phone.'); }
     };
     void connect();
@@ -76,6 +78,7 @@ export function MobileConnectPage() {
       window.removeEventListener('deviceorientation', onOrientation);
       window.removeEventListener('devicemotion', onMotion);
       if (watch.current !== null) navigator.geolocation.clearWatch(watch.current);
+      if (heartbeat.current !== null) window.clearInterval(heartbeat.current);
       token.current = '';
     };
   }, []);
