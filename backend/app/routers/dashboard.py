@@ -105,7 +105,7 @@ def dashboard(db: Session = Depends(get_db), user: m.User = Depends(get_current_
             "sensor_id": c.sensor_id, "sensor_connected": bool(c.sensor_connected), "current_temp_c": c.current_temp_c,
             "min_c": c.min_c, "max_c": c.max_c, "status": st, "within_range": st == "NORMAL",
             "last_reading_at": c.last_reading_at,
-            "readings": [{"at": r.at, "temp_c": r.temp_c, "connected": bool(r.sensor_connected)} for r in readings[-8:]],
+            "readings": [{"at": r.at, "temp_c": r.temp_c, "connected": bool(r.sensor_connected), "source": r.source} for r in readings[-8:]],
         })
     all_normal = all(x["status"] == "NORMAL" for x in cold)
     cold_chain = {"overall": "All Normal" if all_normal else "Attention needed", "all_normal": all_normal, "compartments": cold}
