@@ -49,3 +49,9 @@ The following require real equipment, authenticated device communications, docum
 All new evidence records are append-oriented and include actor/time references. Evidence JSON is retained as supplied structured metadata; integrations must add signature/authentication, device identity verification, replay protection and schema validation before accepting live hardware data.
 
 The readiness API intentionally returns NOT_VERIFIED for requirements without verifiable source evidence. A missing evidence source is not treated as a successful check.
+
+
+## Live field map and altitude profile
+
+- The Mobile Field Simulator renders the recorded or paired-phone GPS track over OpenStreetMap tiles and plots available GPS altitude against cumulative distance. Map tiles require an internet connection and are attributed to OpenStreetMap contributors.
+- Missing GPS altitude samples are omitted from the profile. Values remain phone-derived estimates and the visualisation is for field observation only; it is not navigation guidance, certified elevation data or an aircraft flight profile.
