@@ -15,6 +15,7 @@ import { AIIntelligencePage } from './pages/AIIntelligence';
 import { ReportsPage } from './pages/Reports';
 import { AdministrationPage } from './pages/Administration';
 import { EvidenceCenterPage } from './pages/EvidenceCenter';
+import { MobileSimulatorPage } from './pages/MobileSimulator';
 
 function RequireAuth() {
   const { user, loading, publicDemo, developmentMode } = useAuth();
@@ -58,6 +59,7 @@ export function App() {
             <Route path="/reports" element={<ReportsPage />} />
             <Route path="/administration" element={<AdministrationPage />} />
             <Route path="/evidence" element={<EvidenceCenterPage />} />
+            <Route path="/mobile-simulator" element={<MobileSimulatorPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
