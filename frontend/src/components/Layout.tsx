@@ -33,17 +33,17 @@ export const NAV_ITEMS: NavItem[] = [
 ];
 
 const PAGE_META: Record<string, { title: string; sub: string }> = {
-  '/inventory': { title: 'Blood Inventory', sub: 'Unit-level blood stock and traceability · DEMO data' },
-  '/requests': { title: 'Delivery Requests', sub: 'Hospital requests, review and mission assignment · DEMO data' },
-  '/missions': { title: 'Missions', sub: 'Planning, payload manifest, approvals and DEMO flight simulation' },
-  '/tracking': { title: 'Live Tracking', sub: 'DEMO telemetry from the demo aircraft adapters · No real aircraft connected' },
+  '/inventory': { title: 'Blood Inventory', sub: 'Unit-level blood stock and traceability' },
+  '/requests': { title: 'Delivery Requests', sub: 'Hospital requests, review and mission assignment' },
+  '/missions': { title: 'Missions', sub: 'Planning, payload manifest and approvals' },
+  '/tracking': { title: 'Live Tracking', sub: 'Aircraft telemetry and route monitoring' },
   '/mobile-simulator': { title: 'Mobile Field Simulator', sub: 'Phone GPS, altitude and movement sensors · Experimental field measurements' },
-  '/cold-chain': { title: 'Cold-Chain Monitor', sub: 'Two independent carrier compartments per aircraft · DEMO sensor readings' },
-  '/hospitals': { title: 'Hospitals', sub: 'Partner hospital directory and registration · All records are DEMO data' },
-  '/aircraft': { title: 'Aircraft', sub: 'Two-compartment medical carrier fleet and maintenance · All records are DEMO data' },
+  '/cold-chain': { title: 'Cold-Chain Monitor', sub: 'Two independent carrier compartments per aircraft' },
+  '/hospitals': { title: 'Hospitals', sub: 'Partner hospital directory and registration' },
+  '/aircraft': { title: 'Aircraft', sub: 'Two-compartment medical carrier fleet and maintenance' },
   '/garage': { title: 'Garage', sub: 'Virtual engineering · 3D conceptual drone and component review' },
   '/ai': { title: 'AI Intelligence', sub: 'Advisory analytics only. The AI never releases blood, decides compatibility or commands flights.' },
-  '/reports': { title: 'Reports', sub: 'Operational reports and CSV export · DEMO data' },
+  '/reports': { title: 'Reports', sub: 'Operational reports and CSV export' },
   '/administration': { title: 'Administration', sub: 'Users, roles, audit trail, settings and open expert-review questions' },
   '/evidence': { title: 'Evidence & Readiness', sub: 'Blood custody, hardware metadata and non-authorising mission readiness evidence' },
 };
@@ -164,7 +164,6 @@ export function AppLayout() {
         </nav>
         <div className="side-foot">
           <div className="side-status"><span className="dot-green" /> System Online</div>
-          <div className="side-ver">v1.0.0 · DEMO</div>
         </div>
       </aside>
 
@@ -178,7 +177,6 @@ export function AppLayout() {
             </div>
           </div>
           <div className="topbar-right" ref={topRef}>
-            <span className="demo-chip" title="All records in this application are DEMO data.">{publicDemo ? "PUBLIC DEMO · READ ONLY" : developmentMode ? "DEVELOPMENT · ISOLATED DATA" : "DEMO DATA"}</span>
             <div className="topbar-date">
               <Icon name="calendar" size={19} />
               <span>{headerDate(now)}</span>

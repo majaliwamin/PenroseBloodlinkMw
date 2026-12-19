@@ -4,7 +4,7 @@ import { useAuth, hasRole } from '../lib/auth';
 import { apiPost, errorMessage } from '../lib/api';
 import { dateTime } from '../lib/format';
 import { Icon } from '../components/Icons';
-import { Banner, Card, EmptyState, ErrorState, Loading, Toast } from '../components/ui';
+import { Card, EmptyState, ErrorState, Loading, Toast } from '../components/ui';
 
 interface Insight {
   key: string; category: string; severity: 'critical' | 'warning' | 'watch' | 'info'; title: string; summary: string; detail: string;
@@ -49,10 +49,7 @@ export function AIIntelligencePage() {
   };
 
   return (
-    <div className="page">
-      <Banner tone="warn"><strong>Advisory only — {data.data_basis}.</strong> {data.disclaimer}</Banner>
-
-      <div className="ai-top">
+    <div className="page"><div className="ai-top">
         <Card title="What the AI module supports" className="ai-card">
           <div className="cap-grid">
             {data.capabilities.map((c) => <span key={c} className="cap-chip"><Icon name="sparkles" size={14} /> {c}</span>)}
@@ -110,10 +107,7 @@ export function AIIntelligencePage() {
             </article>
           ))}
         </div>
-      </Card>
-
-      <p className="page-note"><Icon name="info" size={14} /> The AI module only reads DEMO data. It has no endpoint that changes stock, releases units, decides compatibility or touches missions.</p>
-      {toast && <Toast message={toast.msg} tone={toast.tone} onDone={() => setToast(null)} />}
+      </Card>{toast && <Toast message={toast.msg} tone={toast.tone} onDone={() => setToast(null)} />}
     </div>
   );
 }

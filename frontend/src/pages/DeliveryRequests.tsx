@@ -4,7 +4,7 @@ import { useAuth, hasRole } from '../lib/auth';
 import { apiPost, errorMessage } from '../lib/api';
 import { clockTime, dateOnly, statusLabel, PRODUCT_LABELS, PRODUCT_SHORT } from '../lib/format';
 import { Icon } from '../components/Icons';
-import { Banner, Card, EmptyState, ErrorState, Field, Loading, Modal, StatusPill, Toast } from '../components/ui';
+import { Card, EmptyState, ErrorState, Field, Loading, Modal, StatusPill, Toast } from '../components/ui';
 
 interface DeliveryRequest {
   id: string; ref: string; hospital_id: string; hospital_name: string; product: string; units_requested: number;
@@ -46,10 +46,7 @@ export function DeliveryRequestsPage() {
   };
 
   return (
-    <div className="page">
-      <Banner tone="info">{data?.clinical_note ?? 'Compatibility testing, patient identification and final issuing are done by the hospital blood bank.'}</Banner>
-
-      <Card
+    <div className="page"><Card
         title="Delivery requests"
         actions={
           <>

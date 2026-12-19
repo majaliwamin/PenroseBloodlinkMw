@@ -4,7 +4,7 @@ import { useAuth, hasRole } from '../lib/auth';
 import { api, apiPatch, apiPost, apiPut, errorMessage, type User } from '../lib/api';
 import { dateTime, timeAgo } from '../lib/format';
 import { Icon } from '../components/Icons';
-import { Banner, Card, EmptyState, ErrorState, Field, Loading, Modal, StatusPill, Toast } from '../components/ui';
+import { Card, EmptyState, ErrorState, Field, Loading, Modal, StatusPill, Toast } from '../components/ui';
 
 type Tab = 'users' | 'audit' | 'settings' | 'questions';
 
@@ -26,9 +26,7 @@ export function AdministrationPage() {
   ];
 
   return (
-    <div className="page">
-      <Banner tone="demo">Administration changes are recorded in the audit trail. All records are <strong>DEMO data</strong>.</Banner>
-      <div className="chip-tabs page-tabs" role="tablist">
+    <div className="page"><div className="chip-tabs page-tabs" role="tablist">
         {tabs.map((t) => <button key={t.id} role="tab" aria-selected={tab === t.id} className={`chip${tab === t.id ? ' active' : ''}`} onClick={() => setTab(t.id)}>{t.label}</button>)}
       </div>
       {tab === 'users' && isAdmin && <UsersTab notify={notify} />}

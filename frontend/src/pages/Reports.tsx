@@ -4,7 +4,7 @@ import { useAuth, hasRole } from '../lib/auth';
 import { getToken, errorMessage } from '../lib/api';
 import { dateTime, statusLabel, PRODUCT_SHORT } from '../lib/format';
 import { Icon } from '../components/Icons';
-import { Banner, Card, EmptyState, ErrorState, Loading, Toast } from '../components/ui';
+import { Card, EmptyState, ErrorState, Loading, Toast } from '../components/ui';
 
 interface ReportSummary {
   generated_at: string; data_label: string;
@@ -51,10 +51,7 @@ export function ReportsPage() {
   const maxDay = Math.max(1, ...data.missions.last_14_days.map((d) => d.completed));
 
   return (
-    <div className="page">
-      <Banner tone="demo">All report values are <strong>DEMO data</strong>. They do not measure real operational performance. Generated {dateTime(data.generated_at)}.</Banner>
-
-      <div className="stat-row">
+    <div className="page"><div className="stat-row">
         <div className="stat"><span>Available units (network)</span><strong>{Object.values(data.inventory.available_by_product).reduce((a, b) => a + b, 0)}</strong><em>of {data.inventory.total_units} on record</em></div>
         <div className="stat"><span>Expiring within 7 days</span><strong>{data.inventory.expiring_within_7_days}</strong><em>available units</em></div>
         <div className="stat"><span>Missions completed</span><strong>{data.missions.completed}</strong><em>of {data.missions.total} missions</em></div>

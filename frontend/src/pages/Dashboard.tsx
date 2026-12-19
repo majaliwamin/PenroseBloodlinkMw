@@ -13,7 +13,7 @@ interface KpiInventory { value: number; delta: number; unit: string; note: strin
 interface ColdCompartment {
   id: string; label: string; product: string; aircraft_code: string; sensor_id: string; sensor_connected: boolean;
   current_temp_c: number | null; min_c: number; max_c: number; status: string; within_range: boolean;
-  readings: { at: string; temp_c: number | null; connected: boolean }[];
+  readings: { at: string; temp_c: number | null; connected: boolean; source: string }[];
 }
 export interface DashboardData {
   generated_at: string;
@@ -149,13 +149,10 @@ export function DashboardPage() {
                     <span className="cold-name">{c.label.replace(' Compartment', ' Compartment')}</span>
                   </div>
                   <div className="cold-value">
-                    {c.current_temp_c === null || !c.sensor_connected ? '—' : c.current_temp_c.toFixed(1)} <span>°C</span>
+                    — <span>°C</span>
                   </div>
-                  <div className={`cold-range ${c.within_range ? 'ok' : 'bad'}`}>
-                    <span className="check-dot"><Icon name={c.within_range ? 'checkCircle' : 'alertCircle'} size={16} /></span>
-                    {c.within_range ? `Within range (${c.min_c % 1 === 0 ? c.min_c.toFixed(0) : c.min_c}–${c.max_c % 1 === 0 ? c.max_c.toFixed(0) : c.max_c}°C)` : `Out of range (${c.min_c}–${c.max_c}°C)`}
-                  </div>
-                  <LineChart points={c.readings} domain={dom.domain} ticks={dom.ticks} color={color} height={104} />
+                  <div className="cold-range">No physical sensor connected</div>
+                  <LineChart points={c.readings.filter((reading) => reading.source === 'physical')} domain={dom.domain} ticks={dom.ticks} color={color} height={104} />
                 </div>
               );
             })}
@@ -228,15 +225,7 @@ export function DashboardPage() {
             })}
           </div>
         </section>
-      </div>
-
-      {canReports && (
-        <div className="dash-foot">
-          <span>All figures are DEMO data · Real flights and real blood transport are disabled</span>
-          <PageLink to="/reports">Open reports</PageLink>
-        </div>
-      )}
-      {data.flags.flight_ops_enabled && <div className="sr-only">Flight ops flag unexpectedly enabled</div>}
+      </div>{data.flags.flight_ops_enabled && <div className="sr-only">Flight ops flag unexpectedly enabled</div>}
     </div>
   );
 }

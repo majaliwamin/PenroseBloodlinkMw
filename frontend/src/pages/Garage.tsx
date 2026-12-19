@@ -3,7 +3,6 @@ import {useLaboratory,Tools,Simulation} from '../garage/Lab';
 import {useEffect,useState} from 'react';
 import {Link} from 'react-router-dom';
 import {Icon} from '../components/Icons';
-import {Banner} from '../components/ui';
 import {useApi} from '../lib/useApi';
 import {DroneViewport,HOME_CAMERA,VIEWS,type Camera} from '../garage/DroneViewport';
 import {PARTS,clamp,type PartId} from '../garage/model';
@@ -74,9 +73,7 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
     const a=document.createElement('a');a.href=url;a.download='penrose-garage-'+(aircraft?.code??'concept')+'-review.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
     setNotice('Concept review exported. No operational record was changed.');
   }
-  return <div className="page garage-page">
-    <Banner tone="info"><strong>Shared DEMO laboratory.</strong> Use synthetic designs only. Demo credentials are shared. Geometry is illustrative and no aircraft is connected.</Banner>
-    <section className="garage-project card">
+  return <div className="page garage-page"><section className="garage-project card">
       <div className="garage-project-icon"><Icon name="wrench" size={26}/></div>
       <div className="garage-project-title"><h2>MediLift X2 engineering workbench</h2><p>Inspect assemblies and record concept-review questions.</p></div>
       <label className="garage-aircraft"><span className="field-label">Aircraft record</span><select aria-label="Aircraft record" value={aircraft?.id??''} onChange={e=>{if(!lab.busy&&(!lab.dirty||confirm("Switch aircraft and discard unsaved design edits?")))setAircraftId(e.target.value);setNotice('')}} disabled={!fleet.data?.aircraft.length}>
