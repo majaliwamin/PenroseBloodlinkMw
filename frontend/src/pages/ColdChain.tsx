@@ -5,7 +5,7 @@ import { apiPost, apiPatch, errorMessage } from '../lib/api';
 import { dateTime, statusLabel, mm } from '../lib/format';
 import { Icon } from '../components/Icons';
 import { LineChart } from '../components/LineChart';
-import { Banner, Card, ErrorState, Field, Loading, Modal, StatusPill, Toast } from '../components/ui';
+import { Card, ErrorState, Field, Loading, Modal, StatusPill, Toast } from '../components/ui';
 
 interface Compartment {
   id: string; aircraft_id: string; aircraft_code: string; aircraft_status: string; code: string; label: string; product: string;
@@ -63,16 +63,13 @@ export function ColdChainPage() {
   };
 
   return (
-    <div className="page">
-      <Banner tone="demo">{data.disclaimer} Each carrier has two independent compartments with their own sensor, range and history. Ranges are reference values pending transfusion medicine approval.</Banner>
-
-      <div className="cold-grid">
+    <div className="page"><div className="cold-grid">
         {data.compartments.map((c) => {
           const isRbc = c.product === 'PRBC';
           const color = isRbc ? '#2f6fe0' : '#8b3ddf';
           const domain: [number, number] = isRbc ? [0, Math.max(10, c.max_c)] : [c.min_c - 2, c.max_c + 2];
           const ticks = isRbc ? [Math.max(10, c.max_c), 5, 0] : [c.max_c + 2, (c.max_c + c.min_c) / 2, c.min_c - 2];
-          const sensorMissing = !c.sensor_connected || c.status === 'SENSOR_FAULT';
+          const sensorMissing = true; // No physical temperature sensor is commissioned in this release.
           return (
             <Card key={c.id} className="cold-card-page">
               <div className="cold-card-head">
@@ -87,13 +84,13 @@ export function ColdChainPage() {
               <div className="cold-card-value">
                 <strong>{sensorMissing || c.current_temp_c === null ? '—' : c.current_temp_c.toFixed(1)} <small>°C</small></strong>
                 <span className={c.within_range ? 'ok' : 'bad'}>
-                  {sensorMissing ? 'Sensor disconnected — temperature unavailable' : c.within_range ? `Within range (${c.min_c}–${c.max_c} °C)` : `Out of range (${c.min_c}–${c.max_c} °C)`}
+                  {sensorMissing ? 'No physical sensor connected' : c.within_range ? `Within range (${c.min_c}–${c.max_c} °C)` : `Out of range (${c.min_c}–${c.max_c} °C)`}
                 </span>
               </div>
-              <LineChart points={c.readings} domain={domain} ticks={ticks} color={color} height={140} />
+              <LineChart points={c.readings.filter((reading) => reading.source === 'physical')} domain={domain} ticks={ticks} color={color} height={140} />
 
               <dl className="kv compact">
-                <dt>Last reading</dt><dd>{dateTime(c.last_reading_at)}</dd>
+                <dt>Last reading</dt><dd>—</dd>
                 <dt>Target</dt><dd>{c.target_c} °C</dd>
                 <dt>Agitation</dt><dd>{c.agitation ? 'Required (not verified in demo)' : 'Not required'}</dd>
                 <dt>Sensor model</dt><dd>{c.sensor_model}</dd>
@@ -120,7 +117,7 @@ export function ColdChainPage() {
 
               {canSim && (
                 <div className="sim-box">
-                  <div className="action-title">DEMO sensor simulation <span className="tag-demo">records only · no hardware</span></div>
+                  <div className="action-title">Sensor test controls <span className="tag-demo">simulated records only</span></div>
                   <div className="btn-row">
                     <button className="btn btn-sm btn-danger" disabled={busy !== null || !c.sensor_connected} onClick={() => simulate(c, 'disconnect')}>Disconnect sensor</button>
                     <button className="btn btn-sm" disabled={busy !== null || c.sensor_connected} onClick={() => simulate(c, 'reconnect')}>Reconnect sensor</button>
@@ -134,8 +131,7 @@ export function ColdChainPage() {
         })}
       </div>
 
-      <p className="page-note"><Icon name="info" size={14} /> Readings, excursions and sensor faults are DEMO values produced by the demo adapter. A real sensor adapter posts readings to <span className="mono">/api/cold-chain/ingest</span>.</p>
-      {evidenceFor && <CompartmentEvidenceModal compartment={evidenceFor} onClose={() => setEvidenceFor(null)} onDone={(msg) => { setEvidenceFor(null); setToast({ msg, tone: 'ok' }); reload(); }} />}
+            {evidenceFor && <CompartmentEvidenceModal compartment={evidenceFor} onClose={() => setEvidenceFor(null)} onDone={(msg) => { setEvidenceFor(null); setToast({ msg, tone: 'ok' }); reload(); }} />}
       {toast && <Toast message={toast.msg} tone={toast.tone} onDone={() => setToast(null)} />}
       {void mm}
     </div>
