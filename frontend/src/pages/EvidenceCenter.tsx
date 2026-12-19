@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useApi } from '../lib/useApi';
+import { useAuth } from '../lib/auth';
 import { apiPost, errorMessage } from '../lib/api';
 import { dateTime } from '../lib/format';
 import { Icon } from '../components/Icons';
@@ -18,12 +19,14 @@ interface Assessment {
 }
 
 export function EvidenceCenterPage() {
+  const { user } = useAuth();
+  const isHospitalClinician = user?.role === 'hospital_clinician';
   const missionsApi = useApi<{ missions: MissionRow[] }>('/missions');
   const devicesApi = useApi<{ devices: DeviceRow[] }>('/evidence/devices');
   const [missionRef, setMissionRef] = useState('');
   const [assessment, setAssessment] = useState<Assessment | null>(null);
   const [unitRef, setUnitRef] = useState('');
-  const [eventType, setEventType] = useState('SEALED');
+  const [eventType, setEventType] = useState(isHospitalClinician ? 'HANDOVER_AT_DESTINATION' : 'SEALED');
   const [facilityId, setFacilityId] = useState('BANK-BT');
   const [sealId, setSealId] = useState('');
   const [note, setNote] = useState('');
@@ -69,7 +72,7 @@ export function EvidenceCenterPage() {
     setBusy(true);
     try {
       await apiPost('/evidence/custody', {
-        unit_ref: unitRef, event_type: eventType, facility_id: facilityId,
+        unit_ref: unitRef, event_type: eventType, facility_id: facilityId, mission_ref: missionRef,
         seal_id: sealId, note,
       });
       setUnitRef(''); setSealId(''); setNote('');
@@ -146,7 +149,8 @@ export function EvidenceCenterPage() {
       <Card title="Blood-unit custody event">
         <form className="form-grid" onSubmit={recordCustody}>
           <label className="field"><span>Blood unit reference</span><input required value={unitRef} onChange={(e) => setUnitRef(e.target.value)} placeholder="Enter unit code" /></label>
-          <label className="field"><span>Event</span><select value={eventType} onChange={(e) => setEventType(e.target.value)}>{['PACKED','SEALED','RELEASED_TO_COURIER','HANDOVER_AT_DESTINATION','SEAL_VERIFIED','TEMPERATURE_REVIEWED','RECEIVED','REJECTED_AT_RECEIPT'].map(x => <option key={x} value={x}>{x.replaceAll('_',' ')}</option>)}</select></label>
+          <label className="field"><span>Event</span><select value={eventType} onChange={(e) => setEventType(e.target.value)}>{(isHospitalClinician ? ['HANDOVER_AT_DESTINATION','SEAL_VERIFIED','TEMPERATURE_REVIEWED','RECEIVED','REJECTED_AT_RECEIPT'] : ['PACKED','SEALED','RELEASED_TO_COURIER','HANDOVER_AT_DESTINATION','SEAL_VERIFIED','TEMPERATURE_REVIEWED','RECEIVED','REJECTED_AT_RECEIPT']).map(x => <option key={x} value={x}>{x.replaceAll('_',' ')}</option>)}</select></label>
+          <label className="field"><span>Linked mission {isHospitalClinician ? '(required)' : '(optional)'}</span><select required={isHospitalClinician} value={missionRef} onChange={(e) => setMissionRef(e.target.value)}><option value="">No mission selected</option>{(missionsApi.data?.missions ?? []).map(m => <option key={m.id} value={m.ref}>{m.ref} · {m.destination}</option>)}</select></label>
           <label className="field"><span>Facility ID</span><input value={facilityId} onChange={(e) => setFacilityId(e.target.value)} /></label>
           <label className="field"><span>Seal ID</span><input value={sealId} onChange={(e) => setSealId(e.target.value)} /></label>
           <label className="field"><span>Note</span><input value={note} onChange={(e) => setNote(e.target.value)} /></label>
