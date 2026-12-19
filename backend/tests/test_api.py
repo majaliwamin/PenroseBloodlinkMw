@@ -730,3 +730,23 @@ def test_new_unit_requires_recorded_screening_and_release_before_manifest(client
     assert released.status_code == 200
     assert released.json()["release_status"] == "RELEASED"
     assert released.json()["released_by"]
+
+
+def test_temperature_excursion_requires_recorded_human_review(client):
+    admin = auth(client, "admin")
+    overview = client.get("/api/cold-chain", headers=admin)
+    assert overview.status_code == 200
+    compartment_id = overview.json()["compartments"][0]["id"]
+    created = client.post(f"/api/evidence/compartments/{compartment_id}/excursions", headers=admin, json={
+        "started_at": "2026-12-19T10:00:00Z", "ended_at": "2026-12-19T10:15:00Z",
+        "min_temp_c": 1.0, "max_temp_c": 9.0, "cumulative_minutes": 15,
+        "evidence": {"source": "test"},
+    })
+    assert created.status_code == 201
+    assert created.json()["disposition"] == "PENDING_CLINICAL_REVIEW"
+    reviewed = client.patch(f"/api/evidence/excursions/{created.json()['id']}/review", headers=admin, json={
+        "disposition": "QUARANTINE", "review_reference": "TRANSFUSION-REVIEW-TEST",
+        "note": "Synthetic review record; no unit is automatically released.",
+    })
+    assert reviewed.status_code == 200
+    assert reviewed.json()["automated_unit_release"] is False
