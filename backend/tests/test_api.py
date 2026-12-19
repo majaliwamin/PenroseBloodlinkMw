@@ -774,3 +774,24 @@ def test_aircraft_readiness_metadata_requires_documentary_references(client):
     assert updated.status_code == 200, updated.text
     assert updated.json()["approval_status"] == "VERIFIED"
     assert updated.json()["approval_evidence_ref"] == "TEST-APPROVAL-DOCUMENT-001"
+
+
+def test_compartment_calibration_requires_documentary_evidence(client):
+    admin = auth(client, "admin")
+    overview = client.get("/api/cold-chain", headers=admin).json()
+    compartment_id = overview["compartments"][0]["id"]
+    denied = client.patch(f"/api/cold-chain/{compartment_id}/evidence", headers=admin, json={
+        "calibration_status": "VALID",
+    })
+    assert denied.status_code == 422
+    updated = client.patch(f"/api/cold-chain/{compartment_id}/evidence", headers=admin, json={
+        "sensor_manufacturer": "Test Sensor Co", "sensor_serial": "CAL-TEST-01",
+        "sensor_firmware": "1.0.0", "calibration_status": "VALID",
+        "calibration_certificate": "CAL-CERT-TEST-001",
+        "calibrated_at": "2026-12-01T10:00:00Z",
+        "calibration_due_at": "2027-12-01T10:00:00Z",
+        "power_status": "OPERATIONAL", "agitation_status": "NOT_APPLICABLE",
+    })
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["calibration_status"] == "VALID"
+    assert updated.json()["calibration_certificate"] == "CAL-CERT-TEST-001"
