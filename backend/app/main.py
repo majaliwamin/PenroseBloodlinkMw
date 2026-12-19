@@ -36,7 +36,7 @@ log = logging.getLogger("bloodlinkmw")
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    database_url = os.environ.get("DATABASE_URL", "") if AUTH_MODE != "public_demo" else ""
+    database_url = os.environ.get("DATABASE_URL", "") if AUTH_MODE not in {"public_demo", "development"} else ""
     known_demo_secrets = {
         "bloodlinkmw-demo-secret-change-in-production",
         "replace-with-at-least-32-random-bytes",
@@ -44,10 +44,12 @@ async def lifespan(_app: FastAPI):
     oidc_values_present = any(os.environ.get(key) for key in (
         "OIDC_ISSUER_URL", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_REDIRECT_URI",
     ))
-    if AUTH_MODE not in {"local", "oidc", "public_demo"}:
-        raise RuntimeError("AUTH_MODE must be local, oidc or public_demo.")
-    if AUTH_MODE == "public_demo" and (not DEMO_MODE or FLIGHT_OPS_ENABLED or REAL_BLOOD_TRANSPORT_ENABLED or oidc_values_present):
-        raise RuntimeError("Public DEMO requires synthetic data, disabled real operations and no OIDC configuration.")
+    if AUTH_MODE not in {"local", "oidc", "public_demo", "development"}:
+        raise RuntimeError("AUTH_MODE must be local, oidc, public_demo or development.")
+    if AUTH_MODE in {"public_demo", "development"} and (
+        not DEMO_MODE or FLIGHT_OPS_ENABLED or REAL_BLOOD_TRANSPORT_ENABLED or oidc_values_present
+    ):
+        raise RuntimeError("Public DEMO and development modes require synthetic data, disabled real operations and no OIDC configuration.")
     if oidc_values_present and not OIDC_CONFIGURED:
         raise RuntimeError("Configure all OIDC_ISSUER_URL, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET and OIDC_REDIRECT_URI values.")
     if AUTH_MODE == "oidc":
