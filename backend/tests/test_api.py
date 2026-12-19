@@ -517,6 +517,8 @@ def test_ai_insights_are_advisory_and_read_only(client):
     assert r.status_code == 200
     body = r.json()
     assert body["advisory_only"] is True and body["data_basis"] == "DEMO data"
+    assert body["model_type"] == "RULE_BASED_ADVISORY"
+    assert body["trained_predictive_model_available"] is False
     assert "never authorise blood release" in body["disclaimer"].lower()
     cats = {i["category"] for i in body["insights"]}
     for expected in ("Demand forecasting", "Inventory shortage prediction", "Expiry risk detection", "Delivery optimisation",
