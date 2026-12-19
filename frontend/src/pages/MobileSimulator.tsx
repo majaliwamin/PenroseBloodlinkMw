@@ -56,10 +56,30 @@ export function MobileSimulatorPage() {
   const map = routePoints.length ? mapGeometry(routePoints) : null;
   const distances = routePoints.map((p,i)=>i===0?0:haversine(routePoints[i-1],p));
   const cumulative = distances.reduce<number[]>((a,d)=>[...a,(a[a.length-1]||0)+d],[]);
-  const altitudePoints = routePoints.map((p,i)=>({distance:cumulative[i],altitude:p.altitude})).filter(p=>p.altitude!=null&&Number.isFinite(p.altitude));
-  const altMin = altitudePoints.length ? Math.min(...altitudePoints.map(p=>p.altitude as number)) : 0;
-  const altMax = altitudePoints.length ? Math.max(...altitudePoints.map(p=>p.altitude as number)) : 1;
-  const altitudePolyline = altitudePoints.map((p,i)=>`${altitudePoints.length<2?24:24+(p.distance/Math.max(cumulative[cumulative.length-1],1))*712},${208-((p.altitude as number)-altMin)/Math.max(altMax-altMin,1)*176}`).join(' ');
+  const startTime = routePoints.length ? routePoints[0].timestamp : 0;
+  const elapsedMinutes = routePoints.map(p=>Math.max(0,(p.timestamp-startTime)/60000));
+  const timedAltitudePoints = routePoints.map((p,i)=>({minutes:elapsedMinutes[i],altitude:p.altitude})).filter(p=>p.altitude!=null&&Number.isFinite(p.altitude));
+  const altMin = timedAltitudePoints.length ? Math.min(...timedAltitudePoints.map(p=>p.altitude as number)) : 0;
+  const altMax = timedAltitudePoints.length ? Math.max(...timedAltitudePoints.map(p=>p.altitude as number)) : 1;
+  const timeMax = Math.max(elapsedMinutes[elapsedMinutes.length-1] || 0, 1);
+  const chartX = (minutes:number) => 72+(minutes/timeMax)*650;
+  const chartY = (altitude:number) => 190-((altitude-altMin)/Math.max(altMax-altMin,1))*150;
+  const altitudePolyline = timedAltitudePoints.map(p=>`${chartX(p.minutes)},${chartY(p.altitude as number)}`).join(' ');
+  const latestPair = pairStatus?.latest || null;
+  const latestLocal = samples[samples.length-1] || fix;
+  const aviation = latestPair ? {
+    altitude:latestPair.altitude_m, speed:latestPair.speed_mps, heading:latestPair.gps_heading_deg,
+    accuracy:latestPair.horizontal_accuracy_m, verticalAccuracy:latestPair.vertical_accuracy_m,
+    pitch:latestPair.pitch_deg, roll:latestPair.roll_deg, latitude:latestPair.latitude, longitude:latestPair.longitude,
+    timestamp:latestPair.captured_at_ms,
+  } : latestLocal ? {
+    altitude:latestLocal.altitude, speed:latestLocal.speed, heading:latestLocal.heading,
+    accuracy:latestLocal.accuracy, verticalAccuracy:latestLocal.altitudeAccuracy,
+    pitch:'pitch' in latestLocal ? latestLocal.pitch : orientation.beta,
+    roll:'roll' in latestLocal ? latestLocal.roll : orientation.gamma,
+    latitude:latestLocal.latitude, longitude:latestLocal.longitude, timestamp:latestLocal.timestamp,
+  } : null;
+  const verticalRate = timedAltitudePoints.length>1 ? ((timedAltitudePoints[timedAltitudePoints.length-1].altitude as number)-(timedAltitudePoints[0].altitude as number))/Math.max((timedAltitudePoints[timedAltitudePoints.length-1].minutes-timedAltitudePoints[0].minutes)*60,1) : null;
 
   const watchId = useRef<number | null>(null);
   const recordingRef = useRef(false);
@@ -214,13 +234,26 @@ export function MobileSimulatorPage() {
       <p className="sim-map-attribution">© OpenStreetMap contributors · Map tiles require an internet connection. Route is a visual record only, not a navigation instruction.</p>
     </section>
     <section className="sim-panel sim-altitude-panel">
-      <div className="sim-log-head"><div><h3>Altitude profile</h3><p>GPS altitude plotted against cumulative recorded distance.</p></div><span>{altitudePoints.length} altitude fixes</span></div>
-      {altitudePoints.length>0 ? <><svg viewBox="0 0 760 230" role="img" aria-label="Altitude profile chart" className="sim-altitude-chart">
-        {[0,1,2,3].map(i=><g key={i}><line x1="24" x2="736" y1={24+i*58} y2={24+i*58} stroke="currentColor" opacity=".13"/><text x="18" y={28+i*58} textAnchor="end">{(altMax-(altMax-altMin)*i/3).toFixed(0)}</text></g>)}
+      <div className="sim-log-head"><div><h3>Flight / elevation recording</h3><p>Elapsed time in minutes on the X-axis and height above mean sea level in metres on the Y-axis.</p></div><span>{timedAltitudePoints.length} altitude fixes</span></div>
+      {timedAltitudePoints.length>0 ? <><svg viewBox="0 0 760 230" role="img" aria-label="Height in metres against elapsed time in minutes" className="sim-altitude-chart">
+        {[0,1,2,3].map(i=><g key={i}><line x1="72" x2="722" y1={40+i*50} y2={40+i*50} stroke="currentColor" opacity=".16"/><text x="62" y={44+i*50} textAnchor="end">{(altMax-(altMax-altMin)*i/3).toFixed(0)}</text></g>)}
+        {[0,1,2,3,4].map(i=><g key={i}><line x1={72+i*162.5} x2={72+i*162.5} y1="40" y2="190" stroke="currentColor" opacity=".08"/><text x={72+i*162.5} y="211" textAnchor="middle">{(timeMax*i/4).toFixed(1)}</text></g>)}
         {altitudePolyline && <polyline points={altitudePolyline} fill="none" stroke="#277db8" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round"/>}
-        <text x="24" y="226">0 m</text><text x="736" y="226" textAnchor="end">{(cumulative[cumulative.length-1]||0).toFixed(0)} m</text>
-      </svg><div className="sim-altitude-summary"><span>Minimum <b>{metres(altMin)}</b></span><span>Maximum <b>{metres(altMax)}</b></span><span>Net change <b>{metres((altitudePoints[altitudePoints.length-1].altitude as number)-(altitudePoints[0].altitude as number))}</b></span></div></> : <div className="sim-map-empty">No GPS altitude values are available yet. Some phones do not report vertical position.</div>}
-      <p>Altitude values are device GPS estimates and may be noisy or missing. This profile is for field observation only; it is not a certified elevation or aircraft flight profile.</p>
+        {timedAltitudePoints.map((p,i)=><circle key={i} cx={chartX(p.minutes)} cy={chartY(p.altitude as number)} r="3.5" fill="#277db8"/>)}
+        <text x="397" y="228" textAnchor="middle">Elapsed time (minutes)</text>
+        <text x="12" y="16">Height (m)</text>
+      </svg><div className="sim-altitude-summary"><span>Minimum height <b>{metres(altMin)}</b></span><span>Maximum height <b>{metres(altMax)}</b></span><span>Height change <b>{metres((timedAltitudePoints[timedAltitudePoints.length-1].altitude as number)-(timedAltitudePoints[0].altitude as number))}</b></span><span>Distance travelled <b>{(cumulative[cumulative.length-1]||0).toFixed(0)} m</b></span></div></> : <div className="sim-map-empty">No GPS altitude values are available yet. Connect or pair a phone and start recording.</div>}
+      <div className="sim-aviation-grid">
+        <div><span>Ground speed</span><b>{aviation?.speed == null ? '—' : `${(Number(aviation.speed)*3.6).toFixed(1)} km/h`}</b></div>
+        <div><span>GPS heading / track</span><b>{aviation?.heading == null ? '—' : `${Number(aviation.heading).toFixed(1)}°`}</b></div>
+        <div><span>Vertical rate</span><b>{verticalRate == null ? '—' : `${verticalRate.toFixed(2)} m/s`}</b></div>
+        <div><span>Horizontal accuracy</span><b>{metres(aviation?.accuracy == null ? null : Number(aviation.accuracy))}</b></div>
+        <div><span>Vertical accuracy</span><b>{metres(aviation?.verticalAccuracy == null ? null : Number(aviation.verticalAccuracy))}</b></div>
+        <div><span>Pitch / roll</span><b>{aviation?.pitch == null || aviation?.roll == null ? '—' : `${Number(aviation.pitch).toFixed(1)}° / ${Number(aviation.roll).toFixed(1)}°`}</b></div>
+        <div><span>Latitude / longitude</span><b>{aviation ? `${Number(aviation.latitude).toFixed(5)}, ${Number(aviation.longitude).toFixed(5)}` : '—'}</b></div>
+        <div><span>Recorded time</span><b>{aviation?.timestamp == null ? '—' : new Date(Number(aviation.timestamp)).toLocaleTimeString()}</b></div>
+      </div>
+      <p>Additional field telemetry is observational only. GPS-derived height, speed and vertical rate can be noisy; this is not certified aircraft instrumentation or a flight-clearance system.</p>
     </section>
     <div className="sim-columns">
       <section className="sim-panel"><h3>Phone orientation</h3><div className="sim-readings"><div><span>Heading / azimuth</span><b>{orientation.alpha == null ? '—' : `${orientation.alpha.toFixed(1)}°`}</b></div><div><span>Pitch</span><b>{orientation.beta == null ? '—' : `${orientation.beta.toFixed(1)}°`}</b></div><div><span>Roll</span><b>{orientation.gamma == null ? '—' : `${orientation.gamma.toFixed(1)}°`}</b></div></div><p>Orientation is relative to the phone and can be affected by magnetic interference and device/browser support.</p></section>
