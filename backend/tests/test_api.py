@@ -753,7 +753,7 @@ def test_temperature_excursion_requires_recorded_human_review(client):
 
 
 def test_aircraft_readiness_metadata_requires_documentary_references(client):
-    aviation = auth(client, "dispatch")
+    aviation = auth(client, "aviation")
     denied = client.patch("/api/aircraft/PB001", headers=aviation, json={
         "approval_status": "VERIFIED",
     })
