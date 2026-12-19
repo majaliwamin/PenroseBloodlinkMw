@@ -649,3 +649,53 @@ def test_hospital_clinician_cannot_read_another_hospitals_unit_detail(client):
     allowed = client.get(f"/api/inventory/{own_hospital_unit['unit_code']}", headers=clinician)
     assert allowed.status_code == 200
     assert allowed.json()["unit"]["location_id"] == "HOSP-QECH"
+
+
+# ------------------------------------------------------------------ evidence and readiness
+def test_operational_evidence_apis_are_explicitly_non_authorising(client):
+    admin = auth(client, "admin")
+    devices = client.get("/api/evidence/devices", headers=admin)
+    assert devices.status_code == 200
+    registered = client.post("/api/evidence/devices", headers=admin, json={
+        "device_type": "TEMPERATURE", "manufacturer": "Test Instruments",
+        "model": "T-100", "serial_number": "TEST-SENSOR-001",
+        "adapter_name": "test-adapter", "data_source": "SIMULATED",
+    })
+    assert registered.status_code == 201
+    assert registered.json()["physical_integration"] is False
+    rejected = client.post("/api/evidence/devices", headers=admin, json={
+        "device_type": "TEMPERATURE", "serial_number": "PHYSICAL-SENSOR-001",
+        "data_source": "HARDWARE",
+    })
+    assert rejected.status_code == 423
+
+    missions = client.get("/api/missions", headers=admin).json()["missions"]
+    mission_ref = missions[0]["ref"]
+    assessment = client.post(f"/api/evidence/missions/{mission_ref}/readiness", headers=admin)
+    assert assessment.status_code == 200
+    body = assessment.json()
+    assert body["overall_status"] in {"BLOCKED", "NOT_VERIFIED", "SOFTWARE_CHECKS_PASS"}
+    assert body["authorises_dispatch"] is False
+    assert body["authorises_flight"] is False
+    assert any(c["status"] == "NOT_VERIFIED" for c in body["checks"])
+    latest = client.get(f"/api/evidence/missions/{mission_ref}/readiness", headers=admin)
+    assert latest.status_code == 200 and latest.json()["authorises_flight"] is False
+
+
+def test_blood_unit_custody_events_are_traceable_and_scoped(client):
+    admin = auth(client, "admin")
+    units = client.get("/api/inventory", headers=admin).json()["units"]
+    unit = units[0]
+    created = client.post("/api/evidence/custody", headers=admin, json={
+        "unit_ref": unit["unit_code"], "event_type": "SEALED",
+        "facility_id": "BANK-BT", "seal_id": "SEAL-TEST-001",
+        "evidence": {"seal_intact": True, "source": "test"},
+        "note": "Test custody evidence",
+    })
+    assert created.status_code == 201
+    history = client.get(f"/api/evidence/custody/{unit['unit_code']}", headers=admin)
+    assert history.status_code == 200
+    assert history.json()["events"][-1]["seal_id"] == "SEAL-TEST-001"
+    clinician = auth(client, "qech.clinician")
+    other = next(u for u in units if u["location_id"] == "HOSP-CHIR")
+    assert client.get(f"/api/evidence/custody/{other['unit_code']}", headers=clinician).status_code == 404
