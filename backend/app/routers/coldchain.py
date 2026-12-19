@@ -9,7 +9,7 @@ from ..safety import compartment_status, evaluate_reading
 from ..security import (
     ROLE_ADMIN, ROLE_AVIATION_OPERATOR, ROLE_BLOOD_BANK_OFFICER, add_alert, audit, get_current_user, require_roles,
 )
-from ..utils import iso, new_id, now_iso, utcnow
+from ..utils import iso, new_id, now_iso, parse_iso, utcnow
 
 router = APIRouter(prefix="/api/cold-chain", tags=["cold-chain"])
 
