@@ -10,7 +10,7 @@ from .. import models as m
 from ..database import get_db
 from ..safety import REAL_TRANSPORT_DISABLED_MESSAGE
 from ..security import (
-    ROLE_ADMIN, ROLE_BLOOD_BANK_OFFICER, add_alert, audit, get_current_user, require_roles,
+    ROLE_ADMIN, ROLE_BLOOD_BANK_OFFICER, ROLE_HOSPITAL_CLINICIAN, add_alert, audit, get_current_user, require_roles,
 )
 from ..utils import iso, new_id, now_iso, parse_iso, utcnow
 
@@ -35,6 +35,15 @@ TRANSITIONS = {
     "DISCARDED": set(),
 }
 STATUSES = ["AVAILABLE", "RESERVED", "IN_TRANSIT", "QUARANTINE", "EXPIRED", "DELIVERED", "TRANSFUSED", "DISCARDED"]
+
+
+def _visible_to_user(user: m.User, unit: m.BloodUnit) -> bool:
+    """Apply the same unit-level visibility policy to lists and individual records."""
+    if user.role != ROLE_HOSPITAL_CLINICIAN:
+        return True
+    if not user.hospital_id:
+        return False
+    return unit.location_id in {user.hospital_id, "BANK-BT", "PB001", "PB002"}
 
 
 def unit_dict(u: m.BloodUnit) -> dict:
@@ -64,9 +73,6 @@ class StatusIn(BaseModel):
 @router.get("")
 def list_units(search: str = "", product: str = "", status: str = "", location_type: str = "",
                db: Session = Depends(get_db), user: m.User = Depends(get_current_user)):
-    if user.role == "hospital_clinician" and user.hospital_id:
-        # Hospital clinicians see network availability counts, but unit-level rows only for their hospital, the bank and transit.
-        pass
     rows = db.query(m.BloodUnit).order_by(m.BloodUnit.product, m.BloodUnit.unit_code).all()
     now = utcnow()
 
@@ -84,8 +90,7 @@ def list_units(search: str = "", product: str = "", status: str = "", location_t
         return True
 
     filtered = [u for u in rows if matches(u)]
-    if user.role == "hospital_clinician" and user.hospital_id:
-        filtered = [u for u in filtered if u.location_id in (user.hospital_id, "BANK-BT", "PB001", "PB002")]
+    filtered = [u for u in filtered if _visible_to_user(user, u)]
     avail = [u for u in rows if u.status == "AVAILABLE" and (parse_iso(u.expires_at) or now) > now]
     summary = {
         "available_network": len(avail),
@@ -149,6 +154,9 @@ def _find_unit(db: Session, ref: str) -> m.BloodUnit:
 @router.get("/{ref}")
 def unit_detail(ref: str, db: Session = Depends(get_db), user: m.User = Depends(get_current_user)):
     u = _find_unit(db, ref)
+    if not _visible_to_user(user, u):
+        # Return 404 rather than confirming that another hospital's unit exists.
+        raise HTTPException(status_code=404, detail="Blood unit not found.")
     events = db.query(m.UnitEvent).filter(m.UnitEvent.unit_id == u.id).order_by(m.UnitEvent.at.asc()).all()
     mu = db.query(m.MissionUnit).filter(m.MissionUnit.unit_id == u.id).all()
     missions = []
