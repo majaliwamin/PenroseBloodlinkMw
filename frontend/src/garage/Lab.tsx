@@ -22,6 +22,14 @@ export function useLaboratory(id:string, reviews:Design['reviews'], replace:(r:D
   const [saved,setSaved]=useState('');
   const [study,setStudy]=useState(defaults);
   const [config,configure]=useState(options);
+  // Keep the exact Garage assembly available to the Virtual Flight page in this browser session.
+  useEffect(()=>{
+    try{
+      const aircraftKey=id||'concept';
+      sessionStorage.setItem('penrose-garage-selected-aircraft',aircraftKey);
+      sessionStorage.setItem('penrose-garage-assembly-v1:'+aircraftKey,JSON.stringify(parts));
+    }catch{/* The Garage remains usable when session storage is unavailable. */}
+  },[id,parts]);
   const design={parts,scenario,reviews,study,config};
   const fingerprint=JSON.stringify({title,design});
   const dirty=saved!==fingerprint;
