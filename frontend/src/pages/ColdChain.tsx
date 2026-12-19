@@ -17,8 +17,6 @@ interface Compartment {
 }
 interface ColdResponse { compartments: Compartment[]; all_normal: boolean; generated_at: string; disclaimer: string }
 
-const STATUS_TONE: Record<string, string> = { NORMAL: 'ok', EXCURSION: 'crit', SENSOR_FAULT: 'crit', NO_DATA: 'warn' };
-
 export function ColdChainPage() {
   const { user } = useAuth();
   const canSim = hasRole(user, ['aviation_operator', 'admin']);
