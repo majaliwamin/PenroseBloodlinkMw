@@ -17,7 +17,7 @@ FRONTEND_DIST = BASE_DIR.parent / "frontend" / "dist"
 AUTH_MODE = os.environ.get("AUTH_MODE", "local").strip().lower()
 # Public visitors must never see a previously populated or production database.
 # Keep a fresh, isolated, synthetic dataset for each public-demo process.
-_PUBLIC_DEMO_DIR = tempfile.TemporaryDirectory(prefix="bloodlink-public-demo-") if AUTH_MODE == "public_demo" else None
+_PUBLIC_DEMO_DIR = tempfile.TemporaryDirectory(prefix="bloodlink-isolated-demo-") if AUTH_MODE in {"public_demo", "development"} else None
 DATABASE_URL = (
     f"sqlite:///{(Path(_PUBLIC_DEMO_DIR.name) / 'demo.db').as_posix()}"
     if _PUBLIC_DEMO_DIR else
