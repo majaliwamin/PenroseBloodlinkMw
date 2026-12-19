@@ -31,6 +31,11 @@ ALTER TABLE compartments ADD COLUMN last_sequence INTEGER;
 ALTER TABLE compartments ADD COLUMN power_status TEXT NOT NULL DEFAULT 'NOT_VERIFIED';
 ALTER TABLE compartments ADD COLUMN agitation_status TEXT NOT NULL DEFAULT 'NOT_VERIFIED';
 
+ALTER TABLE compartment_readings ADD COLUMN sensor_sequence INTEGER;
+ALTER TABLE compartment_readings ADD COLUMN device_timestamp TEXT NOT NULL DEFAULT '';
+ALTER TABLE compartment_readings ADD COLUMN server_received_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE compartment_readings ADD COLUMN quality_flag TEXT NOT NULL DEFAULT 'UNVERIFIED';
+
 CREATE TABLE IF NOT EXISTS custody_events (
   id TEXT PRIMARY KEY,
   unit_id TEXT NOT NULL,
