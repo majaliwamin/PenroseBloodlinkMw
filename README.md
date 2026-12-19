@@ -31,7 +31,7 @@ python -m venv .venv
 ./.venv/Scripts/python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Open `http://127.0.0.1:8000/` and sign in with a DEMO account (for example `dr.majaliwa` / `demo1234`). The login page lists all accounts. If port 8000 is busy, use another port, for example `--port 8010`. For frontend-only development the Vite proxy targets `127.0.0.1:8000` (`frontend/vite.config.ts`).
+Open `http://127.0.0.1:8000/` and sign in with a DEMO account (for example `dr.majaliwa` / `demo1234`) when using the default `AUTH_MODE=local`. For a password-free writable development workspace, use `AUTH_MODE=development` as described below. If port 8000 is busy, use another port, for example `--port 8010`. For frontend-only development the Vite proxy targets `127.0.0.1:8000` (`frontend/vite.config.ts`).
 
 ```bash
 # Frontend build (only when you change frontend code)
@@ -43,6 +43,12 @@ npm run dev        # optional dev server on http://127.0.0.1:5173 (proxies /api 
 
 On start the backend applies pending migrations, seeds DEMO data when the database is empty, and moves existing demo event times forward ("re-anchor") so relative labels such as "10 min ago", "Completed Today" and expiry countdowns stay correct. `POST /api/admin/demo-reset` (admin) rebuilds the DEMO dataset; reset is disabled while OIDC sign-in is enabled so account links are not lost.
 
+## Password-free development workspace (optional)
+
+Set `AUTH_MODE=development` before starting the backend (for Git Bash: `export AUTH_MODE=development`). The application opens directly on Dashboard; the login route redirects to Dashboard, and every module is accessible without signing in. A synthetic administrator identity permits development workflows and writes across the demo modules.
+
+Development mode always uses a newly seeded, isolated temporary SQLite database and ignores `DATABASE_URL`, including PostgreSQL URLs. Its data is disposable and is lost when the process restarts. It never uses production records. Real flight commands and real blood transport remain disabled. Use this mode only on a dedicated development instance: anyone who can reach it can modify its synthetic demo data. Set `AUTH_MODE=local` to restore normal authentication.
+
 ## Public DEMO preview (optional)
 
 For a password-free preview, set `AUTH_MODE=public_demo` and start the app.
@@ -52,7 +58,7 @@ and OIDC sign-in. CSV exports remain available without modifying audit records.
 It always creates a fresh isolated temporary SQLite database, ignoring any
 configured database URL. Do not enter real patient or operational data.
 
-The Docker entrypoint selects the direct app startup in this explicit mode,
+The Docker entrypoint selects the direct app startup in these explicit modes,
 including when a platform still has a legacy private-preview Docker command.
 All other authentication modes retain their normal configured startup command.
 To restore authentication, set `AUTH_MODE=local` (or configure `oidc`) and
