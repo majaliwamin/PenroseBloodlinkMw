@@ -19,6 +19,11 @@ ALTER TABLE aircraft ADD COLUMN maintenance_status TEXT NOT NULL DEFAULT 'NOT_VE
 ALTER TABLE aircraft ADD COLUMN battery_health_pct REAL;
 ALTER TABLE aircraft ADD COLUMN max_payload_g REAL;
 ALTER TABLE aircraft ADD COLUMN max_range_km REAL;
+ALTER TABLE aircraft ADD COLUMN registration_evidence_ref TEXT NOT NULL DEFAULT '';
+ALTER TABLE aircraft ADD COLUMN approval_evidence_ref TEXT NOT NULL DEFAULT '';
+ALTER TABLE aircraft ADD COLUMN maintenance_evidence_ref TEXT NOT NULL DEFAULT '';
+ALTER TABLE aircraft ADD COLUMN battery_health_evidence_ref TEXT NOT NULL DEFAULT '';
+ALTER TABLE aircraft ADD COLUMN payload_limit_evidence_ref TEXT NOT NULL DEFAULT '';
 
 ALTER TABLE compartments ADD COLUMN sensor_manufacturer TEXT NOT NULL DEFAULT '';
 ALTER TABLE compartments ADD COLUMN sensor_serial TEXT NOT NULL DEFAULT '';
