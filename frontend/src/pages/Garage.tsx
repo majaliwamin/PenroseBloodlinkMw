@@ -148,7 +148,7 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
         </div>
       </aside>
     </div>
-    <Engineering parts={lab.parts} s={lab.study} set={lab.setStudy}/><Simulation lab={lab}/><section className="card garage-summary">
+    <Engineering config={lab.config} configure={lab.configure} parts={lab.parts} s={lab.study} set={lab.setStudy}/><Simulation lab={lab}/><section className="card garage-summary">
       <div><h3>Engineering review</h3><p>{progress} of {PARTS.length} component groups have a review status · {aircraft?.code??'Concept model'}</p><progress aria-label="Reviewed components" value={progress} max={PARTS.length}/></div>
       <div><h3>Safety approvals</h3><p>{aircraft?.approvals?.engineering?'Engineering: '+aircraft.approvals.engineering:'Engineering: not validated'} · no real control</p><Link className="link-btn" to="/aircraft">View official DEMO aircraft records</Link></div>
       <div className="garage-export"><button className="btn" onClick={()=>{setReviews(prev=>Object.fromEntries(Object.entries(prev).filter(([k])=>!k.startsWith(key+':'))));setNotice('Session review cleared for this aircraft.')}}>Clear draft</button><button className="btn btn-primary" onClick={exportReview}><Icon name="download" size={16}/> Export review</button></div>
