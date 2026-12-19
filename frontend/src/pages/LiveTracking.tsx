@@ -113,7 +113,6 @@ export function LiveTrackingPage() {
           ))}
         </div>
       </div>
-      {!data.flight_ops_enabled && ()}
       {toast && <Toast message={toast.msg} tone={toast.tone} onDone={() => setToast(null)} />}
     </div>
   );
