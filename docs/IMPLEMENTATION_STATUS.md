@@ -4,6 +4,8 @@ This document separates software features from physical, clinical and aviation v
 
 ## Implemented in the software foundation
 
+- QR phone-to-dashboard pairing for the Mobile Field Simulator. The authenticated desktop creates a single-use pairing QR (3-minute expiry); the phone exchanges it for a scoped telemetry token (8-hour expiry), sends validated GPS/orientation/motion samples, and the dashboard polls the latest measurements. The phone token is stored only as a hash server-side, pairing can be revoked, and the one-time code is placed in the URL fragment. The relay is currently process-local and intended for one backend instance; restarts, multiple workers or multiple service instances require a shared TTL store before production use.
+
 - Mobile Field Simulator: browser-based phone GPS location, GPS altitude (when provided), horizontal/vertical accuracy, ground speed, device orientation and motion readings where supported. Supports timestamped route capture and CSV export. Experimental barometer access is detected where available; no pressure-to-altitude conversion is asserted without a reference pressure. Measurements remain device-derived estimates and do not authorise flight or replace certified navigation equipment.
 
 - Explicit isolated development mode and inventory-detail hospital scoping (see PR #25).
