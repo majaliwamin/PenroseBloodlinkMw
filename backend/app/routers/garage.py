@@ -66,7 +66,13 @@ class Study(Strict):
 
 class SolverSettings(Strict):
     phase: float = Field(default=0, ge=-360, le=360)
-    station: int = Field(default=0, ge=0, le=5)
+    station: int = Field(default=6, ge=0, le=6)
+    armE: float = Field(default=45, gt=0, le=500)
+    caseE: float = Field(default=3, gt=0, le=500)
+    motorE: float = Field(default=110, gt=0, le=500)
+    joint: float = Field(default=50000, ge=100, le=1000000)
+    support: int = Field(default=0, ge=0, le=1)
+    pad: float = Field(default=10000, ge=100, le=1000000)
     drawing: str = Field(default="", max_length=100)
     revision: str = Field(default="", max_length=100)
     instrument: str = Field(default="", max_length=100)
