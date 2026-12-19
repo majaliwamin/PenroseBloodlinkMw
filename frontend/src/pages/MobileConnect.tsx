@@ -8,7 +8,7 @@ export function MobileConnectPage() {
   const [status, setStatus] = useState('Reading secure pairing code…');
   const [error, setError] = useState('');
   const [connected, setConnected] = useState(false);
-  const [control, setControl] = useState({ pitch: 0, roll: 0 });
+  const [control, setControl] = useState({ pitch: 0, roll: 0, throttle: 0 });
   const controlRef = useRef({ pitch: 0, roll: 0, throttle: 0 });
   const [latest, setLatest] = useState<{ latitude: number; longitude: number; altitude: number | null } | null>(null);
   const watch = useRef<number | null>(null);
