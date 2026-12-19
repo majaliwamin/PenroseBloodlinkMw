@@ -235,6 +235,8 @@ def set_manifest(ref: str, body: ManifestIn, db: Session = Depends(get_db),
         seen_units.add(u.id)
         if u.status != "AVAILABLE":
             raise HTTPException(status_code=409, detail=f"Unit {u.unit_code} is not AVAILABLE (status: {u.status}).")
+        if u.release_status != "RELEASED":
+            raise HTTPException(status_code=409, detail=f"Unit {u.unit_code} has no recorded blood-bank release. Complete screening, quality control and authorised release before adding it to a manifest.")
         if u.product != req.product:
             raise HTTPException(status_code=409, detail=f"Unit {u.unit_code} ({u.product}) does not match the requested product ({req.product}).")
         exp = parse_iso(u.expires_at)
