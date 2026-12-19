@@ -1,0 +1,146 @@
+"""Short-lived phone-to-dashboard field simulator pairing.
+
+Pairing is process-local and intended for a single backend instance in development.
+It carries sensor estimates only; it cannot command aircraft or change mission state.
+"""
+import base64
+import hashlib
+import secrets
+import time
+from threading import RLock
+
+import qrcode
+from qrcode.image.svg import SvgPathImage
+from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import BaseModel, Field
+
+from .. import models as m
+from ..security import get_current_user
+
+router = APIRouter(prefix="/api/mobile-pairing", tags=["mobile field simulator"])
+_LOCK = RLock()
+_SESSIONS: dict[str, dict] = {}
+_PAIR_TTL = 180
+_DEVICE_TTL = 8 * 60 * 60
+
+
+def _digest(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def _purge() -> None:
+    now = time.time()
+    for key in list(_SESSIONS):
+        item = _SESSIONS[key]
+        if item["expires_at"] <= now or (item.get("device_expires_at") and item["device_expires_at"] <= now):
+            _SESSIONS.pop(key, None)
+
+
+class ConnectIn(BaseModel):
+    pairing_code: str = Field(min_length=32, max_length=128)
+    device_label: str = Field(default="Android phone", max_length=80)
+
+
+class TelemetryIn(BaseModel):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    altitude_m: float | None = Field(default=None, ge=-1000, le=100000)
+    horizontal_accuracy_m: float = Field(ge=0, le=100000)
+    vertical_accuracy_m: float | None = Field(default=None, ge=0, le=100000)
+    speed_mps: float | None = Field(default=None, ge=0, le=2000)
+    gps_heading_deg: float | None = Field(default=None, ge=0, le=360)
+    device_heading_deg: float | None = Field(default=None, ge=0, le=360)
+    pitch_deg: float | None = Field(default=None, ge=-360, le=360)
+    roll_deg: float | None = Field(default=None, ge=-360, le=360)
+    acceleration_x_mps2: float | None = Field(default=None, ge=-200, le=200)
+    acceleration_y_mps2: float | None = Field(default=None, ge=-200, le=200)
+    acceleration_z_mps2: float | None = Field(default=None, ge=-200, le=200)
+    captured_at_ms: int = Field(ge=0)
+    source: str = "PHONE_BROWSER_GPS"
+
+
+def _session(pair_id: str) -> dict:
+    item = _SESSIONS.get(pair_id)
+    if not item or item["expires_at"] <= time.time():
+        raise HTTPException(status_code=404, detail="Pairing session expired. Generate a new QR code.")
+    return item
+
+
+@router.post("/create")
+def create_pairing(_user: m.User = Depends(get_current_user)):
+    with _LOCK:
+        _purge()
+        pair_id = secrets.token_urlsafe(12)
+        code = secrets.token_urlsafe(32)
+        now = time.time()
+        _SESSIONS[pair_id] = {
+            "pair_hash": _digest(code), "expires_at": now + _PAIR_TTL,
+            "device_hash": None, "device_expires_at": None, "device_label": None,
+            "latest": None, "samples": [], "connected_at": None,
+        }
+    # The pairing secret is placed in the URL fragment, which browsers do not send to the server.
+    return {"pair_id": pair_id, "pairing_code": code, "expires_in_seconds": _PAIR_TTL,
+            "connect_path": f"/mobile-connect#code={code}"}
+
+
+@router.post("/connect")
+def connect_phone(body: ConnectIn):
+    with _LOCK:
+        _purge()
+        match = next(((key, value) for key, value in _SESSIONS.items()
+                      if value["device_hash"] is None and secrets.compare_digest(value["pair_hash"], _digest(body.pairing_code))), None)
+        if not match:
+            raise HTTPException(status_code=410, detail="Pairing code is invalid, expired or already used.")
+        pair_id, item = match
+        device_token = secrets.token_urlsafe(40)
+        item["device_hash"] = _digest(device_token)
+        item["device_expires_at"] = time.time() + _DEVICE_TTL
+        item["device_label"] = body.device_label[:80]
+        item["connected_at"] = time.time()
+        item["pair_hash"] = ""
+        return {"pair_id": pair_id, "device_token": device_token, "expires_in_seconds": _DEVICE_TTL}
+
+
+def _device_session(authorization: str | None) -> tuple[str, dict]:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Phone pairing token required.")
+    token = authorization[7:]
+    with _LOCK:
+        _purge()
+        for pair_id, item in _SESSIONS.items():
+            if item.get("device_hash") and secrets.compare_digest(item["device_hash"], _digest(token)):
+                return pair_id, item
+    raise HTTPException(status_code=401, detail="Phone pairing token expired or revoked.")
+
+
+@router.post("/telemetry")
+def submit_telemetry(body: TelemetryIn, authorization: str | None = Header(default=None)):
+    pair_id, item = _device_session(authorization)
+    record = body.model_dump()
+    record["received_at_ms"] = int(time.time() * 1000)
+    with _LOCK:
+        current = _SESSIONS.get(pair_id)
+        if current is None:
+            raise HTTPException(status_code=401, detail="Pairing session expired.")
+        current["latest"] = record
+        current["samples"].append(record)
+        current["samples"] = current["samples"][-1000:]
+    return {"accepted": True, "received_at_ms": record["received_at_ms"]}
+
+
+@router.get("/{pair_id}")
+def pairing_status(pair_id: str, _user: m.User = Depends(get_current_user)):
+    with _LOCK:
+        _purge()
+        item = _session(pair_id)
+        return {"pair_id": pair_id, "connected": item["device_hash"] is not None,
+                "device_label": item["device_label"], "connected_at": item["connected_at"],
+                "latest": item["latest"], "sample_count": len(item["samples"]),
+                "samples": item["samples"][-100:], "expires_at": item["device_expires_at"] or item["expires_at"]}
+
+
+@router.delete("/{pair_id}")
+def revoke_pairing(pair_id: str, _user: m.User = Depends(get_current_user)):
+    with _LOCK:
+        _SESSIONS.pop(pair_id, None)
+    return {"revoked": True}
