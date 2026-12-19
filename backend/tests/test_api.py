@@ -634,3 +634,18 @@ def test_tracking_overview(client):
     assert active["route"]["origin"]["name"] == "Blood Bank (Blantyre)"
     assert active["payload_security"]["simulated"] is True
     assert "DEMO" in body["disclaimer"]
+
+
+
+def test_hospital_clinician_cannot_read_another_hospitals_unit_detail(client):
+    clinician = auth(client, "qech.clinician")
+    blood_bank = auth(client, "lab.officer")
+    all_units = client.get("/api/inventory", headers=blood_bank).json()["units"]
+    other_hospital_unit = next(u for u in all_units if u["location_id"] == "HOSP-CHIR")
+    own_hospital_unit = next(u for u in all_units if u["location_id"] == "HOSP-QECH")
+
+    denied = client.get(f"/api/inventory/{other_hospital_unit['unit_code']}", headers=clinician)
+    assert denied.status_code == 404
+    allowed = client.get(f"/api/inventory/{own_hospital_unit['unit_code']}", headers=clinician)
+    assert allowed.status_code == 200
+    assert allowed.json()["unit"]["location_id"] == "HOSP-QECH"

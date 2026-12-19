@@ -139,6 +139,11 @@ def get_current_user(
     creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
     db: Session = Depends(get_db),
 ) -> User:
+    if AUTH_MODE == "development":
+        # Isolated synthetic-admin workspace; never backed by the production database.
+        return User(id="development-operator", username="developer", display_name="Development Operator",
+                    title="Development Mode · Synthetic Admin", role=ROLE_ADMIN, active=1, initials="DEV",
+                    hospital_id=None, password_hash="", token_version=0, created_at="")
     if AUTH_MODE == "public_demo":
         # Never accept privileged bearer tokens or cookies in anonymous mode.
         if request.method not in {"GET", "HEAD", "OPTIONS"}:

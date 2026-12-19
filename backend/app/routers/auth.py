@@ -85,7 +85,9 @@ def user_public(u: User, db: Session | None = None) -> dict:
         hospital_name = h.name if h else ""
     return {
         "id": u.id, "username": u.username, "display_name": u.display_name, "title": u.title,
-        "role": u.role, "role_label": "Public DEMO · Read-only" if AUTH_MODE == "public_demo" else ROLES.get(u.role, {}).get("label", u.role),
+        "role": u.role, "role_label": ("Public DEMO · Read-only" if AUTH_MODE == "public_demo" else
+                       "Development Mode · Synthetic Admin" if AUTH_MODE == "development" else
+                       ROLES.get(u.role, {}).get("label", u.role)),
         "hospital_id": u.hospital_id, "hospital_name": hospital_name, "initials": u.initials,
         "active": bool(u.active), "oidc_linked": bool(u.oidc_issuer and u.oidc_subject),
     }

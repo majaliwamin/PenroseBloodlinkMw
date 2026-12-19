@@ -45,7 +45,7 @@ export interface User {
 }
 
 export interface AuthOptions {
-  auth_mode: 'local' | 'oidc' | 'public_demo';
+  auth_mode: 'local' | 'oidc' | 'public_demo' | 'development';
   oidc_login_enabled: boolean;
   oidc_configured: boolean;
 }
