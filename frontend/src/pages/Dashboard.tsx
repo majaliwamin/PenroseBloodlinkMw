@@ -228,15 +228,7 @@ export function DashboardPage() {
             })}
           </div>
         </section>
-      </div>
-
-      {canReports && (
-        <div className="dash-foot">
-          <span>All figures are DEMO data · Real flights and real blood transport are disabled</span>
-          <PageLink to="/reports">Open reports</PageLink>
-        </div>
-      )}
-      {data.flags.flight_ops_enabled && <div className="sr-only">Flight ops flag unexpectedly enabled</div>}
+      </div>{data.flags.flight_ops_enabled && <div className="sr-only">Flight ops flag unexpectedly enabled</div>}
     </div>
   );
 }
