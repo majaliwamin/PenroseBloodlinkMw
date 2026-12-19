@@ -1,0 +1,91 @@
+import { useEffect, useRef, useState } from 'react';
+
+type PairReply = { pair_id: string; device_token: string; expires_in_seconds: number };
+type Orientation = { alpha: number | null; beta: number | null; gamma: number | null };
+
+export function MobileConnectPage() {
+  const [status, setStatus] = useState('Reading secure pairing code…');
+  const [error, setError] = useState('');
+  const [connected, setConnected] = useState(false);
+  const [latest, setLatest] = useState<{ latitude: number; longitude: number; altitude: number | null } | null>(null);
+  const watch = useRef<number | null>(null);
+  const token = useRef('');
+  const orientation = useRef<Orientation>({ alpha: null, beta: null, gamma: null });
+  const motion = useRef<{ x: number | null; y: number | null; z: number | null }>({ x: null, y: null, z: null });
+  const lastSent = useRef(0);
+
+  useEffect(() => {
+    const onOrientation = (e: DeviceOrientationEvent) => { orientation.current = { alpha: e.alpha, beta: e.beta, gamma: e.gamma }; };
+    const onMotion = (e: DeviceMotionEvent) => {
+      const a = e.accelerationIncludingGravity;
+      motion.current = { x: a?.x ?? null, y: a?.y ?? null, z: a?.z ?? null };
+    };
+    window.addEventListener('deviceorientation', onOrientation);
+    window.addEventListener('devicemotion', onMotion);
+    let active = true;
+    const connect = async () => {
+      const code = new URLSearchParams(window.location.hash.slice(1)).get('code');
+      if (!code) { setStatus('No pairing code found'); setError('Scan a fresh QR code from the desktop dashboard.'); return; }
+      try {
+        const response = await fetch('/api/mobile-pairing/connect', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pairing_code: code, device_label: navigator.userAgent.includes('Android') ? 'Android phone' : 'Mobile device' }),
+        });
+        const data = await response.json() as PairReply & { detail?: string };
+        if (!response.ok) throw new Error(data.detail || 'Pairing failed.');
+        if (!active) return;
+        token.current = data.device_token;
+        // Remove the one-time pairing secret from the address bar immediately.
+        window.history.replaceState(null, '', window.location.pathname);
+        setConnected(true);
+        setStatus('Paired · waiting for GPS permission');
+        const send = async (position: GeolocationPosition) => {
+          const c = position.coords;
+          const o = orientation.current;
+          const a = motion.current;
+          const payload = {
+            latitude: c.latitude, longitude: c.longitude, altitude_m: c.altitude,
+            horizontal_accuracy_m: c.accuracy, vertical_accuracy_m: c.altitudeAccuracy,
+            speed_mps: c.speed, gps_heading_deg: c.heading,
+            device_heading_deg: o.alpha, pitch_deg: o.beta, roll_deg: o.gamma,
+            acceleration_x_mps2: a.x, acceleration_y_mps2: a.y, acceleration_z_mps2: a.z,
+            captured_at_ms: position.timestamp, source: 'PHONE_BROWSER_GPS',
+          };
+          setLatest({ latitude: c.latitude, longitude: c.longitude, altitude: c.altitude });
+          const now = Date.now();
+          if (now - lastSent.current < 1500) return;
+          lastSent.current = now;
+          const sent = await fetch('/api/mobile-pairing/telemetry', {
+            method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token.current}` },
+            body: JSON.stringify(payload),
+          });
+          if (!sent.ok) throw new Error('Phone telemetry session expired. Generate a new QR code.');
+          setStatus('Connected · sending live phone measurements');
+        };
+        if (!navigator.geolocation) throw new Error('This browser does not provide geolocation.');
+        watch.current = navigator.geolocation.watchPosition((p) => { void send(p).catch((e: unknown) => setError(e instanceof Error ? e.message : 'Telemetry upload failed.')); },
+          (e) => setError(e.message), { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+      } catch (e) { setStatus('Connection failed'); setError(e instanceof Error ? e.message : 'Unable to pair phone.'); }
+    };
+    void connect();
+    return () => {
+      active = false;
+      window.removeEventListener('deviceorientation', onOrientation);
+      window.removeEventListener('devicemotion', onMotion);
+      if (watch.current !== null) navigator.geolocation.clearWatch(watch.current);
+      token.current = '';
+    };
+  }, []);
+
+  return <main className="mobile-connect">
+    <div className="mobile-connect-card">
+      <div className="mobile-connect-brand">PENROSE <span>BLOODLINKMw</span></div>
+      <h1>Phone field connection</h1>
+      <p className="mobile-connect-status">{status}</p>
+      {error && <div className="mobile-connect-error">{error}</div>}
+      {latest && <div className="mobile-connect-reading"><strong>Current GPS position</strong><span>{latest.latitude.toFixed(6)}, {latest.longitude.toFixed(6)}</span><span>GPS altitude: {latest.altitude == null ? 'Not supplied' : latest.altitude.toFixed(1) + ' m'}</span></div>}
+      {connected && <p className="mobile-connect-help">Keep this page open, allow location access and keep the phone online. Measurements are sent to the paired desktop dashboard. You can close this page to disconnect.</p>}
+      {!connected && !error && <p className="mobile-connect-help">This one-time pairing code expires shortly and can only be used once.</p>}
+    </div>
+  </main>;
+}
