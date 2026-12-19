@@ -78,7 +78,7 @@ export function BloodInventoryPage() {
       {data && (
         <div className="stat-row">
           <div className="stat"><span>Available (network)</span><strong>{data.summary.available_network}</strong><em>units</em></div>
-          <div className="stat"><span>At central blood bank</span><strong>{data.summary.available_bank}</strong><em>ready for dispatch</em></div>
+          <div className="stat"><span>At central blood bank</span><strong>{data.summary.available_bank}</strong><em>released bank stock</em></div>
           <div className="stat"><span>In transit</span><strong>{data.summary.in_transit}</strong><em>on a demo mission</em></div>
           <div className="stat"><span>Quarantine / expired</span><strong>{(data.summary.by_status.QUARANTINE ?? 0) + (data.summary.by_status.EXPIRED ?? 0)}</strong><em>needs decision</em></div>
           <div className="stat"><span>Total units on record</span><strong>{data.summary.total}</strong><em>all statuses</em></div>
