@@ -1,3 +1,4 @@
+import {loft} from './blade';
 import {buildModel,transformModel,type Assembly,type Vec,type PartId} from './model';
 
 export const defaults={mm:100,speed:12,wind:3,density:1.225,cd:1,area:.12,span:250,width:25,height:19,force:20,modulus:69,yieldMPa:180};
@@ -11,15 +12,22 @@ export function evaluate(s:Study,v=s.speed){
     deflection:s.force*s.span**3/(3*s.modulus*1000*inertia),
     ratio:s.yieldMPa/stress};
 }
-export type Solid={group:PartId;ring:Vec[];depth:number};
+export type Solid={group:PartId;ring:Vec[];depth:number;sections?:Vec[][]};
 // The model builder emits each vertical prism as a top, bottom and N side faces.
 export function solids(parts:Assembly,mm:number):Solid[]{
-  const faces=transformModel(buildModel({explode:0,cutaway:false,isolate:null,hidden:[]}),parts);
+  const faces=transformModel(buildModel({envelopes:true,explode:0,cutaway:false,isolate:null,hidden:[]}),parts);
   const out:Solid[]=[];
   for(let i=0;i<faces.length;){
     const top=faces[i],bottom=faces[i+1];
     const ring=top.points.map(([x,y,z]):Vec=>[x*mm,-z*mm,y*mm]);
     out.push({group:top.part,ring,depth:(top.points[0][1]-bottom.points[0][1])*mm});
+    if(top.part==='propellers'&&ring.length===4){
+      const a=ring[0],b=ring[3],dx=(b[0]-a[0])/.92,dy=(b[1]-a[1])/.92;
+      const blade=out[out.length-1],sign=Math.floor(out.filter(v=>v.sections).length/2)%2?-1:1;
+      blade.sections=loft(sign).map(row=>row.map(([r,y,z]):Vec=>[
+        a[0]+(r-.08)*dx-(y-.13)*dy,a[1]+(r-.08)*dy+(y-.13)*dx,
+        a[2]-blade.depth/2+z*Math.hypot(dx,dy)]));
+    }
     i+=ring.length+2;
   }
   return out;
@@ -57,7 +65,14 @@ doc = App.newDocument("Garage")
 bodies = []
 for item in ${JSON.stringify(items)}:
     pts = [App.Vector(*p) for p in item["ring"]]
-    shape = Part.Face(Part.makePolygon(pts + [pts[0]])).extrude(App.Vector(0,0,-item["depth"]))
+    if "sections" in item:
+        wires = []
+        for row in item["sections"]:
+            points = [App.Vector(*p) for p in row]
+            wires.append(Part.makePolygon(points + [points[0]]))
+        shape = Part.makeLoft(wires, True, True)
+    else:
+        shape = Part.Face(Part.makePolygon(pts + [pts[0]])).extrude(App.Vector(0,0,-item["depth"]))
     if not shape.isValid() or not shape.isClosed() or shape.Volume <= 0:
         raise ValueError(item["group"])
     obj = doc.addObject("Part::Feature",item["group"])

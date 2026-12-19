@@ -1,3 +1,4 @@
+import {loft} from './blade';
 /** Original conceptual geometry in arbitrary scene units, never fabrication dimensions. */
 export type Vec = [number, number, number];
 export type PartId = 'frame' | 'arms' | 'motors' | 'propellers' | 'esc' | 'battery' | 'controller' | 'navigation' | 'landing' | 'carrier' | 'rbc' | 'platelets' | 'sensors' | 'agitation';
@@ -10,7 +11,7 @@ export const PARTS: Part[] = [
   {id:'arms',name:'Motor support arms',system:'Structure',color:'#556779',quantity:6,description:'Radial supports connecting the conceptual central frame and motor assemblies.',checks:['Review connection interfaces','Check conceptual clearance','Record material validation questions']},
   {id:'landing',name:'Landing assembly',system:'Structure',color:'#8091a5',quantity:2,description:'Concept landing supports beneath the carrier, shown for access and clearance review.',checks:['Inspect carrier access','Review ground clearance concept']},
   {id:'motors',name:'Motor assemblies',system:'Propulsion',color:'#a1acb8',quantity:6,description:'Illustrative electric propulsion assemblies. No actual motor specifications are established.',checks:['Review assembly accessibility','Record compatibility questions']},
-  {id:'propellers',name:'Propellers',system:'Propulsion',color:'#647587',quantity:6,description:'Stationary conceptual rotor geometry. No propulsion or flight performance is simulated.',checks:['Review visual clearance','Record guarding and inspection questions']},
+  {id:'propellers',name:'Propellers',system:'Propulsion',color:'#647587',quantity:6,description:'Twisted two-blade rotor with tapered 12% sections. Hover estimates are available under Rotor airflow.',checks:['Review visual clearance','Record guarding and inspection questions']},
   {id:'esc',name:'Motor controllers',system:'Electronics',color:'#526f9b',quantity:6,description:'Illustrative electronic speed-control modules associated with the propulsion system.',checks:['Review enclosure and access','Record electrical integration questions']},
   {id:'battery',name:'Battery module',system:'Electronics',color:'#d5a24b',quantity:1,description:'Concept power module for integration review. Capacity and voltage are not specified.',checks:['Review service access','Record power and thermal questions']},
   {id:'controller',name:'Flight controller',system:'Electronics',color:'#55b99e',quantity:1,description:'A visual placeholder for flight-control electronics, not an active flight controller.',checks:['Review access to avionics','Record integration questions']},
@@ -34,8 +35,8 @@ export function rotate(v: Vec, yaw: number, pitch: number): Vec {
   return [x,v[1]*Math.cos(pitch)-z*Math.sin(pitch),v[1]*Math.sin(pitch)+z*Math.cos(pitch)];
 }
 export const clamp = (n:number,min:number,max:number) => Math.max(min,Math.min(max,n));
-export interface ModelOptions { explode: number; cutaway: boolean; isolate: PartId | null; hidden: readonly PartId[] }
-export function buildModel({explode,cutaway,isolate,hidden}:ModelOptions):Face[]{
+export interface ModelOptions { explode: number; cutaway: boolean; isolate: PartId | null; hidden: readonly PartId[]; envelopes?:boolean }
+export function buildModel({explode,cutaway,isolate,hidden,envelopes}:ModelOptions):Face[]{
   const faces: Face[]=[];
   const e=clamp(explode,0,1);
   const visible = (part:PartId) => !hidden.includes(part) && (!isolate || isolate===part);
@@ -92,8 +93,20 @@ export function buildModel({explode,cutaway,isolate,hidden}:ModelOptions):Face[]
     const py=.69+e*.78;
     cyl('propellers',add(m,[0,py,0]),.11,.13,'#667a8d',12);
     for(let k=0;k<2;k++){
-      const t=a+.62+k*Math.PI; const ring:[number,number][]=[[.045,-.055],[.21,-.13],[.57,-.16],[.94,-.08],[1.00,.035],[.74,.11],[.23,.075]];
-      prism('propellers',ring.map(([x,z]):[number,number]=>[m[0]+x*Math.cos(t)-z*Math.sin(t),m[2]+x*Math.sin(t)+z*Math.cos(t)]).reverse(),py-.015,py+.04,'#64798c');
+      const t=a+.62+k*Math.PI;
+      const point=(x:number,z:number,y:number):Vec=>[m[0]+x*Math.cos(t)-z*Math.sin(t),py+y,m[2]+x*Math.sin(t)+z*Math.cos(t)];
+      if(envelopes){
+        const ring:[number,number][]=[[.08,-.13],[.08,.13],[1,.13],[1,-.13]];
+        prism('propellers',ring.map(([x,z])=>{const [u,,v]=point(x,z,0);return [u,v]}),py-.06,py+.06);
+        continue;
+      }
+      const rows=loft(i%2?-1:1).map(row=>row.map(([x,y,z])=>point(x,-y,z)));
+      face('propellers',rows[0]);
+      for(let j=1;j<rows.length;j++)rows[j].forEach((v,l)=>{
+        const n=(l+1)%rows[j].length;
+        face('propellers',[rows[j-1][l],v,rows[j][n],rows[j-1][n]],l<10?'#8097aa':'#506478');
+      });
+      face('propellers',[...rows[rows.length-1]].reverse());
     }
   }
   // Carrier cage, internal color-coded chambers, inspection cutaway.

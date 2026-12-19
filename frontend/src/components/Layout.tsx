@@ -75,6 +75,15 @@ export function AppLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const [drawer, setDrawer] = useState(false);
+  const opener=useRef<HTMLButtonElement>(null);
+  const close=useRef<HTMLButtonElement>(null);
+  useEffect(()=>{
+    if(!drawer)return;
+    close.current?.focus();
+    function escape(e:KeyboardEvent){if(e.key==='Escape')setDrawer(false)}
+    window.addEventListener('keydown',escape);
+    return ()=>{window.removeEventListener('keydown',escape);opener.current?.focus()};
+  },[drawer]);
   const [bellOpen, setBellOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [now, setNow] = useState(() => new Date());
@@ -142,7 +151,8 @@ export function AppLayout() {
   return (
     <div className="app-shell">
       {drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
-      <aside className={`sidebar${drawer ? ' open' : ''}`} aria-label="Main navigation">
+      <aside id="navigation" className={`sidebar${drawer ? ' open' : ''}`} aria-label="Main navigation">
+        <button className="drawer-close" ref={close} aria-label="Close navigation" onClick={()=>setDrawer(false)}>×</button>
         <div className="side-logo">
           <Logo size={92} idPrefix="side" />
           <div className="logo-line1">Penrose</div>
@@ -152,7 +162,7 @@ export function AppLayout() {
         <div className="side-divider" />
         <nav className="nav">
           {visibleNav.map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
+            <NavLink key={item.to} onClick={()=>setDrawer(false)} to={item.to} end={item.end} className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
               <Icon name={item.icon} size={20} />
               <span>{item.label}</span>
             </NavLink>
@@ -164,10 +174,11 @@ export function AppLayout() {
         </div>
       </aside>
 
-      <div className="main">
+      <div className="main" inert={drawer}>
         <header className="topbar">
           <div className="topbar-left">
-            <button className="icon-btn hamburger" onClick={() => setDrawer(true)} aria-label="Open navigation"><Icon name="menu" size={20} /></button>
+            <button ref={opener} aria-expanded={drawer} aria-controls="navigation" className="icon-btn hamburger" onClick={() => setDrawer(true)} aria-label="Open navigation"><Icon name="menu" size={20} /></button>
+            <button className="btn" aria-label="Back" onClick={()=>{if(window.history.state?.idx>0)navigate(-1);else if(isDashboard)setDrawer(true);else navigate('/',{replace:true})}}>←<span className="back-label"> Back</span></button>
             <div>
               <h1 className="page-title">{isDashboard ? `Welcome, ${user.display_name}` : meta.title}</h1>
               <div className="page-sub">{isDashboard ? 'MUST Teaching Hospital – Blood Logistics Control Center' : meta.sub}</div>

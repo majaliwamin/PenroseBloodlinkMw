@@ -270,10 +270,10 @@ h1, h2, h3, p { margin: 0; }
   .page-title { font-size: 22px; }
   .topbar-date { font-size: 13px; }
 }
-@media (max-width: 1100px) {
   .sidebar { position: fixed; top: 0; left: 0; bottom: 0; transform: translateX(-102%); transition: transform 0.22s ease; }
   .sidebar.open { transform: translateX(0); }
   .hamburger { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 10px; border: 1px solid #d5dce6; background: #fff; color: var(--ink); flex: none; }
+@media (max-width: 1100px) {
   .main { padding: 0 14px 14px; }
   .dash { min-height: auto; }
   .kpi-row { grid-template-columns: repeat(2, 1fr); }
@@ -314,3 +314,7 @@ h1, h2, h3, p { margin: 0; }
   .login-brand h1 { font-size: 30px; }
   .login-brand .login-points { display: none; }
 }
+
+.sidebar:not(.open){visibility:hidden}
+.drawer-close{position:absolute;right:6px;top:6px;color:white;background:transparent;border:none;font-size:24px;cursor:pointer}
+@media(max-width:700px){.back-label{display:none}.topbar-left{gap:4px}.topbar-left .hamburger{width:32px}}
