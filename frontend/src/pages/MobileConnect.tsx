@@ -1,3 +1,4 @@
+import './MobileConnect.css';
 import { useEffect, useRef, useState } from 'react';
 
 type PairReply = { pair_id: string; device_token: string; expires_in_seconds: number };
