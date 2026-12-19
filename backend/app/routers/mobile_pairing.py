@@ -33,7 +33,7 @@ def _purge() -> None:
     now = time.time()
     for key in list(_SESSIONS):
         item = _SESSIONS[key]
-        if item["expires_at"] <= now or (item.get("device_expires_at") and item["device_expires_at"] <= now):
+        if (item["device_expires_at"] <= now if item.get("device_expires_at") else item["expires_at"] <= now):
             _SESSIONS.pop(key, None)
 
 
@@ -62,7 +62,7 @@ class TelemetryIn(BaseModel):
 
 def _session(pair_id: str) -> dict:
     item = _SESSIONS.get(pair_id)
-    if not item or item["expires_at"] <= time.time():
+    if not item or (item["device_expires_at"] <= time.time() if item.get("device_expires_at") else item["expires_at"] <= time.time()):
         raise HTTPException(status_code=404, detail="Pairing session expired. Generate a new QR code.")
     return item
 
