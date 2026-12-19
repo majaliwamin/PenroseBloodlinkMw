@@ -16,7 +16,7 @@ import { ReportsPage } from './pages/Reports';
 import { AdministrationPage } from './pages/Administration';
 
 function RequireAuth() {
-  const { user, loading, publicDemo } = useAuth();
+  const { user, loading, publicDemo, developmentMode } = useAuth();
   if (loading) {
     return (
       <div className="boot">
@@ -26,14 +26,15 @@ function RequireAuth() {
     );
   }
   if (!user && publicDemo) return <div className="boot" role="alert">Public DEMO unavailable. Please reload.</div>;
+  if (!user && developmentMode) return <div className="boot" role="alert">Development workspace unavailable. Please restart the development server.</div>;
   if (!user) return <Navigate to="/login" replace />;
   return <AppLayout />;
 }
 
 function LoginRoute() {
-  const { loading, publicDemo } = useAuth();
+  const { loading, publicDemo, developmentMode } = useAuth();
   if (loading) return <div className="boot"><div className="spinner" /><span>Loading Penrose BloodlinkMw…</span></div>;
-  return publicDemo ? <Navigate to="/" replace /> : <LoginPage />;
+  return publicDemo || developmentMode ? <Navigate to="/" replace /> : <LoginPage />;
 }
 
 export function App() {
