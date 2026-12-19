@@ -344,7 +344,6 @@ function RegisterUnitModal({ onClose, onDone }: { onClose: () => void; onDone: (
         <Field label="Note">
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional note" maxLength={200} />
         </Field>
-        <p className="hint">New units are registered at the Blood Bank (Blantyre). All records are DEMO data.</p>
         {error && <div className="form-error"><Icon name="alertCircle" size={15} /> {error}</div>}
         <div className="modal-actions">
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
