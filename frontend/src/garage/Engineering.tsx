@@ -7,7 +7,7 @@ const fields:Record<keyof Study,string>={
   mm:'Millimetres per scene unit',speed:'Speed (m/s)',wind:'Headwind (m/s)',density:'Air density (kg/m³)',cd:'Drag coefficient',area:'Frontal area (m²)',
   span:'Beam length (mm)',width:'Width (mm)',height:'Height (mm)',force:'Tip load (N)',modulus:'Elastic modulus (GPa)',yieldMPa:'Yield strength (MPa)'
 };
-const tabs=['Aerodynamics','Structural stress','Collisions','CAD export','3D CFD','Beam FEA','Motion sweep','Dimensions','Rotor airflow','Frame stress','Rotor clearance','GD&T'];
+const tabs=['Aerodynamics','Structural stress','Collisions','CAD export','3D CFD','Beam FEA','Motion sweep','Dimensions','Rotor airflow','Frame stress','Rotor clearance','GD&T','Blade CFD','Solid FEA','Blade timing','Inspection record'];
 export function Engineering({parts,s,set,config,configure}:{config:typeof options;configure:(v:typeof options)=>void;parts:Assembly;s:Study;set:(v:Study)=>void}){
   const [tab,select]=useState(0);
   const bodies=useMemo(()=>solids(parts,s.mm),[parts,s.mm]);
@@ -24,7 +24,7 @@ export function Engineering({parts,s,set,config,configure}:{config:typeof option
     <div className="btn-row">{tabs.map((name,i)=><button key={name} className={'btn '+(tab===i?'btn-primary':'')} aria-pressed={tab===i} onClick={()=>select(i)}>{name}</button>)}
     <button className="btn" onClick={()=>{set(defaults);configure(options)}}>Reset all study inputs</button></div>
     <p>Example values. Save a revision to retain inputs. Concept studies only. Manufacturing release requires independent verification.</p>
-    <div className="lab-fields">{(Object.keys(fields) as (keyof Study)[]).filter((_,i)=>tab===0?i>0&&i<6:tab===1?i>=6:tab!==5&&tab!==11&&i===0).map(k=>
+    <div className="lab-fields">{(Object.keys(fields) as (keyof Study)[]).filter((_,i)=>tab===0?i>0&&i<6:tab===1?i>=6:tab!==5&&tab!==11&&tab!==15&&i===0).map(k=>
       <label className="field" key={k}>{fields[k]}<input className="input" type="number" step="any" min={k==='wind'||k==='speed'?0:.0001} max={100000} value={s[k]} onChange={e=>set({...s,[k]:Math.max(+e.target.min,Math.min(100000,+e.target.value))})}/></label>)}</div>
     {tab===0&&<><strong>Drag {fmt(result.drag)} N · Dynamic pressure {fmt(result.pressure)} Pa · Air-relative drag power {fmt(result.power)} W</strong>
       <p>Steady headwind, constant drag coefficient and area. Excludes rotor flow, lift and motor losses.</p>

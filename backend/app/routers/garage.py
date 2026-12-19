@@ -65,6 +65,16 @@ class Study(Strict):
 
 
 class SolverSettings(Strict):
+    phase: float = Field(default=0, ge=-360, le=360)
+    station: int = Field(default=0, ge=0, le=5)
+    drawing: str = Field(default="", max_length=100)
+    revision: str = Field(default="", max_length=100)
+    instrument: str = Field(default="", max_length=100)
+    calibration: str = Field(default="", max_length=100)
+    datums: str = Field(default="", max_length=100)
+    feature: str = Field(default="", max_length=100)
+    reviewer: str = Field(default="", max_length=100)
+    report: str = Field(default="", max_length=100)
     rpm: float = Field(default=1200, ge=0, le=100000)
     ct: float = Field(default=0.09, ge=0, le=2)
     imbalance: float = Field(default=1, ge=0, le=10)
