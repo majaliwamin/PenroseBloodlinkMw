@@ -27,6 +27,7 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/garage', label: 'Garage', icon: 'wrench' },
   { to: '/ai', label: 'AI Intelligence', icon: 'sparkles' },
   { to: '/reports', label: 'Reports', icon: 'bars', roles: ['control_director', 'dispatcher', 'blood_bank_officer', 'aviation_operator', 'auditor', 'admin'] },
+  { to: '/evidence', label: 'Evidence & Readiness', icon: 'shield', roles: ['admin', 'aviation_operator', 'dispatcher', 'blood_bank_officer', 'hospital_clinician'] },
   { to: '/administration', label: 'Administration', icon: 'gear', roles: ['admin', 'auditor', 'control_director'] },
 ];
 
@@ -42,6 +43,7 @@ const PAGE_META: Record<string, { title: string; sub: string }> = {
   '/ai': { title: 'AI Intelligence', sub: 'Advisory analytics only. The AI never releases blood, decides compatibility or commands flights.' },
   '/reports': { title: 'Reports', sub: 'Operational reports and CSV export · DEMO data' },
   '/administration': { title: 'Administration', sub: 'Users, roles, audit trail, settings and open expert-review questions' },
+  '/evidence': { title: 'Evidence & Readiness', sub: 'Blood custody, hardware metadata and non-authorising mission readiness evidence' },
 };
 
 interface AlertRow {
