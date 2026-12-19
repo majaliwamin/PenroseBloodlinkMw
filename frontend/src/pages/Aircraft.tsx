@@ -4,7 +4,7 @@ import { useAuth, hasRole } from '../lib/auth';
 import { apiPatch, apiPost, errorMessage } from '../lib/api';
 import { dateOnly, statusLabel, timeAgo } from '../lib/format';
 import { Icon } from '../components/Icons';
-import { Banner, Card, ErrorState, Field, Loading, Modal, StatusPill, Toast } from '../components/ui';
+import { Card, ErrorState, Field, Loading, Modal, StatusPill, Toast } from '../components/ui';
 
 interface Compartment {
   id: string; code: string; label: string; product: string; sensor_id: string; sensor_model: string; min_c: number; max_c: number;
@@ -68,10 +68,7 @@ export function AircraftPage() {
   };
 
   return (
-    <div className="page">
-      <Banner tone="danger">{data.approval_note} <strong>No real aircraft is connected.</strong></Banner>
-
-      <Card
+    <div className="page"><Card
         title={`Fleet (${data.aircraft.length} demo aircraft)`}
         actions={
           <>
