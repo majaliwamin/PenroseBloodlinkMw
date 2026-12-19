@@ -32,7 +32,7 @@ export function VirtualFlightPage(){
         const phoneRoll=mode==='mobile'&&remote?.connected&&p?.roll_deg!=null?clamp(Number(p.roll_deg)/35,-1,1):0;
         const forward=mode==='mobile'?phonePitch:((held.current.has('w')||held.current.has('arrowup')?1:0)-(held.current.has('s')||held.current.has('arrowdown')?1:0));
         const lateral=mode==='mobile'?phoneRoll:((held.current.has('d')||held.current.has('arrowright')?1:0)-(held.current.has('a')||held.current.has('arrowleft')?1:0));
-        const climb=held.current.has('e')?1:held.current.has('q')?-1:0;
+        const climb=mode==='mobile'&&remote?.connected&&p?.acceleration_z_mps2!=null?clamp(Number(p.acceleration_z_mps2)/3,-1,1):(held.current.has('e')?1:held.current.has('q')?-1:0);
         const yaw=(held.current.has('arrowright')||held.current.has('d')?1:0)-(held.current.has('arrowleft')||held.current.has('a')?1:0);
         const heading=(f.heading+yaw*2.2+360)%360;
         const radians=heading*Math.PI/180;
