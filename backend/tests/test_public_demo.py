@@ -53,3 +53,31 @@ def test_public_demo_database_is_isolated():
                     "assert DATABASE_URL.startswith('sqlite:///'); "
                     "assert _PUBLIC_DEMO_DIR.name in DATABASE_URL; "
                     "assert 'real-data' not in DATABASE_URL"], env=env, check=True)
+
+
+
+def test_development_mode_uses_synthetic_admin_and_allows_demo_writes(client, monkeypatch):
+    for module in (main, security, auth, reports):
+        monkeypatch.setattr(module, "AUTH_MODE", "development")
+
+    options = client.get("/api/auth/options")
+    assert options.status_code == 200 and options.json()["auth_mode"] == "development"
+    me = client.get("/api/auth/me")
+    assert me.status_code == 200
+    assert me.json()["username"] == "developer"
+    assert me.json()["role"] == "admin"
+    assert me.json()["role_label"] == "Development Mode · Synthetic Admin"
+
+    created = client.post("/api/inventory", json={"product": "PRBC", "blood_group": "O+"})
+    assert created.status_code == 201, created.text
+    assert client.get("/api/admin/users").status_code == 200
+    assert client.post("/api/auth/login", json={"username": "admin", "password": "demo1234"}).status_code == 403
+
+
+def test_development_mode_uses_an_isolated_sqlite_database():
+    env = {**os.environ, "AUTH_MODE": "development", "DATABASE_URL": "postgresql://not-used/real-data"}
+    subprocess.run([sys.executable, "-c",
+                    "from app.config import DATABASE_URL, _PUBLIC_DEMO_DIR; "
+                    "assert DATABASE_URL.startswith('sqlite:///'); "
+                    "assert _PUBLIC_DEMO_DIR.name in DATABASE_URL; "
+                    "assert 'real-data' not in DATABASE_URL"], env=env, check=True)
