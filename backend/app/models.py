@@ -58,6 +58,18 @@ class BloodUnit(Base):
     location_name: Mapped[str] = mapped_column(Text, default="Blood Bank (Blantyre)")
     created_at: Mapped[str] = mapped_column(Text, nullable=False)
     note: Mapped[str] = mapped_column(Text, default="")
+    donation_id: Mapped[str] = mapped_column(Text, default="")
+    component_id: Mapped[str] = mapped_column(Text, default="")
+    collection_site_id: Mapped[str] = mapped_column(Text, default="")
+    collection_method: Mapped[str] = mapped_column(Text, default="")
+    processing_details: Mapped[str] = mapped_column(Text, default="")
+    screening_status: Mapped[str] = mapped_column(Text, default="NOT_RECORDED")
+    quality_control_status: Mapped[str] = mapped_column(Text, default="NOT_RECORDED")
+    release_status: Mapped[str] = mapped_column(Text, default="NOT_RELEASED")
+    released_by: Mapped[str] = mapped_column(Text, default="")
+    released_at: Mapped[str] = mapped_column(Text, default="")
+    quarantine_reason: Mapped[str] = mapped_column(Text, default="")
+    final_disposition: Mapped[str] = mapped_column(Text, default="")
 
 
 class UnitEvent(Base):
@@ -114,6 +126,12 @@ class Aircraft(Base):
     last_seen: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[str] = mapped_column(Text, nullable=False)
     notes: Mapped[str] = mapped_column(Text, default="")
+    registration_number: Mapped[str] = mapped_column(Text, default="")
+    approval_status: Mapped[str] = mapped_column(Text, default="NOT_VERIFIED")
+    maintenance_status: Mapped[str] = mapped_column(Text, default="NOT_VERIFIED")
+    battery_health_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    max_payload_g: Mapped[float | None] = mapped_column(Float, nullable=True)
+    max_range_km: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 
 class Compartment(Base):
@@ -133,6 +151,16 @@ class Compartment(Base):
     last_reading_at: Mapped[str] = mapped_column(Text, default="")
     agitation: Mapped[int] = mapped_column(Integer, default=0)
     note: Mapped[str] = mapped_column(Text, default="")
+    sensor_manufacturer: Mapped[str] = mapped_column(Text, default="")
+    sensor_serial: Mapped[str] = mapped_column(Text, default="")
+    sensor_firmware: Mapped[str] = mapped_column(Text, default="")
+    calibration_status: Mapped[str] = mapped_column(Text, default="NOT_VERIFIED")
+    calibration_certificate: Mapped[str] = mapped_column(Text, default="")
+    calibrated_at: Mapped[str] = mapped_column(Text, default="")
+    calibration_due_at: Mapped[str] = mapped_column(Text, default="")
+    last_sequence: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    power_status: Mapped[str] = mapped_column(Text, default="NOT_VERIFIED")
+    agitation_status: Mapped[str] = mapped_column(Text, default="NOT_VERIFIED")
 
 
 class CompartmentReading(Base):
@@ -240,3 +268,81 @@ class AiAcknowledgement(Base):
     at: Mapped[str] = mapped_column(Text, nullable=False)
     actor: Mapped[str] = mapped_column(Text, default="")
     note: Mapped[str] = mapped_column(Text, default="")
+
+
+
+class CustodyEvent(Base):
+    __tablename__ = "custody_events"
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    unit_id: Mapped[str] = mapped_column(Text, nullable=False)
+    mission_id: Mapped[str] = mapped_column(Text, default="")
+    event_type: Mapped[str] = mapped_column(Text, nullable=False)
+    actor_id: Mapped[str] = mapped_column(Text, default="")
+    actor_name: Mapped[str] = mapped_column(Text, default="")
+    facility_id: Mapped[str] = mapped_column(Text, default="")
+    seal_id: Mapped[str] = mapped_column(Text, default="")
+    evidence_json: Mapped[str] = mapped_column(Text, default="{}")
+    occurred_at: Mapped[str] = mapped_column(Text, nullable=False)
+    recorded_at: Mapped[str] = mapped_column(Text, nullable=False)
+    note: Mapped[str] = mapped_column(Text, default="")
+
+
+class HardwareDevice(Base):
+    __tablename__ = "hardware_devices"
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    device_type: Mapped[str] = mapped_column(Text, nullable=False)
+    manufacturer: Mapped[str] = mapped_column(Text, default="")
+    model: Mapped[str] = mapped_column(Text, default="")
+    serial_number: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
+    firmware: Mapped[str] = mapped_column(Text, default="")
+    owner_ref: Mapped[str] = mapped_column(Text, default="")
+    adapter_name: Mapped[str] = mapped_column(Text, default="")
+    connection_status: Mapped[str] = mapped_column(Text, default="NOT_CONNECTED")
+    data_source: Mapped[str] = mapped_column(Text, default="SIMULATED")
+    last_seen_at: Mapped[str] = mapped_column(Text, default="")
+    last_sequence: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fault_json: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class SensorCalibration(Base):
+    __tablename__ = "sensor_calibrations"
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    device_id: Mapped[str] = mapped_column(Text, nullable=False)
+    certificate_ref: Mapped[str] = mapped_column(Text, default="")
+    calibrated_at: Mapped[str] = mapped_column(Text, nullable=False)
+    due_at: Mapped[str] = mapped_column(Text, nullable=False)
+    result: Mapped[str] = mapped_column(Text, default="NOT_VERIFIED")
+    performed_by: Mapped[str] = mapped_column(Text, default="")
+    evidence_ref: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class TemperatureExcursion(Base):
+    __tablename__ = "temperature_excursions"
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    compartment_id: Mapped[str] = mapped_column(Text, nullable=False)
+    started_at: Mapped[str] = mapped_column(Text, nullable=False)
+    ended_at: Mapped[str] = mapped_column(Text, default="")
+    min_temp_c: Mapped[float | None] = mapped_column(Float, nullable=True)
+    max_temp_c: Mapped[float | None] = mapped_column(Float, nullable=True)
+    cumulative_minutes: Mapped[float] = mapped_column(Float, default=0.0)
+    status: Mapped[str] = mapped_column(Text, default="OPEN")
+    acknowledged_by: Mapped[str] = mapped_column(Text, default="")
+    acknowledged_at: Mapped[str] = mapped_column(Text, default="")
+    disposition: Mapped[str] = mapped_column(Text, default="PENDING_CLINICAL_REVIEW")
+    reviewed_by: Mapped[str] = mapped_column(Text, default="")
+    reviewed_at: Mapped[str] = mapped_column(Text, default="")
+    evidence_json: Mapped[str] = mapped_column(Text, default="{}")
+
+
+class ReadinessAssessment(Base):
+    __tablename__ = "readiness_assessments"
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    mission_id: Mapped[str] = mapped_column(Text, nullable=False)
+    assessed_at: Mapped[str] = mapped_column(Text, nullable=False)
+    assessed_by: Mapped[str] = mapped_column(Text, default="")
+    overall_status: Mapped[str] = mapped_column(Text, nullable=False)
+    checks_json: Mapped[str] = mapped_column(Text, nullable=False)
+    data_basis: Mapped[str] = mapped_column(Text, default="SOFTWARE_RECORDS_ONLY")
+    explicitly_not_authorisation: Mapped[int] = mapped_column(Integer, default=1)
