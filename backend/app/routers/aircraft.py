@@ -43,6 +43,12 @@ def aircraft_dict(db: Session, a: m.Aircraft) -> dict:
         "total_flight_minutes": a.total_flight_minutes, "cycles": a.cycles, "last_maintenance": a.last_maintenance,
         "next_maintenance_due": a.next_maintenance_due, "payload_serial": a.payload_serial, "approvals": approvals,
         "lat": a.lat, "lng": a.lng, "altitude_m": a.altitude_m, "speed_kmh": a.speed_kmh, "last_seen": a.last_seen,
+        "registration_number": a.registration_number, "approval_status": a.approval_status,
+        "maintenance_status": a.maintenance_status, "battery_health_pct": a.battery_health_pct,
+        "max_payload_g": a.max_payload_g, "max_range_km": a.max_range_km,
+        "registration_evidence_ref": a.registration_evidence_ref, "approval_evidence_ref": a.approval_evidence_ref,
+        "maintenance_evidence_ref": a.maintenance_evidence_ref, "battery_health_evidence_ref": a.battery_health_evidence_ref,
+        "payload_limit_evidence_ref": a.payload_limit_evidence_ref,
         "notes": a.notes, "compartments": [compartment_brief(c) for c in comps],
         "real_flight_enabled": FLIGHT_OPS_ENABLED, "real_transport_enabled": REAL_BLOOD_TRANSPORT_ENABLED,
     }
@@ -82,6 +88,17 @@ class AircraftPatch(BaseModel):
     firmware: str | None = Field(default=None, max_length=40)
     adapter: str | None = Field(default=None, max_length=40)
     notes: str | None = Field(default=None, max_length=400)
+    registration_number: str | None = Field(default=None, max_length=120)
+    approval_status: str | None = Field(default=None, pattern="^(NOT_VERIFIED|VERIFIED|NOT_APPROVED)$")
+    maintenance_status: str | None = Field(default=None, pattern="^(NOT_VERIFIED|SERVICEABLE|UNSERVICEABLE)$")
+    battery_health_pct: float | None = Field(default=None, ge=0, le=100)
+    max_payload_g: float | None = Field(default=None, gt=0)
+    max_range_km: float | None = Field(default=None, gt=0)
+    registration_evidence_ref: str | None = Field(default=None, max_length=200)
+    approval_evidence_ref: str | None = Field(default=None, max_length=200)
+    maintenance_evidence_ref: str | None = Field(default=None, max_length=200)
+    battery_health_evidence_ref: str | None = Field(default=None, max_length=200)
+    payload_limit_evidence_ref: str | None = Field(default=None, max_length=200)
 
 
 class MaintenanceIn(BaseModel):
@@ -150,6 +167,12 @@ def update_aircraft(ref: str, body: AircraftPatch, db: Session = Depends(get_db)
     data = body.model_dump(exclude_unset=True)
     if "adapter" in data and data["adapter"] not in adapter_catalogue()["aircraft"]:
         raise HTTPException(status_code=422, detail="Unknown adapter.")
+    if data.get("approval_status") == "VERIFIED" and not (data.get("approval_evidence_ref") or a.approval_evidence_ref):
+        raise HTTPException(status_code=422, detail="Verified aircraft approval requires a documentary evidence reference.")
+    if data.get("maintenance_status") == "SERVICEABLE" and not (data.get("maintenance_evidence_ref") or a.maintenance_evidence_ref):
+        raise HTTPException(status_code=422, detail="Serviceable status requires a maintenance release evidence reference.")
+    if data.get("registration_number") and not (data.get("registration_evidence_ref") or a.registration_evidence_ref):
+        raise HTTPException(status_code=422, detail="Aircraft registration number requires a documentary evidence reference.")
     for k, v in data.items():
         if v is not None:
             setattr(a, k, v)

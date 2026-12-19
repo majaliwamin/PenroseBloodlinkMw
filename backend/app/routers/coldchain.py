@@ -9,7 +9,7 @@ from ..safety import compartment_status, evaluate_reading
 from ..security import (
     ROLE_ADMIN, ROLE_AVIATION_OPERATOR, ROLE_BLOOD_BANK_OFFICER, add_alert, audit, get_current_user, require_roles,
 )
-from ..utils import iso, new_id, now_iso, utcnow
+from ..utils import iso, new_id, now_iso, parse_iso, utcnow
 
 router = APIRouter(prefix="/api/cold-chain", tags=["cold-chain"])
 
@@ -26,6 +26,11 @@ def compartment_dict(db: Session, c: m.Compartment) -> dict:
         "sensor_id": c.sensor_id, "sensor_model": c.sensor_model, "min_c": c.min_c, "max_c": c.max_c, "target_c": c.target_c,
         "current_temp_c": c.current_temp_c, "sensor_connected": bool(c.sensor_connected), "last_reading_at": c.last_reading_at,
         "agitation": bool(c.agitation), "note": c.note, "status": compartment_status(c),
+        "sensor_manufacturer": c.sensor_manufacturer, "sensor_serial": c.sensor_serial,
+        "sensor_firmware": c.sensor_firmware, "calibration_status": c.calibration_status,
+        "calibration_certificate": c.calibration_certificate, "calibrated_at": c.calibrated_at,
+        "calibration_due_at": c.calibration_due_at, "power_status": c.power_status,
+        "agitation_status": c.agitation_status,
         "within_range": compartment_status(c) == "NORMAL",
     }
 
@@ -114,3 +119,45 @@ def ingest(body: IngestIn, db: Session = Depends(get_db),
           f"{c.sensor_id}: {'disconnected' if not connected else f'{temp} C'} -> {result['status']}.")
     db.commit()
     return {"compartment": compartment_dict(db, c), "status": result["status"], "alert_created": alert_created}
+
+
+
+class CompartmentEvidenceIn(BaseModel):
+    sensor_manufacturer: str = Field(default="", max_length=120)
+    sensor_serial: str = Field(default="", max_length=120)
+    sensor_firmware: str = Field(default="", max_length=120)
+    calibration_status: str = Field(default="NOT_VERIFIED", pattern="^(NOT_VERIFIED|VALID|EXPIRED|FAILED)$")
+    calibration_certificate: str = Field(default="", max_length=200)
+    calibrated_at: str = ""
+    calibration_due_at: str = ""
+    power_status: str = Field(default="NOT_VERIFIED", pattern="^(NOT_VERIFIED|OPERATIONAL|FAULT)$")
+    agitation_status: str = Field(default="NOT_VERIFIED", pattern="^(NOT_VERIFIED|OPERATIONAL|FAULT|NOT_APPLICABLE)$")
+
+
+@router.patch("/{compartment_id}/evidence")
+def update_compartment_evidence(compartment_id: str, body: CompartmentEvidenceIn,
+                                db: Session = Depends(get_db),
+                                user: m.User = Depends(require_roles(ROLE_ADMIN, ROLE_AVIATION_OPERATOR))):
+    comp = db.get(m.Compartment, compartment_id)
+    if not comp:
+        raise HTTPException(status_code=404, detail="Compartment not found.")
+    if body.calibration_status == "VALID":
+        if not body.calibration_certificate or not body.calibrated_at or not body.calibration_due_at:
+            raise HTTPException(status_code=422, detail="A VALID calibration requires certificate, calibration date and due date references.")
+        calibrated = parse_iso(body.calibrated_at)
+        due = parse_iso(body.calibration_due_at)
+        if not calibrated or not due or due <= calibrated:
+            raise HTTPException(status_code=422, detail="Calibration dates must be valid ISO-8601 timestamps and due date must follow calibration date.")
+    comp.sensor_manufacturer = body.sensor_manufacturer
+    comp.sensor_serial = body.sensor_serial
+    comp.sensor_firmware = body.sensor_firmware
+    comp.calibration_status = body.calibration_status
+    comp.calibration_certificate = body.calibration_certificate
+    comp.calibrated_at = body.calibrated_at
+    comp.calibration_due_at = body.calibration_due_at
+    comp.power_status = body.power_status
+    comp.agitation_status = body.agitation_status
+    audit(db, user, "COMPARTMENT_EVIDENCE_UPDATED", "compartment", comp.id,
+          f"Sensor {comp.sensor_serial or comp.sensor_id}; calibration={comp.calibration_status}; power={comp.power_status}; agitation={comp.agitation_status}.")
+    db.commit()
+    return compartment_dict(db, comp)

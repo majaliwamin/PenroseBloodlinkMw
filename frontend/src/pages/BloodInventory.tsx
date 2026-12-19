@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { useApi } from '../lib/useApi';
 import { useAuth, hasRole } from '../lib/auth';
-import { apiPost, errorMessage } from '../lib/api';
+import { apiPost, apiPatch, errorMessage } from '../lib/api';
 import { dateTime, dateOnly, statusLabel, PRODUCT_LABELS, PRODUCT_SHORT } from '../lib/format';
 import { Icon } from '../components/Icons';
 import { Banner, Card, EmptyState, ErrorState, Field, Loading, Modal, StatusPill, Toast } from '../components/ui';
@@ -9,7 +9,8 @@ import { Banner, Card, EmptyState, ErrorState, Field, Loading, Modal, StatusPill
 interface Unit {
   id: string; unit_code: string; product: string; product_label: string; blood_group: string; volume_ml: number;
   collected_at: string; expires_at: string; status: string; location_type: string; location_id: string; location_name: string;
-  created_at: string; note: string;
+  created_at: string; note: string; screening_status?: string; quality_control_status?: string;
+  release_status?: string; released_by?: string; released_at?: string; donation_id?: string; component_id?: string;
 }
 interface InventoryResponse {
   units: Unit[];
@@ -77,7 +78,7 @@ export function BloodInventoryPage() {
       {data && (
         <div className="stat-row">
           <div className="stat"><span>Available (network)</span><strong>{data.summary.available_network}</strong><em>units</em></div>
-          <div className="stat"><span>At central blood bank</span><strong>{data.summary.available_bank}</strong><em>ready for dispatch</em></div>
+          <div className="stat"><span>At central blood bank</span><strong>{data.summary.available_bank}</strong><em>released bank stock</em></div>
           <div className="stat"><span>In transit</span><strong>{data.summary.in_transit}</strong><em>on a demo mission</em></div>
           <div className="stat"><span>Quarantine / expired</span><strong>{(data.summary.by_status.QUARANTINE ?? 0) + (data.summary.by_status.EXPIRED ?? 0)}</strong><em>needs decision</em></div>
           <div className="stat"><span>Total units on record</span><strong>{data.summary.total}</strong><em>all statuses</em></div>
@@ -173,6 +174,31 @@ function UnitModal({ code, detail, loading, error, canManage, onClose, onChanged
 }) {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
+  const [screening, setScreening] = useState('PENDING');
+  const [qualityControl, setQualityControl] = useState('PENDING');
+  const [donationId, setDonationId] = useState('');
+  const [componentId, setComponentId] = useState('');
+
+  const saveQuality = async () => {
+    setBusy(true);
+    try {
+      await apiPatch('/inventory/' + code + '/quality', {
+        screening_status: screening, quality_control_status: qualityControl,
+        donation_id: donationId, component_id: componentId,
+      });
+      onChanged(code + ': quality metadata saved. Release remains a separate authorised action.');
+    } catch (e) { onError(errorMessage(e)); }
+    finally { setBusy(false); }
+  };
+
+  const releaseUnit = async () => {
+    setBusy(true);
+    try {
+      await apiPost('/inventory/' + code + '/release');
+      onChanged(code + ': blood-bank release recorded. Compatibility testing remains separate.');
+    } catch (e) { onError(errorMessage(e)); }
+    finally { setBusy(false); }
+  };
 
   const change = async (target: string) => {
     setBusy(true);
@@ -199,6 +225,8 @@ function UnitModal({ code, detail, loading, error, canManage, onClose, onChanged
               <dt>Blood group</dt><dd>{detail.unit.blood_group}</dd>
               <dt>Volume</dt><dd>{detail.unit.volume_ml} ml</dd>
               <dt>Status</dt><dd><StatusPill status={statusLabel(detail.unit.status)} tone={STATUS_TONE[detail.unit.status] ?? 'neutral'} /></dd>
+              <dt>Blood-bank release</dt><dd><StatusPill status={detail.unit.release_status ?? 'NOT_RECORDED'} tone={detail.unit.release_status === 'RELEASED' ? 'ok' : 'warn'} /></dd>
+              <dt>Screening / QC</dt><dd>{detail.unit.screening_status ?? 'NOT_RECORDED'} / {detail.unit.quality_control_status ?? 'NOT_RECORDED'}</dd>
               <dt>Location</dt><dd>{detail.unit.location_name}</dd>
               <dt>Collected</dt><dd>{dateOnly(detail.unit.collected_at)}</dd>
               <dt>Expires</dt><dd>{dateOnly(detail.unit.expires_at)} ({dayLeft(detail.unit.expires_at).toFixed(1)} days)</dd>
@@ -210,6 +238,28 @@ function UnitModal({ code, detail, loading, error, canManage, onClose, onChanged
             {canManage && (
               <div className="action-box">
                 <div className="action-title">Blood bank actions <span className="tag-demo">DEMO records</span></div>
+                {detail.unit.status === 'AVAILABLE' && detail.unit.release_status !== 'RELEASED' && (
+                  <div className="form-grid">
+                    <strong>Quality review before release</strong>
+                    <label className="field"><span>Screening result</span>
+                      <select value={screening} onChange={(e) => setScreening(e.target.value)}>
+                        <option value="PENDING">Pending</option><option value="PASS">Pass</option><option value="FAIL">Fail</option><option value="NOT_APPLICABLE">Not applicable</option>
+                      </select>
+                    </label>
+                    <label className="field"><span>Quality-control result</span>
+                      <select value={qualityControl} onChange={(e) => setQualityControl(e.target.value)}>
+                        <option value="PENDING">Pending</option><option value="PASS">Pass</option><option value="FAIL">Fail</option><option value="NOT_APPLICABLE">Not applicable</option>
+                      </select>
+                    </label>
+                    <label className="field"><span>Donation ID</span><input value={donationId} onChange={(e) => setDonationId(e.target.value)} /></label>
+                    <label className="field"><span>Component ID</span><input value={componentId} onChange={(e) => setComponentId(e.target.value)} /></label>
+                    <div className="btn-row">
+                      <button className="btn btn-sm" disabled={busy} onClick={saveQuality}>Save quality review</button>
+                      <button className="btn btn-sm btn-primary" disabled={busy || detail.unit.screening_status !== 'PASS' || !['PASS','NOT_APPLICABLE'].includes(detail.unit.quality_control_status ?? '')} onClick={releaseUnit}>Authorise blood-bank release</button>
+                    </div>
+                    <p className="hint">Enter only results supported by actual laboratory records. This release does not perform patient compatibility testing or authorise bedside transfusion.</p>
+                  </div>
+                )}
                 <input className="input" placeholder="Reason (recorded in trace and audit)" value={reason} onChange={(e) => setReason(e.target.value)} />
                 <div className="btn-row">
                   {detail.unit.status === 'AVAILABLE' && <button className="btn btn-sm btn-warn" disabled={busy} onClick={() => change('QUARANTINE')}>Quarantine</button>}

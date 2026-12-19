@@ -111,6 +111,8 @@ def seed_demo(db: Session) -> dict:
             id=new_id("unit"), unit_code=code, product=product, blood_group=GROUPS[product][(n - 1) % len(GROUPS[product])],
             volume_ml=PRODUCT_VOLUME[product], collected_at=iso(collected), expires_at=iso(exp), status=status,
             location_type=loc_type, location_id=loc_id, location_name=loc_name, created_at=created, note=note,
+            screening_status="PASS", quality_control_status="PASS", release_status="RELEASED",
+            released_by="DEMO SEED", released_at=created,
         )
         units[code] = u
         db.add(u)

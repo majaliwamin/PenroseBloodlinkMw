@@ -517,6 +517,8 @@ def test_ai_insights_are_advisory_and_read_only(client):
     assert r.status_code == 200
     body = r.json()
     assert body["advisory_only"] is True and body["data_basis"] == "DEMO data"
+    assert body["model_type"] == "RULE_BASED_ADVISORY"
+    assert body["trained_predictive_model_available"] is False
     assert "never authorise blood release" in body["disclaimer"].lower()
     cats = {i["category"] for i in body["insights"]}
     for expected in ("Demand forecasting", "Inventory shortage prediction", "Expiry risk detection", "Delivery optimisation",
@@ -634,3 +636,208 @@ def test_tracking_overview(client):
     assert active["route"]["origin"]["name"] == "Blood Bank (Blantyre)"
     assert active["payload_security"]["simulated"] is True
     assert "DEMO" in body["disclaimer"]
+
+
+
+def test_hospital_clinician_cannot_read_another_hospitals_unit_detail(client):
+    clinician = auth(client, "qech.clinician")
+    blood_bank = auth(client, "lab.officer")
+    all_units = client.get("/api/inventory", headers=blood_bank).json()["units"]
+    other_hospital_unit = next(u for u in all_units if u["location_id"] == "HOSP-CHIR")
+    own_hospital_unit = next(u for u in all_units if u["location_id"] == "HOSP-QECH")
+
+    denied = client.get(f"/api/inventory/{other_hospital_unit['unit_code']}", headers=clinician)
+    assert denied.status_code == 404
+    allowed = client.get(f"/api/inventory/{own_hospital_unit['unit_code']}", headers=clinician)
+    assert allowed.status_code == 200
+    assert allowed.json()["unit"]["location_id"] == "HOSP-QECH"
+
+
+# ------------------------------------------------------------------ evidence and readiness
+def test_operational_evidence_apis_are_explicitly_non_authorising(client):
+    admin = auth(client, "admin")
+    devices = client.get("/api/evidence/devices", headers=admin)
+    assert devices.status_code == 200
+    registered = client.post("/api/evidence/devices", headers=admin, json={
+        "device_type": "TEMPERATURE", "manufacturer": "Test Instruments",
+        "model": "T-100", "serial_number": "TEST-SENSOR-001",
+        "adapter_name": "test-adapter", "data_source": "SIMULATED",
+    })
+    assert registered.status_code == 201
+    assert registered.json()["physical_integration"] is False
+    rejected = client.post("/api/evidence/devices", headers=admin, json={
+        "device_type": "TEMPERATURE", "serial_number": "PHYSICAL-SENSOR-001",
+        "data_source": "HARDWARE",
+    })
+    assert rejected.status_code == 423
+
+    missions = client.get("/api/missions", headers=admin).json()["missions"]
+    mission_ref = missions[0]["ref"]
+    assessment = client.post(f"/api/evidence/missions/{mission_ref}/readiness", headers=admin)
+    assert assessment.status_code == 200
+    body = assessment.json()
+    assert body["overall_status"] in {"BLOCKED", "NOT_VERIFIED", "SOFTWARE_CHECKS_PASS"}
+    assert body["authorises_dispatch"] is False
+    assert body["authorises_flight"] is False
+    assert any(c["status"] == "NOT_VERIFIED" for c in body["checks"])
+    latest = client.get(f"/api/evidence/missions/{mission_ref}/readiness", headers=admin)
+    assert latest.status_code == 200 and latest.json()["authorises_flight"] is False
+
+
+def test_blood_unit_custody_events_are_traceable_and_scoped(client):
+    admin = auth(client, "admin")
+    units = client.get("/api/inventory", headers=admin).json()["units"]
+    unit = units[0]
+    packed = client.post("/api/evidence/custody", headers=admin, json={
+        "unit_ref": unit["unit_code"], "event_type": "PACKED",
+        "facility_id": "BANK-BT", "note": "Test pack event",
+    })
+    assert packed.status_code == 201
+    created = client.post("/api/evidence/custody", headers=admin, json={
+        "unit_ref": unit["unit_code"], "event_type": "SEALED",
+        "facility_id": "BANK-BT", "seal_id": "SEAL-TEST-001",
+        "evidence": {"seal_intact": True, "source": "test"},
+        "note": "Test custody evidence",
+    })
+    assert created.status_code == 201
+    history = client.get(f"/api/evidence/custody/{unit['unit_code']}", headers=admin)
+    assert history.status_code == 200
+    assert history.json()["events"][-1]["seal_id"] == "SEAL-TEST-001"
+    clinician = auth(client, "qech.clinician")
+    other = next(u for u in units if u["location_id"] == "HOSP-CHIR")
+    assert client.get(f"/api/evidence/custody/{other['unit_code']}", headers=clinician).status_code == 404
+
+
+def test_new_unit_requires_recorded_screening_and_release_before_manifest(client):
+    officer = auth(client, "lab.officer")
+    created = client.post("/api/inventory", headers=officer, json={
+        "product": "PRBC", "blood_group": "O+", "days_to_expiry": 20,
+        "note": "Release workflow regression test",
+    })
+    assert created.status_code == 201, created.text
+    ref = created.json()["unit_code"]
+    assert created.json()["release_status"] == "NOT_RELEASED"
+
+    denied = client.post(f"/api/inventory/{ref}/release", headers=officer)
+    assert denied.status_code == 409
+
+    quality = client.patch(f"/api/inventory/{ref}/quality", headers=officer, json={
+        "screening_status": "PASS", "quality_control_status": "PASS",
+        "donation_id": "DON-TEST-01", "component_id": "COMP-TEST-01",
+        "collection_site_id": "BANK-BT", "collection_method": "WHOLE_BLOOD",
+        "processing_details": "Synthetic test record",
+    })
+    assert quality.status_code == 200, quality.text
+    released = client.post(f"/api/inventory/{ref}/release", headers=officer)
+    assert released.status_code == 200
+    assert released.json()["release_status"] == "RELEASED"
+    assert released.json()["released_by"]
+
+
+def test_temperature_excursion_requires_recorded_human_review(client):
+    admin = auth(client, "admin")
+    overview = client.get("/api/cold-chain", headers=admin)
+    assert overview.status_code == 200
+    compartment_id = overview.json()["compartments"][0]["id"]
+    created = client.post(f"/api/evidence/compartments/{compartment_id}/excursions", headers=admin, json={
+        "started_at": "2026-12-19T10:00:00Z", "ended_at": "2026-12-19T10:15:00Z",
+        "min_temp_c": 1.0, "max_temp_c": 9.0, "cumulative_minutes": 15,
+        "evidence": {"source": "test"},
+    })
+    assert created.status_code == 201
+    assert created.json()["disposition"] == "PENDING_CLINICAL_REVIEW"
+    reviewed = client.patch(f"/api/evidence/excursions/{created.json()['id']}/review", headers=admin, json={
+        "disposition": "QUARANTINE", "review_reference": "TRANSFUSION-REVIEW-TEST",
+        "note": "Synthetic review record; no unit is automatically released.",
+    })
+    assert reviewed.status_code == 200
+    assert reviewed.json()["automated_unit_release"] is False
+
+
+def test_aircraft_readiness_metadata_requires_documentary_references(client):
+    aviation = auth(client, "aviation")
+    denied = client.patch("/api/aircraft/PB001", headers=aviation, json={
+        "approval_status": "VERIFIED",
+    })
+    assert denied.status_code == 422
+    updated = client.patch("/api/aircraft/PB001", headers=aviation, json={
+        "registration_number": "DEMO-REG-001",
+        "registration_evidence_ref": "TEST-REG-DOCUMENT-001",
+        "approval_status": "VERIFIED",
+        "approval_evidence_ref": "TEST-APPROVAL-DOCUMENT-001",
+        "maintenance_status": "SERVICEABLE",
+        "maintenance_evidence_ref": "TEST-MAINTENANCE-RELEASE-001",
+        "battery_health_pct": 95,
+        "battery_health_evidence_ref": "TEST-BATTERY-TEST-001",
+        "max_payload_g": 1500,
+        "payload_limit_evidence_ref": "TEST-PAYLOAD-DOC-001",
+        "max_range_km": 40,
+    })
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["approval_status"] == "VERIFIED"
+    assert updated.json()["approval_evidence_ref"] == "TEST-APPROVAL-DOCUMENT-001"
+
+
+def test_compartment_calibration_requires_documentary_evidence(client):
+    admin = auth(client, "admin")
+    overview = client.get("/api/cold-chain", headers=admin).json()
+    compartment_id = overview["compartments"][0]["id"]
+    denied = client.patch(f"/api/cold-chain/{compartment_id}/evidence", headers=admin, json={
+        "calibration_status": "VALID",
+    })
+    assert denied.status_code == 422
+    updated = client.patch(f"/api/cold-chain/{compartment_id}/evidence", headers=admin, json={
+        "sensor_manufacturer": "Test Sensor Co", "sensor_serial": "CAL-TEST-01",
+        "sensor_firmware": "1.0.0", "calibration_status": "VALID",
+        "calibration_certificate": "CAL-CERT-TEST-001",
+        "calibrated_at": "2026-12-01T10:00:00Z",
+        "calibration_due_at": "2027-12-01T10:00:00Z",
+        "power_status": "OPERATIONAL", "agitation_status": "NOT_APPLICABLE",
+    })
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["calibration_status"] == "VALID"
+    assert updated.json()["calibration_certificate"] == "CAL-CERT-TEST-001"
+
+
+# ------------------------------------------------------------------ mobile phone pairing
+def test_mobile_phone_pairing_relays_sensor_telemetry_to_authenticated_dashboard(client):
+    from urllib.parse import parse_qs, urlsplit
+
+    dashboard_headers = auth(client, "dr.majaliwa")
+    created = client.post("/api/mobile-pairing/create", headers=dashboard_headers)
+    assert created.status_code == 200, created.text
+    body = created.json()
+    assert body["qr_svg_data"].startswith("data:image/svg+xml;base64,")
+    code = parse_qs(urlsplit(body["connect_url"]).fragment)["code"][0]
+
+    connected = client.post("/api/mobile-pairing/connect", json={
+        "pairing_code": code, "device_label": "Android field phone",
+    })
+    assert connected.status_code == 200, connected.text
+    phone_token = connected.json()["device_token"]
+    phone_headers = {"Authorization": f"Bearer {phone_token}"}
+
+    sample = {
+        "latitude": -15.7861, "longitude": 35.0058, "altitude_m": 1024.5,
+        "horizontal_accuracy_m": 6.0, "vertical_accuracy_m": 12.0,
+        "speed_mps": 1.2, "gps_heading_deg": 90.0, "device_heading_deg": 88.0,
+        "pitch_deg": 2.0, "roll_deg": -1.0, "captured_at_ms": 1797700000000,
+    }
+    sent = client.post("/api/mobile-pairing/telemetry", json=sample, headers=phone_headers)
+    assert sent.status_code == 200, sent.text
+
+    status = client.get(f"/api/mobile-pairing/{body['pair_id']}", headers=dashboard_headers)
+    assert status.status_code == 200
+    assert status.json()["connected"] is True
+    assert status.json()["device_label"] == "Android field phone"
+    assert status.json()["latest"]["latitude"] == sample["latitude"]
+    assert status.json()["sample_count"] == 1
+
+    reused = client.post("/api/mobile-pairing/connect", json={"pairing_code": code})
+    assert reused.status_code == 410
+    assert client.post("/api/mobile-pairing/telemetry", json=sample).status_code == 401
+
+
+def test_mobile_pairing_dashboard_endpoints_require_authentication(client):
+    assert client.post("/api/mobile-pairing/create").status_code == 401
+    assert client.get("/api/mobile-pairing/not-a-session").status_code == 401

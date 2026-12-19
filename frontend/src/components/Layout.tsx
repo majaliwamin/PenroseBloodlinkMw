@@ -21,12 +21,14 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/requests', label: 'Delivery Requests', icon: 'clipboard' },
   { to: '/missions', label: 'Missions', icon: 'drone' },
   { to: '/tracking', label: 'Live Tracking', icon: 'pin' },
+  { to: '/mobile-simulator', label: 'Mobile Field Simulator', icon: 'pin' },
   { to: '/cold-chain', label: 'Cold-Chain Monitor', icon: 'thermometer' },
   { to: '/hospitals', label: 'Hospitals', icon: 'hospital' },
   { to: '/aircraft', label: 'Aircraft', icon: 'plane' },
   { to: '/garage', label: 'Garage', icon: 'wrench' },
   { to: '/ai', label: 'AI Intelligence', icon: 'sparkles' },
   { to: '/reports', label: 'Reports', icon: 'bars', roles: ['control_director', 'dispatcher', 'blood_bank_officer', 'aviation_operator', 'auditor', 'admin'] },
+  { to: '/evidence', label: 'Evidence & Readiness', icon: 'shield', roles: ['admin', 'aviation_operator', 'dispatcher', 'blood_bank_officer', 'hospital_clinician'] },
   { to: '/administration', label: 'Administration', icon: 'gear', roles: ['admin', 'auditor', 'control_director'] },
 ];
 
@@ -35,6 +37,7 @@ const PAGE_META: Record<string, { title: string; sub: string }> = {
   '/requests': { title: 'Delivery Requests', sub: 'Hospital requests, review and mission assignment · DEMO data' },
   '/missions': { title: 'Missions', sub: 'Planning, payload manifest, approvals and DEMO flight simulation' },
   '/tracking': { title: 'Live Tracking', sub: 'DEMO telemetry from the demo aircraft adapters · No real aircraft connected' },
+  '/mobile-simulator': { title: 'Mobile Field Simulator', sub: 'Phone GPS, altitude and movement sensors · Experimental field measurements' },
   '/cold-chain': { title: 'Cold-Chain Monitor', sub: 'Two independent carrier compartments per aircraft · DEMO sensor readings' },
   '/hospitals': { title: 'Hospitals', sub: 'Partner hospital directory and registration · All records are DEMO data' },
   '/aircraft': { title: 'Aircraft', sub: 'Two-compartment medical carrier fleet and maintenance · All records are DEMO data' },
@@ -42,6 +45,7 @@ const PAGE_META: Record<string, { title: string; sub: string }> = {
   '/ai': { title: 'AI Intelligence', sub: 'Advisory analytics only. The AI never releases blood, decides compatibility or commands flights.' },
   '/reports': { title: 'Reports', sub: 'Operational reports and CSV export · DEMO data' },
   '/administration': { title: 'Administration', sub: 'Users, roles, audit trail, settings and open expert-review questions' },
+  '/evidence': { title: 'Evidence & Readiness', sub: 'Blood custody, hardware metadata and non-authorising mission readiness evidence' },
 };
 
 interface AlertRow {
@@ -71,7 +75,7 @@ export function alertIcon(severity: string) {
 }
 
 export function AppLayout() {
-  const { user, logout, publicDemo } = useAuth();
+  const { user, logout, publicDemo, developmentMode } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [drawer, setDrawer] = useState(false);
@@ -174,7 +178,7 @@ export function AppLayout() {
             </div>
           </div>
           <div className="topbar-right" ref={topRef}>
-            <span className="demo-chip" title="All records in this application are DEMO data.">{publicDemo ? "PUBLIC DEMO · READ ONLY" : "DEMO DATA"}</span>
+            <span className="demo-chip" title="All records in this application are DEMO data.">{publicDemo ? "PUBLIC DEMO · READ ONLY" : developmentMode ? "DEVELOPMENT · ISOLATED DATA" : "DEMO DATA"}</span>
             <div className="topbar-date">
               <Icon name="calendar" size={19} />
               <span>{headerDate(now)}</span>
@@ -226,7 +230,7 @@ export function AppLayout() {
                   <button className="prof-item" onClick={() => { setProfileOpen(false); navigate('/administration'); }}>
                     <Icon name="gear" size={16} /> Administration
                   </button>
-                  {!publicDemo && <button className="prof-item danger" onClick={() => { logout(); navigate('/login'); }}>
+                  {!publicDemo && !developmentMode && <button className="prof-item danger" onClick={() => { logout(); navigate('/login'); }}>
                     <Icon name="logout" size={16} /> Sign out
                   </button>}
                 </div>

@@ -15,6 +15,9 @@ interface Aircraft {
   adapter: string; adapter_info: { manufacturer: string; model: string; firmware: string; source: string; simulated: boolean };
   total_flight_minutes: number; cycles: number; last_maintenance: string; next_maintenance_due: string; payload_serial: string;
   approvals: Record<string, string>; lat: number; lng: number; altitude_m: number; speed_kmh: number; last_seen: string; notes: string;
+  registration_number?: string; approval_status?: string; maintenance_status?: string; battery_health_pct?: number | null;
+  max_payload_g?: number | null; max_range_km?: number | null; registration_evidence_ref?: string;
+  approval_evidence_ref?: string; maintenance_evidence_ref?: string; battery_health_evidence_ref?: string; payload_limit_evidence_ref?: string;
   compartments: Compartment[];
 }
 interface FleetResponse {
@@ -31,6 +34,7 @@ export function AircraftPage() {
   const [toast, setToast] = useState<{ msg: string; tone: 'info' | 'error' | 'ok' } | null>(null);
   const [showNew, setShowNew] = useState(false);
   const [maintaining, setMaintaining] = useState<Aircraft | null>(null);
+  const [editingEvidence, setEditingEvidence] = useState<Aircraft | null>(null);
   const [advisoryFor, setAdvisoryFor] = useState<Aircraft | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -122,6 +126,7 @@ export function AircraftPage() {
 
               <div className="btn-row">
                 {canManage && <button className="btn btn-sm" onClick={() => setMaintaining(a)}>Log maintenance</button>}
+                {canManage && <button className="btn btn-sm" onClick={() => setEditingEvidence(a)}>Readiness evidence</button>}
                 {!publicDemo && <button className="btn btn-sm" onClick={() => setAdvisoryFor(a)}>Supervisor advisory</button>}
                 {canManage && <button className="btn btn-sm" disabled={busy} onClick={() => tryCommand(a)}><Icon name="lock" size={13} /> Real command (blocked)</button>}
                 {canManage && (
@@ -139,6 +144,7 @@ export function AircraftPage() {
 
       {showNew && <NewAircraftModal adapters={data.adapters.aircraft} onClose={() => setShowNew(false)} onDone={(msg) => { setShowNew(false); setToast({ msg, tone: 'ok' }); reload(); }} />}
       {maintaining && <MaintenanceModal aircraft={maintaining} onClose={() => setMaintaining(null)} onDone={(msg) => { setMaintaining(null); setToast({ msg, tone: 'ok' }); reload(); }} />}
+      {editingEvidence && <AircraftEvidenceModal aircraft={editingEvidence} onClose={() => setEditingEvidence(null)} onDone={(msg) => { setEditingEvidence(null); setToast({ msg, tone: 'ok' }); reload(); }} />}
       {advisoryFor && <AdvisoryModal aircraft={advisoryFor} onClose={() => setAdvisoryFor(null)} onDone={(msg) => { setAdvisoryFor(null); setToast({ msg, tone: 'ok' }); }} />}
       {toast && <Toast message={toast.msg} tone={toast.tone} onDone={() => setToast(null)} />}
     </div>
@@ -250,6 +256,68 @@ function AdvisoryModal({ aircraft, onClose, onDone }: { aircraft: Aircraft; onCl
         <div className="modal-actions">
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
           <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Record advisory'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+
+
+function AircraftEvidenceModal({ aircraft, onClose, onDone }: { aircraft: Aircraft; onClose: () => void; onDone: (msg: string) => void }) {
+  const [registration, setRegistration] = useState(aircraft.registration_number ?? '');
+  const [registrationRef, setRegistrationRef] = useState(aircraft.registration_evidence_ref ?? '');
+  const [approval, setApproval] = useState(aircraft.approval_status ?? 'NOT_VERIFIED');
+  const [approvalRef, setApprovalRef] = useState(aircraft.approval_evidence_ref ?? '');
+  const [maintenance, setMaintenance] = useState(aircraft.maintenance_status ?? 'NOT_VERIFIED');
+  const [maintenanceRef, setMaintenanceRef] = useState(aircraft.maintenance_evidence_ref ?? '');
+  const [batteryHealth, setBatteryHealth] = useState(aircraft.battery_health_pct?.toString() ?? '');
+  const [batteryRef, setBatteryRef] = useState(aircraft.battery_health_evidence_ref ?? '');
+  const [payload, setPayload] = useState(aircraft.max_payload_g?.toString() ?? '');
+  const [payloadRef, setPayloadRef] = useState(aircraft.payload_limit_evidence_ref ?? '');
+  const [range, setRange] = useState(aircraft.max_range_km?.toString() ?? '');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setBusy(true);
+    try {
+      const body: Record<string, unknown> = {
+        registration_number: registration, registration_evidence_ref: registrationRef,
+        approval_status: approval, approval_evidence_ref: approvalRef,
+        maintenance_status: maintenance, maintenance_evidence_ref: maintenanceRef,
+        battery_health_evidence_ref: batteryRef, payload_limit_evidence_ref: payloadRef,
+      };
+      if (batteryHealth !== '') body.battery_health_pct = Number(batteryHealth);
+      if (payload !== '') body.max_payload_g = Number(payload);
+      if (range !== '') body.max_range_km = Number(range);
+      await apiPatch('/aircraft/' + aircraft.code, body);
+      onDone('Aircraft evidence metadata saved. Documentary references still require independent verification.');
+    } catch (err) { setError(errorMessage(err)); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <Modal title={'Readiness evidence — ' + aircraft.code} onClose={onClose} wide>
+      <form className="form-grid two" onSubmit={submit}>
+        <Field label="Registration number"><input value={registration} onChange={(e) => setRegistration(e.target.value)} /></Field>
+        <Field label="Registration document reference"><input value={registrationRef} onChange={(e) => setRegistrationRef(e.target.value)} /></Field>
+        <Field label="Approval status"><select value={approval} onChange={(e) => setApproval(e.target.value)}><option value="NOT_VERIFIED">Not verified</option><option value="VERIFIED">Verified</option><option value="NOT_APPROVED">Not approved</option></select></Field>
+        <Field label="Approval evidence reference"><input value={approvalRef} onChange={(e) => setApprovalRef(e.target.value)} /></Field>
+        <Field label="Maintenance status"><select value={maintenance} onChange={(e) => setMaintenance(e.target.value)}><option value="NOT_VERIFIED">Not verified</option><option value="SERVICEABLE">Serviceable</option><option value="UNSERVICEABLE">Unserviceable</option></select></Field>
+        <Field label="Maintenance release reference"><input value={maintenanceRef} onChange={(e) => setMaintenanceRef(e.target.value)} /></Field>
+        <Field label="Battery health (%)"><input type="number" min="0" max="100" step="0.1" value={batteryHealth} onChange={(e) => setBatteryHealth(e.target.value)} /></Field>
+        <Field label="Battery test evidence reference"><input value={batteryRef} onChange={(e) => setBatteryRef(e.target.value)} /></Field>
+        <Field label="Maximum payload (g)"><input type="number" min="1" step="1" value={payload} onChange={(e) => setPayload(e.target.value)} /></Field>
+        <Field label="Payload limit evidence reference"><input value={payloadRef} onChange={(e) => setPayloadRef(e.target.value)} /></Field>
+        <Field label="Maximum range (km)"><input type="number" min="1" step="0.1" value={range} onChange={(e) => setRange(e.target.value)} /></Field>
+        <p className="hint span-2">Only enter values backed by actual aircraft records and engineering documents. The software records references; it does not verify registration, airworthiness, battery health, payload limits or range.</p>
+        {error && <div className="form-error span-2"><Icon name="alertCircle" size={15} /> {error}</div>}
+        <div className="modal-actions span-2">
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save evidence metadata'}</button>
         </div>
       </form>
     </Modal>

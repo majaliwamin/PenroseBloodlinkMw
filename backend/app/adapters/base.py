@@ -53,6 +53,10 @@ class SensorSample:
     at: str
     source: str = "demo"
     simulated: bool = True
+    sequence: int | None = None
+    device_timestamp: str = ""
+    firmware: str = ""
+    calibration_reference: str = ""
 
 
 @dataclass
@@ -62,6 +66,8 @@ class BatterySample:
     at: str
     source: str = "demo"
     simulated: bool = True
+    health_pct: float | None = None
+    sequence: int | None = None
 
 
 @dataclass
@@ -72,6 +78,8 @@ class PayloadSecurityState:
     source: str = "demo"
     simulated: bool = True
     events: list = field(default_factory=list)
+    lock_state_verified: bool = False
+    seal_id: str = ""
 
 
 class AircraftAdapter(ABC):

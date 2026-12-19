@@ -10,7 +10,7 @@ from .. import models as m
 from ..database import get_db
 from ..safety import REAL_TRANSPORT_DISABLED_MESSAGE
 from ..security import (
-    ROLE_ADMIN, ROLE_BLOOD_BANK_OFFICER, add_alert, audit, get_current_user, require_roles,
+    ROLE_ADMIN, ROLE_BLOOD_BANK_OFFICER, ROLE_HOSPITAL_CLINICIAN, add_alert, audit, get_current_user, require_roles,
 )
 from ..utils import iso, new_id, now_iso, parse_iso, utcnow
 
@@ -37,12 +37,24 @@ TRANSITIONS = {
 STATUSES = ["AVAILABLE", "RESERVED", "IN_TRANSIT", "QUARANTINE", "EXPIRED", "DELIVERED", "TRANSFUSED", "DISCARDED"]
 
 
+def _visible_to_user(user: m.User, unit: m.BloodUnit) -> bool:
+    """Apply the same unit-level visibility policy to lists and individual records."""
+    if user.role != ROLE_HOSPITAL_CLINICIAN:
+        return True
+    if not user.hospital_id:
+        return False
+    return unit.location_id in {user.hospital_id, "BANK-BT", "PB001", "PB002"}
+
+
 def unit_dict(u: m.BloodUnit) -> dict:
     return {
         "id": u.id, "unit_code": u.unit_code, "product": u.product, "product_label": PRODUCT_LABELS.get(u.product, u.product),
         "blood_group": u.blood_group, "volume_ml": u.volume_ml, "collected_at": u.collected_at, "expires_at": u.expires_at,
         "status": u.status, "location_type": u.location_type, "location_id": u.location_id, "location_name": u.location_name,
-        "created_at": u.created_at, "note": u.note,
+        "created_at": u.created_at, "note": u.note, "donation_id": u.donation_id, "component_id": u.component_id,
+        "screening_status": u.screening_status, "quality_control_status": u.quality_control_status,
+        "release_status": u.release_status, "released_by": u.released_by, "released_at": u.released_at,
+        "quarantine_reason": u.quarantine_reason, "final_disposition": u.final_disposition,
     }
 
 
@@ -61,12 +73,19 @@ class StatusIn(BaseModel):
     reason: str = Field(default="", max_length=300)
 
 
+class QualityIn(BaseModel):
+    screening_status: str = Field(pattern="^(PENDING|PASS|FAIL|NOT_APPLICABLE)$")
+    quality_control_status: str = Field(pattern="^(PENDING|PASS|FAIL|NOT_APPLICABLE)$")
+    donation_id: str = Field(default="", max_length=120)
+    component_id: str = Field(default="", max_length=120)
+    collection_site_id: str = Field(default="", max_length=120)
+    collection_method: str = Field(default="", max_length=120)
+    processing_details: str = Field(default="", max_length=1000)
+
+
 @router.get("")
 def list_units(search: str = "", product: str = "", status: str = "", location_type: str = "",
                db: Session = Depends(get_db), user: m.User = Depends(get_current_user)):
-    if user.role == "hospital_clinician" and user.hospital_id:
-        # Hospital clinicians see network availability counts, but unit-level rows only for their hospital, the bank and transit.
-        pass
     rows = db.query(m.BloodUnit).order_by(m.BloodUnit.product, m.BloodUnit.unit_code).all()
     now = utcnow()
 
@@ -84,9 +103,9 @@ def list_units(search: str = "", product: str = "", status: str = "", location_t
         return True
 
     filtered = [u for u in rows if matches(u)]
-    if user.role == "hospital_clinician" and user.hospital_id:
-        filtered = [u for u in filtered if u.location_id in (user.hospital_id, "BANK-BT", "PB001", "PB002")]
-    avail = [u for u in rows if u.status == "AVAILABLE" and (parse_iso(u.expires_at) or now) > now]
+    filtered = [u for u in filtered if _visible_to_user(user, u)]
+    avail = [u for u in rows if u.status == "AVAILABLE" and u.release_status == "RELEASED"
+             and (parse_iso(u.expires_at) or now) > now]
     summary = {
         "available_network": len(avail),
         "available_bank": sum(1 for u in avail if u.location_type == "BANK" and u.location_id == "BANK-BT"),
@@ -149,6 +168,9 @@ def _find_unit(db: Session, ref: str) -> m.BloodUnit:
 @router.get("/{ref}")
 def unit_detail(ref: str, db: Session = Depends(get_db), user: m.User = Depends(get_current_user)):
     u = _find_unit(db, ref)
+    if not _visible_to_user(user, u):
+        # Return 404 rather than confirming that another hospital's unit exists.
+        raise HTTPException(status_code=404, detail="Blood unit not found.")
     events = db.query(m.UnitEvent).filter(m.UnitEvent.unit_id == u.id).order_by(m.UnitEvent.at.asc()).all()
     mu = db.query(m.MissionUnit).filter(m.MissionUnit.unit_id == u.id).all()
     missions = []
@@ -194,3 +216,57 @@ def change_status(ref: str, body: StatusIn, db: Session = Depends(get_db),
                   f"{u.product} {u.blood_group} at {u.location_name}. Reason: {body.reason or 'not stated'}. (DEMO data)", u.unit_code)
     db.commit()
     return unit_dict(u)
+
+
+
+@router.patch("/{ref}/quality")
+def update_unit_quality(ref: str, body: QualityIn, db: Session = Depends(get_db),
+                        user: m.User = Depends(require_roles(ROLE_BLOOD_BANK_OFFICER, ROLE_ADMIN))):
+    unit = db.query(m.BloodUnit).filter(
+        (m.BloodUnit.id == ref) | (m.BloodUnit.unit_code == ref)
+    ).with_for_update().first()
+    if not unit:
+        raise HTTPException(status_code=404, detail="Blood unit not found.")
+    if unit.status in {"IN_TRANSIT", "DELIVERED", "TRANSFUSED", "DISCARDED"}:
+        raise HTTPException(status_code=409, detail="Quality metadata is locked after dispatch or final disposition.")
+    if unit.release_status == "RELEASED":
+        raise HTTPException(status_code=409, detail="Released-unit quality metadata is immutable; quarantine and initiate a controlled review.")
+    unit.screening_status = body.screening_status
+    unit.quality_control_status = body.quality_control_status
+    unit.donation_id = body.donation_id
+    unit.component_id = body.component_id
+    unit.collection_site_id = body.collection_site_id
+    unit.collection_method = body.collection_method
+    unit.processing_details = body.processing_details
+    unit.release_status = "NOT_RELEASED"
+    audit(db, user, "UNIT_QUALITY_RECORDED", "blood_unit", unit.unit_code,
+          f"Screening={unit.screening_status}; QC={unit.quality_control_status}.")
+    db.commit()
+    return unit_dict(unit)
+
+
+@router.post("/{ref}/release")
+def release_unit(ref: str, db: Session = Depends(get_db),
+                 user: m.User = Depends(require_roles(ROLE_BLOOD_BANK_OFFICER, ROLE_ADMIN))):
+    unit = db.query(m.BloodUnit).filter(
+        (m.BloodUnit.id == ref) | (m.BloodUnit.unit_code == ref)
+    ).with_for_update().first()
+    if not unit:
+        raise HTTPException(status_code=404, detail="Blood unit not found.")
+    if unit.status != "AVAILABLE":
+        raise HTTPException(status_code=409, detail="Only an AVAILABLE unit can be considered for blood-bank release.")
+    if unit.screening_status != "PASS" or unit.quality_control_status not in {"PASS", "NOT_APPLICABLE"}:
+        raise HTTPException(status_code=409, detail="Blood-bank release requires recorded PASS screening and PASS or NOT_APPLICABLE quality-control results.")
+    expiry = parse_iso(unit.expires_at)
+    if not expiry or expiry <= utcnow():
+        raise HTTPException(status_code=409, detail="Expired or invalid-expiry units cannot be released.")
+    unit.release_status = "RELEASED"
+    unit.released_by = user.display_name
+    unit.released_at = now_iso()
+    db.add(m.UnitEvent(id=new_id("uev"), unit_id=unit.id, at=unit.released_at,
+                       event_type="BLOOD_BANK_RELEASED", actor=user.display_name,
+                       location=unit.location_name, note="Blood-bank release recorded. Compatibility and bedside transfusion checks remain separate."))
+    audit(db, user, "UNIT_RELEASED", "blood_unit", unit.unit_code,
+          "Screening and quality-control release prerequisites recorded; clinical compatibility remains separate.")
+    db.commit()
+    return unit_dict(unit)
