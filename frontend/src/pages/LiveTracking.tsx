@@ -113,9 +113,7 @@ export function LiveTrackingPage() {
           ))}
         </div>
       </div>
-      {!data.flight_ops_enabled && (
-        <p className="page-note"><Icon name="lock" size={14} /> Real flight commands are disabled. The tracking page is supervisory and shows DEMO telemetry only.</p>
-      )}
+      {!data.flight_ops_enabled && ()}
       {toast && <Toast message={toast.msg} tone={toast.tone} onDone={() => setToast(null)} />}
     </div>
   );
