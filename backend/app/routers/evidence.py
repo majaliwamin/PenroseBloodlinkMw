@@ -277,3 +277,93 @@ def get_mission_readiness(mission_ref: str, db: Session = Depends(get_db),
     return {"assessment_id": row.id, "mission_ref": mission.ref, "assessed_at": row.assessed_at,
             "overall_status": row.overall_status, "checks": json.loads(row.checks_json),
             "authorises_dispatch": False, "authorises_flight": False}
+
+
+
+class ExcursionIn(BaseModel):
+    started_at: str
+    ended_at: str = ""
+    min_temp_c: float | None = None
+    max_temp_c: float | None = None
+    cumulative_minutes: float = Field(default=0, ge=0)
+    evidence: dict = Field(default_factory=dict)
+    note: str = Field(default="", max_length=1000)
+
+
+class ExcursionReviewIn(BaseModel):
+    disposition: str = Field(pattern="^(QUARANTINE|RETAIN_PENDING_LOCAL_POLICY|DISCARD|UNRESOLVED)$")
+    review_reference: str = Field(min_length=2, max_length=200)
+    note: str = Field(min_length=3, max_length=1000)
+
+
+@router.post("/compartments/{compartment_id}/excursions", status_code=201)
+def record_temperature_excursion(compartment_id: str, body: ExcursionIn, db: Session = Depends(get_db),
+                                 user: m.User = Depends(require_roles(ROLE_ADMIN, ROLE_BLOOD_BANK_OFFICER))):
+    comp = db.get(m.Compartment, compartment_id)
+    if not comp:
+        raise HTTPException(status_code=404, detail="Compartment not found.")
+    start = parse_iso(body.started_at)
+    end = parse_iso(body.ended_at) if body.ended_at else None
+    if not start or (body.ended_at and not end) or (end and end < start):
+        raise HTTPException(status_code=422, detail="Provide valid ISO-8601 excursion timestamps in chronological order.")
+    if body.min_temp_c is not None and body.max_temp_c is not None and body.min_temp_c > body.max_temp_c:
+        raise HTTPException(status_code=422, detail="Minimum temperature cannot exceed maximum temperature.")
+    row = m.TemperatureExcursion(
+        id=new_id("exc"), compartment_id=comp.id, started_at=body.started_at, ended_at=body.ended_at,
+        min_temp_c=body.min_temp_c, max_temp_c=body.max_temp_c,
+        cumulative_minutes=body.cumulative_minutes, status="CLOSED" if end else "OPEN",
+        disposition="PENDING_CLINICAL_REVIEW",
+        evidence_json=json.dumps(body.evidence, separators=(",", ":"), sort_keys=True),
+    )
+    db.add(row)
+    audit(db, user, "TEMPERATURE_EXCURSION_RECORDED", "compartment", comp.id,
+          f"Excursion {row.id}; status={row.status}; disposition pending clinical review.")
+    db.commit()
+    return {"id": row.id, "compartment_id": comp.id, "started_at": row.started_at,
+            "ended_at": row.ended_at, "min_temp_c": row.min_temp_c, "max_temp_c": row.max_temp_c,
+            "cumulative_minutes": row.cumulative_minutes, "status": row.status,
+            "disposition": row.disposition, "evidence": body.evidence,
+            "requires_clinical_review": True}
+
+
+@router.get("/compartments/{compartment_id}/excursions")
+def list_temperature_excursions(compartment_id: str, db: Session = Depends(get_db),
+                                _user: m.User = Depends(require_roles(*ALL_EVIDENCE_ROLES))):
+    comp = db.get(m.Compartment, compartment_id)
+    if not comp:
+        raise HTTPException(status_code=404, detail="Compartment not found.")
+    rows = db.query(m.TemperatureExcursion).filter(
+        m.TemperatureExcursion.compartment_id == comp.id
+    ).order_by(m.TemperatureExcursion.started_at.desc()).all()
+    return {"compartment_id": comp.id, "excursions": [
+        {"id": x.id, "started_at": x.started_at, "ended_at": x.ended_at,
+         "min_temp_c": x.min_temp_c, "max_temp_c": x.max_temp_c,
+         "cumulative_minutes": x.cumulative_minutes, "status": x.status,
+         "disposition": x.disposition, "reviewed_by": x.reviewed_by,
+         "reviewed_at": x.reviewed_at, "evidence": json.loads(x.evidence_json or "{}")}
+        for x in rows
+    ]}
+
+
+@router.patch("/excursions/{excursion_id}/review")
+def review_temperature_excursion(excursion_id: str, body: ExcursionReviewIn, db: Session = Depends(get_db),
+                                 user: m.User = Depends(require_roles(ROLE_ADMIN, ROLE_BLOOD_BANK_OFFICER))):
+    row = db.get(m.TemperatureExcursion, excursion_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Temperature excursion not found.")
+    if row.reviewed_at:
+        raise HTTPException(status_code=409, detail="This excursion already has a recorded clinical review.")
+    row.disposition = body.disposition
+    row.reviewed_by = user.display_name
+    row.reviewed_at = now_iso()
+    row.evidence_json = json.dumps({
+        **json.loads(row.evidence_json or "{}"),
+        "clinical_review_reference": body.review_reference,
+        "clinical_review_note": body.note,
+    }, separators=(",", ":"), sort_keys=True)
+    audit(db, user, "TEMPERATURE_EXCURSION_REVIEWED", "temperature_excursion", row.id,
+          f"Human review recorded: {body.disposition}; reference={body.review_reference}. No unit status changed automatically.")
+    db.commit()
+    return {"id": row.id, "disposition": row.disposition, "reviewed_by": row.reviewed_by,
+            "reviewed_at": row.reviewed_at, "automated_unit_release": False,
+            "note": "The software records the review only. A transfusion-service officer must apply any required unit-level disposition through the controlled inventory workflow."}
