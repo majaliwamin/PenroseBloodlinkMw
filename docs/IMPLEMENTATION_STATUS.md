@@ -13,6 +13,7 @@ This document separates software features from physical, clinical and aviation v
 - Custody evidence endpoints: `POST /api/evidence/custody` and `GET /api/evidence/custody/{unit_ref}`.
 - Simulated hardware-device registry: `POST /api/evidence/devices` and `GET /api/evidence/devices`. Hardware registration is deliberately blocked until authenticated device credentials and commissioning evidence exist.
 - Mission readiness evidence endpoints: `POST /api/evidence/missions/{mission_ref}/readiness` and `GET /api/evidence/missions/{mission_ref}/readiness`.
+- Temperature excursion evidence endpoints: `POST /api/evidence/compartments/{compartment_id}/excursions`, `GET /api/evidence/compartments/{compartment_id}/excursions` and `PATCH /api/evidence/excursions/{excursion_id}/review`. Reviews are human-recorded dispositions and do not automatically release or discard any unit.
 - Readiness checks distinguish PASS, FAIL and NOT_VERIFIED. The report is explicitly non-authorising and cannot approve dispatch or flight.
 - Read-only hardware adapter dataclasses carry device sequence, timestamp, firmware, calibration, battery-health and payload-lock evidence fields.
 
