@@ -14,8 +14,9 @@ from ..safety import compartment_status
 from ..utils import iso, parse_iso, utcnow
 
 DISCLAIMER = (
-    "Advisory only — DEMO data. AI outputs never authorise blood release, never determine "
-    "compatibility and never override aviation safety controls. A qualified person makes every decision."
+    "Rule-based advisory analytics using DEMO data; no trained predictive model is deployed. "
+    "Outputs never authorise blood release, determine compatibility or override aviation safety controls. "
+    "A qualified person makes every decision."
 )
 PRODUCT_LABELS = {"PRBC": "Packed Red Blood Cells", "PLATELETS": "Platelets", "PLASMA": "Plasma", "WHOLE_BLOOD": "Whole Blood"}
 PRODUCT_SHORT = {"PRBC": "PRBC", "PLATELETS": "Platelets", "PLASMA": "Plasma", "WHOLE_BLOOD": "Whole Blood"}
@@ -267,4 +268,6 @@ def generate_insights(db: Session) -> dict:
     ))
 
     insights.sort(key=lambda i: (SEVERITY_ORDER.get(i["severity"], 9), i["category"]))
-    return {"generated_at": iso(now), "advisory_only": True, "data_basis": "DEMO data", "disclaimer": DISCLAIMER, "insights": insights}
+    return {"generated_at": iso(now), "advisory_only": True, "data_basis": "DEMO data",
+            "model_type": "RULE_BASED_ADVISORY", "trained_predictive_model_available": False,
+            "disclaimer": DISCLAIMER, "insights": insights}
