@@ -750,3 +750,27 @@ def test_temperature_excursion_requires_recorded_human_review(client):
     })
     assert reviewed.status_code == 200
     assert reviewed.json()["automated_unit_release"] is False
+
+
+def test_aircraft_readiness_metadata_requires_documentary_references(client):
+    aviation = auth(client, "dispatch")
+    denied = client.patch("/api/aircraft/PB001", headers=aviation, json={
+        "approval_status": "VERIFIED",
+    })
+    assert denied.status_code == 422
+    updated = client.patch("/api/aircraft/PB001", headers=aviation, json={
+        "registration_number": "DEMO-REG-001",
+        "registration_evidence_ref": "TEST-REG-DOCUMENT-001",
+        "approval_status": "VERIFIED",
+        "approval_evidence_ref": "TEST-APPROVAL-DOCUMENT-001",
+        "maintenance_status": "SERVICEABLE",
+        "maintenance_evidence_ref": "TEST-MAINTENANCE-RELEASE-001",
+        "battery_health_pct": 95,
+        "battery_health_evidence_ref": "TEST-BATTERY-TEST-001",
+        "max_payload_g": 1500,
+        "payload_limit_evidence_ref": "TEST-PAYLOAD-DOC-001",
+        "max_range_km": 40,
+    })
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["approval_status"] == "VERIFIED"
+    assert updated.json()["approval_evidence_ref"] == "TEST-APPROVAL-DOCUMENT-001"
