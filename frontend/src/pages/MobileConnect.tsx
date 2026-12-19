@@ -8,8 +8,8 @@ export function MobileConnectPage() {
   const [status, setStatus] = useState('Reading secure pairing code…');
   const [error, setError] = useState('');
   const [connected, setConnected] = useState(false);
-  const [control, setControl] = useState({ pitch: 0, roll: 0, throttle: 0 });
-  const controlRef = useRef({ pitch: 0, roll: 0, throttle: 0 });
+  const [control, setControl] = useState({ pitch: 0, roll: 0, throttle: 0, engineStarted: false, throttlePct: 0 });
+  const controlRef = useRef({ pitch: 0, roll: 0, throttle: 0, engineStarted: false, throttlePct: 0 });
   const [latest, setLatest] = useState<{ latitude: number; longitude: number; altitude: number | null } | null>(null);
   const watch = useRef<number | null>(null);
   const token = useRef('');
@@ -55,6 +55,7 @@ export function MobileConnectPage() {
             speed_mps: c.speed, gps_heading_deg: c.heading,
             device_heading_deg: o.alpha, pitch_deg: controlRef.current.pitch !== 0 ? controlRef.current.pitch * 30 : o.beta, roll_deg: controlRef.current.roll !== 0 ? controlRef.current.roll * 30 : o.gamma,
             acceleration_x_mps2: a.x, acceleration_y_mps2: a.y, acceleration_z_mps2: controlRef.current.throttle !== 0 ? controlRef.current.throttle * 3 : a.z,
+            engine_started: controlRef.current.engineStarted, throttle_pct: controlRef.current.throttlePct,
             captured_at_ms: Date.now(), source: 'PHONE_BROWSER_GPS',
           };
           setLatest({ latitude: c.latitude, longitude: c.longitude, altitude: c.altitude });
@@ -92,7 +93,9 @@ export function MobileConnectPage() {
       {latest && <div className="mobile-connect-reading"><strong>Current GPS position</strong><span>{latest.latitude.toFixed(6)}, {latest.longitude.toFixed(6)}</span><span>GPS altitude: {latest.altitude == null ? 'Not supplied' : latest.altitude.toFixed(1) + ' m'}</span></div>}
       {connected && <section className="mobile-remote-pad">
         <strong>Virtual drone remote</strong>
-        <p>Hold a direction to steer the virtual drone on the paired computer.</p>
+        <p>Start the simulated motors first. Increase collective throttle only after the rotors have spooled up.</p>
+        <div className="mobile-engine-control"><div><span>PROPULSION</span><b>{control.engineStarted ? 'MOTORS STARTED · SPOOLING' : 'MOTORS STOPPED'}</b></div><button className={control.engineStarted ? 'mobile-engine-stop' : 'mobile-engine-start'} onClick={() => { controlRef.current.engineStarted = !controlRef.current.engineStarted; if (!controlRef.current.engineStarted) controlRef.current.throttlePct = 0; setControl({ ...controlRef.current }); }}>{control.engineStarted ? 'STOP MOTORS' : 'START MOTORS'}</button></div>
+        <label className="mobile-throttle">COLLECTIVE THROTTLE <b>{control.throttlePct}%</b><input type="range" min="0" max="100" value={control.throttlePct} disabled={!control.engineStarted} onChange={e => { controlRef.current.throttlePct = Number(e.target.value); setControl({ ...controlRef.current }); }} /></label>
         <div className="mobile-remote-grid">
           <button onPointerDown={()=>{controlRef.current.pitch=1;setControl({...controlRef.current});}} onPointerUp={()=>{controlRef.current.pitch=0;setControl({...controlRef.current});}} onPointerLeave={()=>{controlRef.current.pitch=0;setControl({...controlRef.current});}}>FORWARD</button>
           <button onPointerDown={()=>{controlRef.current.roll=-1;setControl({...controlRef.current});}} onPointerUp={()=>{controlRef.current.roll=0;setControl({...controlRef.current});}} onPointerLeave={()=>{controlRef.current.roll=0;setControl({...controlRef.current});}}>LEFT</button>
@@ -103,7 +106,7 @@ export function MobileConnectPage() {
         </div>
         <small>Active input: {control.pitch>0?"Forward":control.pitch<0?"Reverse":control.roll<0?"Left":control.roll>0?"Right":control.throttle>0?"Climb":control.throttle<0?"Descend":"Neutral"}</small>
       </section>}
-      {connected && <p className="mobile-connect-help">Keep this page open, allow location access and keep the phone online. The remote controls a software simulation only.</p>}
+      {connected && <p className="mobile-connect-help">Keep this page open, allow location access and keep the phone online. Start motors, spool up, then raise collective throttle. This remote controls a software simulation only.</p>}
       {!connected && !error && <p className="mobile-connect-help">This one-time pairing code expires shortly and can only be used once.</p>}
     </div>
   </main>;
