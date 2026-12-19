@@ -104,7 +104,8 @@ def list_units(search: str = "", product: str = "", status: str = "", location_t
 
     filtered = [u for u in rows if matches(u)]
     filtered = [u for u in filtered if _visible_to_user(user, u)]
-    avail = [u for u in rows if u.status == "AVAILABLE" and (parse_iso(u.expires_at) or now) > now]
+    avail = [u for u in rows if u.status == "AVAILABLE" and u.release_status == "RELEASED"
+             and (parse_iso(u.expires_at) or now) > now]
     summary = {
         "available_network": len(avail),
         "available_bank": sum(1 for u in avail if u.location_type == "BANK" and u.location_id == "BANK-BT"),
