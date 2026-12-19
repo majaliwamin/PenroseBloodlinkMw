@@ -699,3 +699,29 @@ def test_blood_unit_custody_events_are_traceable_and_scoped(client):
     clinician = auth(client, "qech.clinician")
     other = next(u for u in units if u["location_id"] == "HOSP-CHIR")
     assert client.get(f"/api/evidence/custody/{other['unit_code']}", headers=clinician).status_code == 404
+
+
+def test_new_unit_requires_recorded_screening_and_release_before_manifest(client):
+    officer = auth(client, "lab.officer")
+    created = client.post("/api/inventory", headers=officer, json={
+        "product": "PRBC", "blood_group": "O+", "days_to_expiry": 20,
+        "note": "Release workflow regression test",
+    })
+    assert created.status_code == 201, created.text
+    ref = created.json()["unit_code"]
+    assert created.json()["release_status"] == "NOT_RELEASED"
+
+    denied = client.post(f"/api/inventory/{ref}/release", headers=officer)
+    assert denied.status_code == 409
+
+    quality = client.patch(f"/api/inventory/{ref}/quality", headers=officer, json={
+        "screening_status": "PASS", "quality_control_status": "PASS",
+        "donation_id": "DON-TEST-01", "component_id": "COMP-TEST-01",
+        "collection_site_id": "BANK-BT", "collection_method": "WHOLE_BLOOD",
+        "processing_details": "Synthetic test record",
+    })
+    assert quality.status_code == 200, quality.text
+    released = client.post(f"/api/inventory/{ref}/release", headers=officer)
+    assert released.status_code == 200
+    assert released.json()["release_status"] == "RELEASED"
+    assert released.json()["released_by"] == "Lab Officer"
