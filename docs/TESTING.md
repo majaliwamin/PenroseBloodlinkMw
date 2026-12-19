@@ -6,7 +6,10 @@ All checks below were run on the build machine (Windows, Git Bash, Python 3.14.7
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Backend API tests (pytest, 19 tests) | `cd backend && ./.venv/Scripts/python.exe -m pytest` | **19 passed** (1 third-party deprecation warning from FastAPI's TestClient about `httpx`) |
+| Backend API tests (pytest, 19 tests) on SQLite | `cd backend && ./.venv/Scripts/python.exe -m pytest` | **19 passed** (1 third-party deprecation warning from FastAPI's TestClient about `httpx`) |
+| Backend API tests (pytest, 19 tests) on PostgreSQL 16.11 | `DATABASE_URL=postgresql+psycopg://bloodlinkmw:bloodlinkmw@127.0.0.1:5432/bloodlinkmw_test ./.venv/Scripts/python.exe -m pytest` | **19 passed** (same warning), no SQL changes needed |
+| Migrations on PostgreSQL 16.11 | `DATABASE_URL=postgresql+psycopg://bloodlinkmw:bloodlinkmw@127.0.0.1:5432/bloodlinkmw` + `run_migrations(engine)` | `001_initial`, `002_ai_acknowledgements` applied; 16 tables in `public` |
+| Live smoke test against the server on PostgreSQL 16.11 | `./backend/.venv/Scripts/python.exe scripts/smoke.py http://127.0.0.1:8011` | **51/51 checks passed** (exit 0); `/api/health` reported `db_target: PostgreSQL (production / staging)` |
 | Frontend type check | `cd frontend && npx tsc -b` | exit 0 |
 | Frontend unit tests (vitest, 4 tests for format helpers) | `cd frontend && npx vitest run` | **4 passed** |
 | Frontend production build | `cd frontend && npm run build` | built `frontend/dist` (tsc -b + vite build) |
@@ -52,7 +55,7 @@ Run in the Freebuff Local browser tab at 1600×900 against `http://127.0.0.1:801
 
 ## Known limits of this verification
 
-- Real PostgreSQL was not available on the build machine. The PostgreSQL path (`DATABASE_URL` + `psycopg`) is implemented but **not executed** here.
+- Real PostgreSQL was not installed on the build machine. To run the PostgreSQL check, a temporary local PostgreSQL 16.11 server (official PostgreSQL binaries, `postgres.exe --version` = "PostgreSQL 16.11") was started on `127.0.0.1:5432` with a scratch data directory under the system temp folder. `psycopg[binary]` 3.3.10 was installed in the backend venv. The role `bloodlinkmw` and databases `bloodlinkmw` and `bloodlinkmw_test` were created. The server, the test databases and the temporary files were removed after the checks. No repository SQL file needed a change for PostgreSQL; only `backend/tests/conftest.py` changed so an external `DATABASE_URL` is used when set (otherwise it uses a throwaway SQLite file).
 - No real hardware adapters exist; sensor/telemetry behaviour was tested only through the DEMO adapters and DEMO simulation endpoints.
 - UI interaction checks were limited to route rendering, layout measurements, the mobile drawer toggle and the login form. Button-level workflows (inventory register, request review, mission manifest, cold-chain simulation) were verified through the API tests and the live smoke script, not by clicking every button in the browser.
 - On this machine the browser tab is often hidden behind the Desktop window. Hidden tabs pause CSS transitions and timers, so screenshots were taken with the preview full-page option and animations (for example the drawer slide) were verified by class and computed style, not by sight.

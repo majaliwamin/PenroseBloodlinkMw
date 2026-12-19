@@ -6,8 +6,11 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-_tmp = pathlib.Path(tempfile.mkdtemp(prefix="blmw_test_")) / "test.db"
-os.environ["DATABASE_URL"] = f"sqlite:///{_tmp.as_posix()}"
+# Default to a throwaway SQLite file. Set DATABASE_URL before pytest to test PostgreSQL, e.g.
+# DATABASE_URL=postgresql+psycopg://bloodlinkmw:bloodlinkmw@127.0.0.1:5432/bloodlinkmw_test
+if not os.environ.get("DATABASE_URL"):
+    _tmp = pathlib.Path(tempfile.mkdtemp(prefix="blmw_test_")) / "test.db"
+    os.environ["DATABASE_URL"] = f"sqlite:///{_tmp.as_posix()}"
 os.environ["BLOODLINK_SECRET"] = "test-secret"
 
 import pytest  # noqa: E402

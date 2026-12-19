@@ -62,4 +62,4 @@ Design values reproduce the reference screenshot at 1600×900: 222 px navy sideb
 
 ## Why SQLite for the demo and PostgreSQL for production
 
-PostgreSQL is the stated production database, but it is not installed on the build machine and Docker is unavailable. The code uses SQLAlchemy with a `DATABASE_URL` setting; the default is a SQLite file. All DDL uses portable column types and ISO-8601 UTC text timestamps so the same migrations run on PostgreSQL. Switch with `DATABASE_URL=postgresql+psycopg://...` after installing `psycopg[binary]`.
+PostgreSQL is the production database. The local demo defaults to a SQLite file because PostgreSQL was not installed on the build machine. The code uses SQLAlchemy with a `DATABASE_URL` setting. All DDL uses portable column types and ISO-8601 UTC text timestamps. The same migrations, tests and smoke checks were run and passed on PostgreSQL 16.11 (see `docs/TESTING.md`). Switch with `DATABASE_URL=postgresql+psycopg://...` after installing `psycopg[binary]` (it is in `requirements.txt`).

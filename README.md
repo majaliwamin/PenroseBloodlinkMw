@@ -13,7 +13,7 @@ Control-centre web application for coordinating **mock** drone blood deliveries 
 | Database | SQLAlchemy ORM over SQLite file for the local demo. PostgreSQL is the production target: set `DATABASE_URL=postgresql+psycopg://user:pass@host/db` and install `psycopg[binary]` (see `requirements.txt`). SQL in `backend/migrations/` uses only portable types (`TEXT`/`INTEGER`/`REAL`, ISO-8601 UTC timestamps, application-generated text IDs). |
 | Auth | Stdlib PBKDF2 password hash + HMAC-signed demo bearer tokens. DEMO password: `demo1234`. |
 
-PostgreSQL is not installed on the build machine, so the demo runs on SQLite. The schema and migrations avoid SQLite-only syntax so that the same code runs on PostgreSQL once `DATABASE_URL` is set and `psycopg` is installed.
+The demo runs on SQLite by default. The PostgreSQL path is tested with PostgreSQL 16.11 (`DATABASE_URL` + `psycopg`): the migrations, the 19 pytest tests and the 51-check smoke script all pass on it. See `docs/TESTING.md`.
 
 ## Quick start (Windows, Git Bash)
 
