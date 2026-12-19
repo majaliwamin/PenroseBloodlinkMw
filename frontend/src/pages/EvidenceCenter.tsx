@@ -4,7 +4,7 @@ import { useAuth } from '../lib/auth';
 import { apiPost, errorMessage } from '../lib/api';
 import { dateTime } from '../lib/format';
 import { Icon } from '../components/Icons';
-import { Banner, Card, ErrorState, Loading, StatusPill, Toast } from '../components/ui';
+import { Card, ErrorState, Loading, StatusPill, Toast } from '../components/ui';
 
 interface MissionRow { id: string; ref: string; status: string; aircraft_code: string; destination: string; }
 interface DeviceRow {
@@ -82,12 +82,7 @@ export function EvidenceCenterPage() {
   };
 
   return (
-    <div className="page">
-      <Banner tone="danger">
-        <strong>Evidence workspace — not an operational clearance.</strong> Records may describe simulated equipment. A software readiness report cannot approve blood release, carrier safety, aircraft airworthiness, dispatch or flight.
-      </Banner>
-
-      <div className="grid-2">
+    <div className="page"><div className="grid-2">
         <Card title="Mission readiness assessment">
           {missionsApi.loading && !missionsApi.data && <Loading />}
           {missionsApi.error && !missionsApi.data && <ErrorState message={missionsApi.error} onRetry={missionsApi.reload} />}
