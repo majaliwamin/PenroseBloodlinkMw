@@ -4,7 +4,7 @@ import { useAuth, hasRole } from '../lib/auth';
 import { apiPatch, apiPost, errorMessage } from '../lib/api';
 import { dateOnly } from '../lib/format';
 import { Icon } from '../components/Icons';
-import { Banner, Card, EmptyState, ErrorState, Field, Loading, Modal, StatusPill, Toast } from '../components/ui';
+import { Card, EmptyState, ErrorState, Field, Loading, Modal, StatusPill, Toast } from '../components/ui';
 
 interface Hospital {
   id: string; code: string; name: string; district: string; level: string; contact_name: string; phone: string; email: string;
@@ -22,7 +22,6 @@ export function HospitalsPage() {
 
   return (
     <div className="page">
-      <Banner tone="demo">All hospitals below are <strong>DEMO records</strong>. No real partnership exists. "Connected" means the demo telemetry link is on.</Banner>
 
       <Card
         title={`Partner hospitals (${data?.total ?? '—'} · ${data?.connected ?? '—'} connected)`}
