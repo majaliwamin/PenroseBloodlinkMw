@@ -19,7 +19,7 @@ function contains(x:number,y:number,pts:Point[]){
   }
   return inside;
 }
-export interface FlightPose {x:number;y:number;altitude:number;heading:number;pitch:number;roll:number}
+export interface FlightPose {x:number;y:number;altitude:number;heading:number;pitch:number;roll:number;rotorRpm?:number[];rotorAngles?:number[]}
 interface Props extends ModelOptions {parts?:Assembly;camera:Camera;setCamera:(c:Camera|((c:Camera)=>Camera))=>void;selected:PartId|null;onSelect:(id:PartId)=>void;wireframe:boolean;flightPose?:FlightPose}
 function applyFlightPose(v:Vec,pose:FlightPose):Vec{
   const roll=pose.roll*Math.PI/180,pitch=pose.pitch*Math.PI/180,yaw=pose.heading*Math.PI/180;
@@ -83,7 +83,17 @@ export function DroneViewport({parts,camera,setCamera,selected,onSelect,wirefram
     }
     ctx.lineJoin='round';
     const sorted=model.map(face=>{
-      const points=face.points.map(v=>project(flightPose?applyFlightPose(v,flightPose):v));return {face,points,depth:points.reduce((s,p)=>s+p[2],0)/points.length};
+      const points=face.points.map(v=>{
+        let local=v;
+        if(flightPose&&face.part==='propellers'&&flightPose.rotorAngles){
+          const center=face.points.reduce((acc,p)=>[acc[0]+p[0]/face.points.length,acc[1]+p[1]/face.points.length,acc[2]+p[2]/face.points.length],[0,0,0] as Vec);
+          let nearest=0,best=Infinity;
+          for(let i=0;i<6;i++){const a=i*Math.PI/3+Math.PI/6,cx=2.72*Math.cos(a),cz=2.72*Math.sin(a),dist=(center[0]-cx)**2+(center[2]-cz)**2;if(dist<best){best=dist;nearest=i;}}
+          const a=flightPose.rotorAngles[nearest]||0,cx=2.72*Math.cos(nearest*Math.PI/3+Math.PI/6),cz=2.72*Math.sin(nearest*Math.PI/3+Math.PI/6),dx=v[0]-cx,dz=v[2]-cz;
+          local=[cx+dx*Math.cos(a)+dz*Math.sin(a),v[1],cz-dx*Math.sin(a)+dz*Math.cos(a)];
+        }
+        return project(flightPose?applyFlightPose(local,flightPose):local);
+      });return {face,points,depth:points.reduce((s,p)=>s+p[2],0)/points.length};
     }).sort((a,b)=>a.depth-b.depth);
     drawn.current=sorted;
     const light=norm([-.4,.8,.6]);
