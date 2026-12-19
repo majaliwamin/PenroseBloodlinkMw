@@ -44,8 +44,18 @@ async def lifespan(_app: FastAPI):
     oidc_values_present = any(os.environ.get(key) for key in (
         "OIDC_ISSUER_URL", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_REDIRECT_URI",
     ))
-    if AUTH_MODE not in {"local", "oidc", "public_demo"}:
+    if AUTH_MODE not in {"local", "oidc", "public_demo", "hybrid_demo"}:
         raise RuntimeError("AUTH_MODE must be local, oidc or public_demo.")
+    if AUTH_MODE == "hybrid_demo":
+        if not database_url.startswith("postgresql") or len(SECRET_KEY) < 32 or SECRET_KEY in known_demo_secrets:
+            raise RuntimeError("Hybrid DEMO requires a dedicated PostgreSQL database and unique signing secret.")
+        if not DEMO_MODE or FLIGHT_OPS_ENABLED or REAL_BLOOD_TRANSPORT_ENABLED or oidc_values_present:
+            raise RuntimeError("Hybrid DEMO requires synthetic data and disabled real operations.")
+        for key in ("BLOODLINK_ADMIN_PASSWORD", "BLOODLINK_DIRECTOR_PASSWORD"):
+            if len(os.environ.get(key, "")) < 16:
+                raise RuntimeError(f"{key} must contain at least 16 characters.")
+        if os.environ["BLOODLINK_ADMIN_PASSWORD"] == os.environ["BLOODLINK_DIRECTOR_PASSWORD"]:
+            raise RuntimeError("Editor passwords must be distinct.")
     if AUTH_MODE == "public_demo" and (not DEMO_MODE or FLIGHT_OPS_ENABLED or REAL_BLOOD_TRANSPORT_ENABLED or oidc_values_present):
         raise RuntimeError("Public DEMO requires synthetic data, disabled real operations and no OIDC configuration.")
     if oidc_values_present and not OIDC_CONFIGURED:
