@@ -4,6 +4,8 @@ This document separates software features from physical, clinical and aviation v
 
 ## Implemented in the software foundation
 
+- Mobile Field Simulator: browser-based phone GPS location, GPS altitude (when provided), horizontal/vertical accuracy, ground speed, device orientation and motion readings where supported. Supports timestamped route capture and CSV export. Experimental barometer access is detected where available; no pressure-to-altitude conversion is asserted without a reference pressure. Measurements remain device-derived estimates and do not authorise flight or replace certified navigation equipment.
+
 - Explicit isolated development mode and inventory-detail hospital scoping (see PR #25).
 - Additive migration 007 for blood donation/component provenance, screening and QC status, blood-bank release records, aircraft evidence references, sensor identity/calibration metadata, sensor sequence/timestamps, custody events, hardware-device registry, temperature excursion records and mission readiness assessments.
 - Blood-bank quality metadata endpoint: `PATCH /api/inventory/{unit_ref}/quality`.
