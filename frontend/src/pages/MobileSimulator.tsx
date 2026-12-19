@@ -12,6 +12,8 @@ type SensorWindow = Window & { PressureSensor?: new (options?: { frequency?: num
 
 const fmt = (n: number | null | undefined, digits = 6) => n == null || !Number.isFinite(n) ? '—' : n.toFixed(digits);
 const metres = (n: number | null | undefined) => n == null || !Number.isFinite(n) ? '—' : `${n.toFixed(1)} m`;
+const elevationCache = new Map<string, number>();
+const coordinateKey = (latitude: number, longitude: number) => latitude.toFixed(4) + ',' + longitude.toFixed(4);
 const csvCell = (v: unknown) => `"${String(v ?? '').replaceAll('"', '""')}"`;
 
 
@@ -46,6 +48,7 @@ export function MobileSimulatorPage() {
   const [pairStatus, setPairStatus] = useState<PairStatus | null>(null);
   const [pairBusy, setPairBusy] = useState(false);
   const [pairError, setPairError] = useState('');
+  const [groundElevations, setGroundElevations] = useState<Record<string, number>>({});
   const pairedPoints: TrackPoint[] = (pairStatus?.samples || []).map(p => ({
     latitude:Number(p.latitude), longitude:Number(p.longitude),
     altitude:p.altitude_m == null ? null : Number(p.altitude_m),
@@ -54,11 +57,40 @@ export function MobileSimulatorPage() {
   const localPoints: TrackPoint[] = samples.map(p=>({latitude:p.latitude,longitude:p.longitude,altitude:p.altitude,timestamp:p.timestamp}));
   const routePoints = pairedPoints.length ? pairedPoints : (localPoints.length ? localPoints : (fix ? [{latitude:fix.latitude,longitude:fix.longitude,altitude:fix.altitude,timestamp:fix.timestamp}] : []));
   const map = routePoints.length ? mapGeometry(routePoints) : null;
+  const routeCoordinateKey = routePoints.map(p=>coordinateKey(p.latitude,p.longitude)).join("|");
+  useEffect(() => {
+    let active = true;
+    const missing = [...new Map(routePoints.map(p => [coordinateKey(p.latitude,p.longitude), p])).entries()]
+      .filter(([key]) => !elevationCache.has(key));
+    const loadElevations = async () => {
+      for (let i=0; i<missing.length; i+=100) {
+        const batch = missing.slice(i,i+100);
+        if (!batch.length) continue;
+        try {
+          const url = new URL("https://api.open-meteo.com/v1/elevation");
+          url.searchParams.set("latitude", batch.map(([,p])=>p.latitude).join(","));
+          url.searchParams.set("longitude", batch.map(([,p])=>p.longitude).join(","));
+          const response = await fetch(url.toString());
+          if (!response.ok) throw new Error("Terrain elevation lookup failed");
+          const data = await response.json() as { elevation?: number[] };
+          (data.elevation || []).forEach((value,index) => {
+            if (Number.isFinite(value)) elevationCache.set(batch[index][0], value);
+          });
+        } catch { /* Never display uncorrected sea-level altitude as AGL. */ }
+      }
+      if (active) setGroundElevations(Object.fromEntries(elevationCache.entries()));
+    };
+    void loadElevations();
+    return () => { active = false; };
+  }, [routeCoordinateKey]);
   const distances = routePoints.map((p,i)=>i===0?0:haversine(routePoints[i-1],p));
   const cumulative = distances.reduce<number[]>((a,d)=>[...a,(a[a.length-1]||0)+d],[]);
   const startTime = routePoints.length ? routePoints[0].timestamp : 0;
   const elapsedMinutes = routePoints.map(p=>Math.max(0,(p.timestamp-startTime)/60000));
-  const timedAltitudePoints = routePoints.map((p,i)=>({minutes:elapsedMinutes[i],altitude:p.altitude})).filter(p=>p.altitude!=null&&Number.isFinite(p.altitude));
+  const timedAltitudePoints = routePoints.map((p,i)=>{
+    const ground = groundElevations[coordinateKey(p.latitude,p.longitude)];
+    return {minutes:elapsedMinutes[i], altitude:p.altitude == null || ground == null ? null : Math.max(0,p.altitude-ground)};
+  }).filter(p=>p.altitude!=null&&Number.isFinite(p.altitude));
   const altMin = timedAltitudePoints.length ? Math.min(...timedAltitudePoints.map(p=>p.altitude as number)) : 0;
   const altMax = timedAltitudePoints.length ? Math.max(...timedAltitudePoints.map(p=>p.altitude as number)) : 1;
   const timeMax = Math.max(elapsedMinutes[elapsedMinutes.length-1] || 0, 1);
@@ -79,6 +111,8 @@ export function MobileSimulatorPage() {
     roll:'roll' in latestLocal ? latestLocal.roll : orientation.gamma,
     latitude:latestLocal.latitude, longitude:latestLocal.longitude, timestamp:latestLocal.timestamp,
   } : null;
+  const latestGroundElevation = routePoints.length ? groundElevations[coordinateKey(routePoints[routePoints.length-1].latitude,routePoints[routePoints.length-1].longitude)] : undefined;
+  const latestHeightAgl = aviation?.altitude == null || latestGroundElevation == null ? null : Math.max(0, Number(aviation.altitude)-latestGroundElevation);
   const verticalRate = timedAltitudePoints.length>1 ? ((timedAltitudePoints[timedAltitudePoints.length-1].altitude as number)-(timedAltitudePoints[0].altitude as number))/Math.max((timedAltitudePoints[timedAltitudePoints.length-1].minutes-timedAltitudePoints[0].minutes)*60,1) : null;
 
   const watchId = useRef<number | null>(null);
@@ -181,8 +215,8 @@ export function MobileSimulatorPage() {
   };
 
   const exportCsv = () => {
-    const header = ['timestamp_iso','latitude_deg','longitude_deg','gps_altitude_m','horizontal_accuracy_m','vertical_accuracy_m','speed_mps','gps_heading_deg','device_heading_deg','pitch_deg','roll_deg'];
-    const rows = samples.map(s => [new Date(s.timestamp).toISOString(),s.latitude,s.longitude,s.altitude,s.accuracy,s.altitudeAccuracy,s.speed,s.heading,s.headingDevice,s.pitch,s.roll].map(csvCell).join(','));
+    const header = ['timestamp_iso','latitude_deg','longitude_deg','ground_elevation_m','height_agl_m','gps_altitude_amsl_m','horizontal_accuracy_m','vertical_accuracy_m','speed_mps','gps_heading_deg','device_heading_deg','pitch_deg','roll_deg'];
+    const rows = samples.map(s => { const ground=groundElevations[coordinateKey(s.latitude,s.longitude)]; return [new Date(s.timestamp).toISOString(),s.latitude,s.longitude,ground,ground == null || s.altitude == null ? null : Math.max(0,s.altitude-ground),s.altitude,s.accuracy,s.altitudeAccuracy,s.speed,s.heading,s.headingDevice,s.pitch,s.roll].map(csvCell).join(','); });
     const blob = new Blob([[header.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = 'penrose-mobile-field-log.csv'; a.click(); URL.revokeObjectURL(url);
@@ -217,7 +251,7 @@ export function MobileSimulatorPage() {
     <div className="sim-metrics">
       <article className="sim-metric"><span>Latitude</span><strong>{fmt(fix?.latitude)}</strong><small>Decimal degrees · GPS</small></article>
       <article className="sim-metric"><span>Longitude</span><strong>{fmt(fix?.longitude)}</strong><small>Decimal degrees · GPS</small></article>
-      <article className="sim-metric"><span>GPS altitude</span><strong>{metres(fix?.altitude)}</strong><small>Above mean sea level, if supplied</small></article>
+      <article className="sim-metric"><span>Height above ground (AGL)</span><strong>{metres(fix?.altitude == null || groundElevations[coordinateKey(fix.latitude,fix.longitude)] == null ? null : Math.max(0,fix.altitude-groundElevations[coordinateKey(fix.latitude,fix.longitude)]))}</strong><small>GPS altitude minus terrain elevation</small></article>
       <article className="sim-metric"><span>Horizontal accuracy</span><strong>{metres(fix?.accuracy)}</strong><small>Estimated GPS uncertainty</small></article>
       <article className="sim-metric"><span>Vertical accuracy</span><strong>{metres(fix?.altitudeAccuracy)}</strong><small>May not be provided</small></article>
       <article className="sim-metric"><span>Ground speed</span><strong>{fix?.speed == null ? '—' : `${(fix.speed * 3.6).toFixed(1)} km/h`}</strong><small>GPS-derived</small></article>
@@ -234,19 +268,21 @@ export function MobileSimulatorPage() {
       <p className="sim-map-attribution">© OpenStreetMap contributors · Map tiles require an internet connection. Route is a visual record only, not a navigation instruction.</p>
     </section>
     <section className="sim-panel sim-altitude-panel">
-      <div className="sim-log-head"><div><h3>Flight / elevation recording</h3><p>Elapsed time in minutes on the X-axis and height above mean sea level in metres on the Y-axis.</p></div><span>{timedAltitudePoints.length} altitude fixes</span></div>
-      {timedAltitudePoints.length>0 ? <><svg viewBox="0 0 760 230" role="img" aria-label="Height in metres against elapsed time in minutes" className="sim-altitude-chart">
+      <div className="sim-log-head"><div><h3>Flight / elevation recording</h3><p>Elapsed time in minutes on the X-axis and terrain-corrected height above ground level (AGL) in metres on the Y-axis.</p></div><span>{timedAltitudePoints.length} altitude fixes</span></div>
+      {timedAltitudePoints.length>0 ? <><svg viewBox="0 0 760 230" role="img" aria-label="Height above ground in metres against elapsed time in minutes" className="sim-altitude-chart">
         {[0,1,2,3].map(i=><g key={i}><line x1="72" x2="722" y1={40+i*50} y2={40+i*50} stroke="currentColor" opacity=".16"/><text x="62" y={44+i*50} textAnchor="end">{(altMax-(altMax-altMin)*i/3).toFixed(0)}</text></g>)}
         {[0,1,2,3,4].map(i=><g key={i}><line x1={72+i*162.5} x2={72+i*162.5} y1="40" y2="190" stroke="currentColor" opacity=".08"/><text x={72+i*162.5} y="211" textAnchor="middle">{(timeMax*i/4).toFixed(1)}</text></g>)}
         {altitudePolyline && <polyline points={altitudePolyline} fill="none" stroke="#277db8" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round"/>}
         {timedAltitudePoints.map((p,i)=><circle key={i} cx={chartX(p.minutes)} cy={chartY(p.altitude as number)} r="3.5" fill="#277db8"/>)}
         <text x="397" y="228" textAnchor="middle">Elapsed time (minutes)</text>
-        <text x="12" y="16">Height (m)</text>
-      </svg><div className="sim-altitude-summary"><span>Minimum height <b>{metres(altMin)}</b></span><span>Maximum height <b>{metres(altMax)}</b></span><span>Height change <b>{metres((timedAltitudePoints[timedAltitudePoints.length-1].altitude as number)-(timedAltitudePoints[0].altitude as number))}</b></span><span>Distance travelled <b>{(cumulative[cumulative.length-1]||0).toFixed(0)} m</b></span></div></> : <div className="sim-map-empty">No GPS altitude values are available yet. Connect or pair a phone and start recording.</div>}
+        <text x="12" y="16">Height AGL (m)</text>
+      </svg><div className="sim-altitude-summary"><span>Minimum height AGL <b>{metres(altMin)}</b></span><span>Maximum height AGL <b>{metres(altMax)}</b></span><span>Height change <b>{metres((timedAltitudePoints[timedAltitudePoints.length-1].altitude as number)-(timedAltitudePoints[0].altitude as number))}</b></span><span>Distance travelled <b>{(cumulative[cumulative.length-1]||0).toFixed(0)} m</b></span></div></> : <div className="sim-map-empty">No GPS altitude values are available yet. Connect or pair a phone and start recording.</div>}
       <div className="sim-aviation-grid">
         <div><span>Ground speed</span><b>{aviation?.speed == null ? '—' : `${(Number(aviation.speed)*3.6).toFixed(1)} km/h`}</b></div>
         <div><span>GPS heading / track</span><b>{aviation?.heading == null ? '—' : `${Number(aviation.heading).toFixed(1)}°`}</b></div>
-        <div><span>Vertical rate</span><b>{verticalRate == null ? '—' : `${verticalRate.toFixed(2)} m/s`}</b></div>
+        <div><span>Height above ground</span><b>{metres(latestHeightAgl)}</b></div>
+        <div><span>Ground terrain elevation</span><b>{metres(latestGroundElevation)}</b></div>
+        <div><span>Vertical rate (AGL)</span><b>{verticalRate == null ? '—' : `${verticalRate.toFixed(2)} m/s`}</b></div>
         <div><span>Horizontal accuracy</span><b>{metres(aviation?.accuracy == null ? null : Number(aviation.accuracy))}</b></div>
         <div><span>Vertical accuracy</span><b>{metres(aviation?.verticalAccuracy == null ? null : Number(aviation.verticalAccuracy))}</b></div>
         <div><span>Pitch / roll</span><b>{aviation?.pitch == null || aviation?.roll == null ? '—' : `${Number(aviation.pitch).toFixed(1)}° / ${Number(aviation.roll).toFixed(1)}°`}</b></div>
@@ -259,7 +295,7 @@ export function MobileSimulatorPage() {
       <section className="sim-panel"><h3>Phone orientation</h3><div className="sim-readings"><div><span>Heading / azimuth</span><b>{orientation.alpha == null ? '—' : `${orientation.alpha.toFixed(1)}°`}</b></div><div><span>Pitch</span><b>{orientation.beta == null ? '—' : `${orientation.beta.toFixed(1)}°`}</b></div><div><span>Roll</span><b>{orientation.gamma == null ? '—' : `${orientation.gamma.toFixed(1)}°`}</b></div></div><p>Orientation is relative to the phone and can be affected by magnetic interference and device/browser support.</p></section>
       <section className="sim-panel"><h3>Motion and pressure sensors</h3><div className="sim-readings"><div><span>Acceleration X</span><b>{fmt(motion.x,2)} m/s²</b></div><div><span>Acceleration Y</span><b>{fmt(motion.y,2)} m/s²</b></div><div><span>Acceleration Z</span><b>{fmt(motion.z,2)} m/s²</b></div><div><span>Ambient pressure</span><b>{pressure == null ? 'Not exposed' : `${pressure.toFixed(2)} kPa`}</b></div></div><p>Barometric altitude will be enabled only where the browser exposes a pressure sensor. Pressure alone needs a reference pressure to estimate altitude.</p></section>
     </div>
-    <section className="sim-panel sim-log"><div className="sim-log-head"><div><h3>Field journey recorder</h3><p>Capture a timestamped route as you walk or travel with the phone.</p></div><span>{samples.length} points</span></div><div className="sim-actions"><button className="btn btn-primary" onClick={startRecording} disabled={!fix || recording}>Start recording</button><button className="btn" onClick={stopRecording} disabled={!recording}>Stop recording</button><button className="btn" onClick={exportCsv} disabled={!samples.length}>Export CSV</button><button className="btn" onClick={openMap} disabled={!fix}>Open current position in Maps</button></div>{recording && <p className="sim-recording">● Recording location samples…</p>}{samples.length > 0 && <div className="sim-table-wrap"><table className="sim-table"><thead><tr><th>Time</th><th>Latitude</th><th>Longitude</th><th>Altitude</th><th>Accuracy</th><th>Speed</th></tr></thead><tbody>{samples.slice(-8).reverse().map((s,i)=><tr key={s.timestamp+'-'+i}><td>{new Date(s.timestamp).toLocaleTimeString()}</td><td>{fmt(s.latitude)}</td><td>{fmt(s.longitude)}</td><td>{metres(s.altitude)}</td><td>{metres(s.accuracy)}</td><td>{s.speed == null ? '—' : `${(s.speed*3.6).toFixed(1)} km/h`}</td></tr>)}</tbody></table></div>}</section>
+    <section className="sim-panel sim-log"><div className="sim-log-head"><div><h3>Field journey recorder</h3><p>Capture a timestamped route as you walk or travel with the phone.</p></div><span>{samples.length} points</span></div><div className="sim-actions"><button className="btn btn-primary" onClick={startRecording} disabled={!fix || recording}>Start recording</button><button className="btn" onClick={stopRecording} disabled={!recording}>Stop recording</button><button className="btn" onClick={exportCsv} disabled={!samples.length}>Export CSV</button><button className="btn" onClick={openMap} disabled={!fix}>Open current position in Maps</button></div>{recording && <p className="sim-recording">● Recording location samples…</p>}{samples.length > 0 && <div className="sim-table-wrap"><table className="sim-table"><thead><tr><th>Time</th><th>Latitude</th><th>Longitude</th><th>Altitude</th><th>Accuracy</th><th>Speed</th></tr></thead><tbody>{samples.slice(-8).reverse().map((s,i)=><tr key={s.timestamp+'-'+i}><td>{new Date(s.timestamp).toLocaleTimeString()}</td><td>{fmt(s.latitude)}</td><td>{fmt(s.longitude)}</td><td>{metres(groundElevations[coordinateKey(s.latitude,s.longitude)] == null || s.altitude == null ? null : Math.max(0,s.altitude-groundElevations[coordinateKey(s.latitude,s.longitude)]))}</td><td>{metres(s.accuracy)}</td><td>{s.speed == null ? '—' : `${(s.speed*3.6).toFixed(1)} km/h`}</td></tr>)}</tbody></table></div>}</section>
     <p className="sim-footnote">Data stays in this browser session unless you export it. For best results, open the app directly on the Android phone over HTTPS, allow location access, enable device location services, and disable battery optimisation for the browser during longer tests.</p>
   </div>;
 }
