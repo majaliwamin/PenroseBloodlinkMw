@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import './MobileSimulator.css';
-import { apiGet, apiPost } from '../lib/api';
+import { api, apiGet, apiPost } from '../lib/api';
 
 type Fix = {
   latitude: number; longitude: number; altitude: number | null;
