@@ -27,7 +27,7 @@ from .database import SessionLocal, engine
 from .migrate import run_migrations
 from .routers import (
     admin, ai, aircraft, alerts, auth, coldchain, dashboard, demo, hospitals, inventory, missions, reports,
-    requests, tracking, garage, evidence,
+    requests, tracking, garage, evidence, mobile_pairing,
 )
 from .seed import ensure_seed, reanchor_demo
 
@@ -137,7 +137,7 @@ def create_app() -> FastAPI:
         )
         return response
 
-    for r in (auth, alerts, dashboard, inventory, requests, missions, tracking, coldchain, hospitals, aircraft, ai, reports, admin, demo, garage, evidence):
+    for r in (auth, alerts, dashboard, inventory, requests, missions, tracking, coldchain, hospitals, aircraft, ai, reports, admin, demo, garage, evidence, mobile_pairing):
         app.include_router(r.router)
 
     @app.get("/api/health", tags=["system"])
