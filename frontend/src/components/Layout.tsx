@@ -71,7 +71,7 @@ export function alertIcon(severity: string) {
 }
 
 export function AppLayout() {
-  const { user, logout, publicDemo } = useAuth();
+  const { user, logout, publicDemo, developmentMode } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [drawer, setDrawer] = useState(false);
@@ -174,7 +174,7 @@ export function AppLayout() {
             </div>
           </div>
           <div className="topbar-right" ref={topRef}>
-            <span className="demo-chip" title="All records in this application are DEMO data.">{publicDemo ? "PUBLIC DEMO · READ ONLY" : "DEMO DATA"}</span>
+            <span className="demo-chip" title="All records in this application are DEMO data.">{publicDemo ? "PUBLIC DEMO · READ ONLY" : developmentMode ? "DEVELOPMENT · ISOLATED DATA" : "DEMO DATA"}</span>
             <div className="topbar-date">
               <Icon name="calendar" size={19} />
               <span>{headerDate(now)}</span>
@@ -226,7 +226,7 @@ export function AppLayout() {
                   <button className="prof-item" onClick={() => { setProfileOpen(false); navigate('/administration'); }}>
                     <Icon name="gear" size={16} /> Administration
                   </button>
-                  {!publicDemo && <button className="prof-item danger" onClick={() => { logout(); navigate('/login'); }}>
+                  {!publicDemo && !developmentMode && <button className="prof-item danger" onClick={() => { logout(); navigate('/login'); }}>
                     <Icon name="logout" size={16} /> Sign out
                   </button>}
                 </div>
