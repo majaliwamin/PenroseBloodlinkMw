@@ -19,8 +19,19 @@ function contains(x:number,y:number,pts:Point[]){
   }
   return inside;
 }
-interface Props extends ModelOptions {parts?:Assembly;camera:Camera;setCamera:(c:Camera|((c:Camera)=>Camera))=>void;selected:PartId|null;onSelect:(id:PartId)=>void;wireframe:boolean}
-export function DroneViewport({parts,camera,setCamera,selected,onSelect,wireframe,explode,cutaway,isolate,hidden}:Props){
+export interface FlightPose {x:number;y:number;altitude:number;heading:number;pitch:number;roll:number}
+interface Props extends ModelOptions {parts?:Assembly;camera:Camera;setCamera:(c:Camera|((c:Camera)=>Camera))=>void;selected:PartId|null;onSelect:(id:PartId)=>void;wireframe:boolean;flightPose?:FlightPose}
+function applyFlightPose(v:Vec,pose:FlightPose):Vec{
+  const roll=pose.roll*Math.PI/180,pitch=pose.pitch*Math.PI/180,yaw=pose.heading*Math.PI/180;
+  const rx=v[0]*Math.cos(roll)-v[1]*Math.sin(roll);
+  const ry=v[0]*Math.sin(roll)+v[1]*Math.cos(roll);
+  const py=ry*Math.cos(pitch)-v[2]*Math.sin(pitch);
+  const pz=ry*Math.sin(pitch)+v[2]*Math.cos(pitch);
+  const hx=rx*Math.cos(yaw)-pz*Math.sin(yaw);
+  const hz=rx*Math.sin(yaw)+pz*Math.cos(yaw);
+  return [hx+pose.x*.12,py+pose.altitude*.035,hz+pose.y*.12];
+}
+export function DroneViewport({parts,camera,setCamera,selected,onSelect,wireframe,explode,cutaway,isolate,hidden,flightPose}:Props){
   const ref=useRef<HTMLCanvasElement>(null);
   const drawn=useRef<Drawn[]>([]);
   const drag=useRef<{id:number;x:number;y:number;sx:number;sy:number}|null>(null);
@@ -72,7 +83,7 @@ export function DroneViewport({parts,camera,setCamera,selected,onSelect,wirefram
     }
     ctx.lineJoin='round';
     const sorted=model.map(face=>{
-      const points=face.points.map(project);return {face,points,depth:points.reduce((s,p)=>s+p[2],0)/points.length};
+      const points=face.points.map(v=>project(flightPose?applyFlightPose(v,flightPose):v));return {face,points,depth:points.reduce((s,p)=>s+p[2],0)/points.length};
     }).sort((a,b)=>a.depth-b.depth);
     drawn.current=sorted;
     const light=norm([-.4,.8,.6]);
@@ -91,7 +102,7 @@ export function DroneViewport({parts,camera,setCamera,selected,onSelect,wirefram
       const [x,y]=rotate(axis,camera.yaw,camera.pitch);
       ctx.strokeStyle=color;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(...origin as [number,number]);ctx.lineTo(origin[0]+x*23,origin[1]-y*23);ctx.stroke();ctx.fillStyle=color;ctx.font='11px system-ui';ctx.fillText(name,origin[0]+x*29-3,origin[1]-y*29+3);
     }
-  },[model,camera,size,selected,wireframe,explode]);
+  },[model,camera,size,selected,wireframe,explode,flightPose]);
   function pointerDown(e:PointerEvent<HTMLCanvasElement>){
     if(e.button!==0||drag.current)return;
     e.currentTarget.focus({preventScroll:true});e.currentTarget.setPointerCapture(e.pointerId);
