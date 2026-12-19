@@ -25,7 +25,7 @@ interface FleetResponse {
 const STATUS_TONE: Record<string, string> = { IN_FLIGHT: 'ok', CHARGING: 'warn', STANDBY: 'info', MAINTENANCE: 'crit' };
 
 export function AircraftPage() {
-  const { user } = useAuth();
+  const { user, publicDemo } = useAuth();
   const canManage = hasRole(user, ['aviation_operator', 'admin']);
   const { data, loading, error, reload } = useApi<FleetResponse>('/aircraft');
   const [toast, setToast] = useState<{ msg: string; tone: 'info' | 'error' | 'ok' } | null>(null);
@@ -122,7 +122,7 @@ export function AircraftPage() {
 
               <div className="btn-row">
                 {canManage && <button className="btn btn-sm" onClick={() => setMaintaining(a)}>Log maintenance</button>}
-                <button className="btn btn-sm" onClick={() => setAdvisoryFor(a)}>Supervisor advisory</button>
+                {!publicDemo && <button className="btn btn-sm" onClick={() => setAdvisoryFor(a)}>Supervisor advisory</button>}
                 {canManage && <button className="btn btn-sm" disabled={busy} onClick={() => tryCommand(a)}><Icon name="lock" size={13} /> Real command (blocked)</button>}
                 {canManage && (
                   <>

@@ -115,7 +115,7 @@ function MissionModal({ detail, loading, error, onClose, onChanged, notify }: {
   detail: MissionDetail | null; loading: boolean; error: string; onClose: () => void;
   onChanged: () => void; notify: (msg: string, tone?: 'info' | 'error' | 'ok') => void;
 }) {
-  const { user } = useAuth();
+  const { user, publicDemo } = useAuth();
   const [busy, setBusy] = useState(false);
   const [advisory, setAdvisory] = useState('');
   const [manifestOpen, setManifestOpen] = useState(false);
@@ -171,7 +171,7 @@ function MissionModal({ detail, loading, error, onClose, onChanged, notify }: {
 
       <div className="detail-grid">
         <div>
-          <div className="action-title">Actions</div>
+          <div className="action-title">{publicDemo ? "Read-only mission details" : "Actions"}</div>
           <div className="btn-row">
             {detail.status === 'PLANNED' && canApprove && (
               <button className="btn btn-primary" disabled={busy} onClick={() => act(() => apiPost(`/missions/${ref}/approve`), `${ref} approved.`)}>Approve mission</button>
@@ -197,26 +197,26 @@ function MissionModal({ detail, loading, error, onClose, onChanged, notify }: {
             )}
           </div>
 
-          <div className="btn-row real-launch-row">
+          {!publicDemo && <div className="btn-row real-launch-row">
             <button className="btn btn-locked" disabled={busy} title="Real flight commands are disabled"
               onClick={() => act(() => apiPost(`/missions/${ref}/launch`), '')}>
               <Icon name="lock" size={14} /> Real launch (blocked)
             </button>
             <span className="hint">Always refused with REAL_FLIGHT_OPS_DISABLED.</span>
-          </div>
+          </div>}
 
           {manifestOpen && editable && (
             <ManifestEditor detail={detail} onSaved={() => { setManifestOpen(false); notify('Payload manifest saved. Units reserved.'); onChanged(); }} notify={notify} />
           )}
 
-          <div className="action-box">
+          {!publicDemo && <div className="action-box">
             <div className="action-title">Pilot advisory <span className="tag-demo">recorded only · not sent</span></div>
             <div className="inline-form">
               <input className="input" value={advisory} onChange={(e) => setAdvisory(e.target.value)} maxLength={300} placeholder="Message for the human pilot…" />
               <button className="btn btn-sm" disabled={busy || advisory.trim().length < 3}
                 onClick={() => act(async () => { await apiPost(`/missions/${ref}/advisory`, { message: advisory }); setAdvisory(''); }, 'Advisory recorded. It was not sent to any aircraft.')}>Record</button>
             </div>
-          </div>
+          </div>}
 
           <dl className="kv">
             <dt>Created</dt><dd>{dateTime(detail.created_at)}</dd>

@@ -139,6 +139,13 @@ def get_current_user(
     creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
     db: Session = Depends(get_db),
 ) -> User:
+    if AUTH_MODE == "public_demo":
+        # Never accept privileged bearer tokens or cookies in anonymous mode.
+        if request.method not in {"GET", "HEAD", "OPTIONS"}:
+            raise HTTPException(status_code=403, detail="Public DEMO is read-only.")
+        return User(id="public-demo-visitor", username="visitor", display_name="Visitor",
+                    title="Public DEMO · Read-only", role=ROLE_AUDITOR, active=1, initials="V",
+                    hospital_id=None, password_hash="", token_version=0, created_at="")
     bearer_token = creds.credentials if creds and creds.credentials else None
     cookie_token = request.cookies.get("blmw_session")
     using_cookie = bearer_token is None and cookie_token is not None

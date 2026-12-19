@@ -14,4 +14,6 @@ COPY backend/ /app/backend/
 COPY --from=frontend /app/frontend/dist /app/frontend/dist
 WORKDIR /app/backend
 EXPOSE 8000
+# An explicit opt-in public DEMO uses the isolated, read-only app startup.
+ENTRYPOINT ["python", "/app/backend/container_entrypoint.py"]
 CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

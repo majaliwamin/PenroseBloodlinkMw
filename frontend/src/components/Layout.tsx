@@ -69,7 +69,7 @@ export function alertIcon(severity: string) {
 }
 
 export function AppLayout() {
-  const { user, logout } = useAuth();
+  const { user, logout, publicDemo } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [drawer, setDrawer] = useState(false);
@@ -115,7 +115,7 @@ export function AppLayout() {
 
   const openAlert = async (a: AlertRow) => {
     setBellOpen(false);
-    if (!a.read) {
+    if (!publicDemo && !a.read) {
       try {
         await apiPost(`/alerts/${a.id}/read`);
         alertsApi.reload();
@@ -172,7 +172,7 @@ export function AppLayout() {
             </div>
           </div>
           <div className="topbar-right" ref={topRef}>
-            <span className="demo-chip" title="All records in this application are DEMO data.">DEMO DATA</span>
+            <span className="demo-chip" title="All records in this application are DEMO data.">{publicDemo ? "PUBLIC DEMO · READ ONLY" : "DEMO DATA"}</span>
             <div className="topbar-date">
               <Icon name="calendar" size={19} />
               <span>{headerDate(now)}</span>
@@ -187,7 +187,7 @@ export function AppLayout() {
                 <div className="popover bell-pop" role="menu">
                   <div className="pop-head">
                     <strong>Alerts &amp; Notifications</strong>
-                    <button className="link-btn" onClick={readAll} disabled={unread === 0}>Mark all read</button>
+                    {!publicDemo && <button className="link-btn" onClick={readAll} disabled={unread === 0}>Mark all read</button>}
                   </div>
                   <div className="pop-list">
                     {alertsApi.loading && <div className="pop-empty">Loading…</div>}
@@ -224,9 +224,9 @@ export function AppLayout() {
                   <button className="prof-item" onClick={() => { setProfileOpen(false); navigate('/administration'); }}>
                     <Icon name="gear" size={16} /> Administration
                   </button>
-                  <button className="prof-item danger" onClick={() => { logout(); navigate('/login'); }}>
+                  {!publicDemo && <button className="prof-item danger" onClick={() => { logout(); navigate('/login'); }}>
                     <Icon name="logout" size={16} /> Sign out
-                  </button>
+                  </button>}
                 </div>
               )}
             </div>

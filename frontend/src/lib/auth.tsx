@@ -4,6 +4,7 @@ import { apiGet, apiPost, setToken, type AuthOptions, type User } from './api';
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
+  publicDemo: boolean;
   login: (username: string, password: string) => Promise<void>;
   logout: () => void;
 }
@@ -13,8 +14,10 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [publicDemo, setPublicDemo] = useState(false);
 
   const logout = useCallback(() => {
+    if (publicDemo) return;
     if (user) {
       void apiPost('/auth/logout', {}).catch((error: unknown) => {
         console.warn('Server-side logout failed; clearing this browser session locally.', error);
@@ -22,13 +25,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     setToken(null);
     setUser(null);
-  }, [user]);
+  }, [user, publicDemo]);
 
   useEffect(() => {
     let alive = true;
     apiGet<AuthOptions>('/auth/options')
       .then((options) => {
-        if (options.auth_mode === 'oidc') setToken(null);
+        if (alive) setPublicDemo(options.auth_mode === 'public_demo');
+        if (options.auth_mode !== 'local') setToken(null);
         return apiGet<User>('/auth/me');
       })
       .then((u) => {
@@ -63,7 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(res.user);
   }, []);
 
-  const value = useMemo(() => ({ user, loading, login, logout }), [user, loading, login, logout]);
+  const value = useMemo(() => ({ user, loading, publicDemo, login, logout }), [user, loading, publicDemo, login, logout]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
