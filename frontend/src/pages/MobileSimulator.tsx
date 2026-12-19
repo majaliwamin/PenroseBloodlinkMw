@@ -27,7 +27,7 @@ const mapGeometry = (points: TrackPoint[], zoom = 15) => {
   const project=(lat:number,lon:number)=>({x:(lon+180)/360*world,y:(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*world});
   const center=project(centerLat,centerLon), left=Math.floor(center.x/size)-1, top=Math.floor(center.y/size)-1;
   const xy=points.map(p=>{const q=project(p.latitude,p.longitude);return {x:q.x-left*size,y:q.y-top*size};});
-  return {tiles:Array.from({length:9},(_,i)=>({x:(left+i%3)*size,y:(top+Math.floor(i/3))*size,z:zoom,tx:left+i%3,ty:top+Math.floor(i/3)})),xy};
+  return {tiles:Array.from({length:9},(_,i)=>({x:(i%3)*size,y:Math.floor(i/3)*size,z:zoom,tx:left+i%3,ty:top+Math.floor(i/3)})),xy};
 };
 
 type PairSession = { pair_id: string; expires_in_seconds: number; connect_url: string; qr_svg_data: string };
