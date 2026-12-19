@@ -1,37 +1,81 @@
-import {type Solid,overlap} from './engineering';
-import {disks,type Disk} from './systems';
+import {materials} from './volume';
+import {type Solid} from './engineering';
+import {gap,disks,type Disk} from './systems';
 import type {Vec} from './model';
 
-export const extra={phase:0,station:0,drawing:'',revision:'',instrument:'',calibration:'',datums:'',feature:'',reviewer:'',report:''};
+export const extra={...materials,phase:0,station:6,drawing:'',revision:'',instrument:'',calibration:'',datums:'',feature:'',reviewer:'',report:''};
 export function turned(b:Solid,d:Disk,angle:number):Solid{
  const c=Math.cos(angle),s=Math.sin(angle);
  return {...b,ring:b.ring.map(([x,y,z])=>[d.x+c*(x-d.x)-s*(y-d.y),d.y+s*(x-d.x)+c*(y-d.y),z])};
 }
+// A separating axis at the midpoint certifies an entire interval when its
+// gap exceeds the maximum combined arc travel of any two vertices.
+export function firstContact(a:Solid,da:Disk,b:Solid,db:(Disk & {direction:number})|null,sign:number,phase:number,moving=true){
+ const z=a.ring[0][2],w=b.ring[0][2];
+ if(z-a.depth>w+1e-9||w-b.depth>z+1e-9)return null;
+ function at(t:number){
+   const left=turned(a,da,sign*t+(sign<0?phase:0));
+   const right=db?turned(b,db,db.direction*t+(db.direction<0?phase:0)):b;
+   let gap=-Infinity;
+   for(const shape of [left,right])shape.ring.forEach(([x,y],i)=>{
+     const [u,v]=shape.ring[(i+1)%shape.ring.length],length=Math.hypot(u-x,v-y);
+     if(!length)return;
+     const project=([p,q]:Vec)=>((y-v)*p+(u-x)*q)/length;
+     const A=left.ring.map(project),B=right.ring.map(project);
+     gap=Math.max(gap,Math.min(...A)-Math.max(...B),Math.min(...B)-Math.max(...A));
+   });
+   return gap;
+ }
+ const radius=(s:Solid,d:Disk)=>Math.max(...s.ring.map(([x,y])=>Math.hypot(x-d.x,y-d.y)));
+ const rate=radius(a,da)+(db?radius(b,db):0);
+ if(at(0)<=1e-9)return {lo:0,hi:0,confirmed:true};
+ if(!moving)return null;
+ let searches=0;
+ function search(lo:number,hi:number):{lo:number;hi:number;confirmed:boolean}|null{
+   const mid=(lo+hi)/2,g=at(mid);
+   if(g>rate*(hi-lo)/2+1e-9)return null;
+   if(hi-lo<1e-5||++searches>12000)return {lo,hi,confirmed:g<=0||at(hi)<=0};
+   return search(lo,mid)??search(mid,hi);
+ }
+ return search(0,2*Math.PI);
+}
 export function timeline(items:Solid[],rpm:number,phase:number){
  const ds=disks(items),p=items.filter(b=>b.group==='propellers');
- const fixed=items.filter(b=>b.group!=='propellers');
- const events=new Map<string,{first:number;count:number}>();
- const steps=rpm?360:1;
- for(let n=0;n<steps;n++){
-   const blades=ds.map((d,i)=>p.slice(3*i+1,3*i+3).map(b=>turned(b,d,(i%2?phase-n:n)*Math.PI/180)));
-   const mark=(key:string)=>{
-     const r=events.get(key)??{first:n,count:0};r.count++;events.set(key,r);
-   };
-   blades.forEach((pair,i)=>{
-     const groups=new Set<string>();
-     for(const b of fixed)if(pair.some(a=>overlap(a,b)))groups.add(b.group);
-     for(const g of groups)mark('Rotor '+(i+1)+' / '+g);
-     for(let j=i+1;j<blades.length;j++)if(pair.some(a=>blades[j].some(b=>overlap(a,b))))mark('Rotor '+(i+1)+' / Rotor '+(j+1));
-   });
- }
- return [...events].map(([pair,v])=>({pair,...v,ms:rpm?v.first*60000/(rpm*360):0}));
+ if(ds.length!==6)throw Error('Install the six propellers first.');
+ const events=new Map<string,{pair:string;ms:number;end:number;confirmed:boolean}>();
+ const factor=rpm?60000/(2*Math.PI*rpm):0;
+ ds.forEach((d,i)=>{
+   for(const a of p.slice(i*3+1,i*3+3)){
+     function check(b:Solid,name:string,other:(Disk & {direction:number})|null){
+       const pair='Rotor '+(i+1)+' / '+name;
+       const hit=firstContact(a,d,b,other,i%2?-1:1,phase*Math.PI/180,rpm>0);
+       if(hit&&hit.lo*factor<(events.get(pair)?.ms??Infinity))events.set(pair,{pair,ms:hit.lo*factor,end:hit.hi*factor,confirmed:hit.confirmed});
+     }
+     for(const b of items)if(b.group!=='propellers'&&gap(d,b)<=1e-8)check(b,b.group,null);
+     for(let j=i+1;j<ds.length;j++){
+       const o=ds[j];
+       if(Math.hypot(d.x-o.x,d.y-o.y)>d.r+o.r+1e-8)continue;
+       for(const b of p.slice(j*3+1,j*3+3))check(b,'Rotor '+(j+1),{...o,direction:j%2?-1:1});
+     }
+   }
+ });
+ return [...events.values()].sort((a,b)=>a.ms-b.ms);
 }
-// Local D3Q19 domain around one moving rotor. Link bounce-back includes wall velocity.
+// D3Q19 domain for one or six moving rotors. Link bounce-back includes wall velocity.
 export function bladeFlow(items:Solid[],station:number,rpm:number,steps:number,phase:number){
- const d=disks(items)[station];
+ const all=station===6,ds=disks(items),d=ds[all?0:station];
  if(!d||!rpm)throw Error('Install propellers and enter a positive RPM.');
- const blades=items.filter(b=>b.group==='propellers').slice(3*station+1,3*station+3);
- const N=49,Z=13,M=N*N*Z,H=24,h=d.r/18,omega=(station%2?-1:1)*.06/18;
+ const p=items.filter(b=>b.group==='propellers');
+ const rotors=all?ds:[d];
+ if(all&&ds.length!==6)throw Error('Six installed rotors required');
+ const N=all?65:49,Z=13,M=N*N*Z,H=(N-1)/2;
+ const cx=rotors.reduce((s,r)=>s+r.x,0)/rotors.length,cy=rotors.reduce((s,r)=>s+r.y,0)/rotors.length;
+ const h=Math.max(...rotors.map(r=>Math.max(Math.abs(r.x-cx),Math.abs(r.y-cy))+r.r))/(H-5);
+ const maxR=Math.max(...rotors.map(r=>r.r))/h;
+ if(all)steps=Math.ceil(2*Math.PI*maxR/.065)+1;
+ const omega=all?2*Math.PI/(steps-1):.06/maxR;
+ const centres=rotors.map((r,i)=>({x:H+(r.x-cx)/h,y:H+(r.y-cy)/h,sign:(all?i:station)%2?-1:1}));
+ const peaks:number[]=[];
  const mid=(d.lo+d.hi)/2;
  const dirs:Vec[]=[];
  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(let k=-1;k<=1;k++)if(i*i+j*j+k*k<=2)dirs.push([i,j,k]);
@@ -48,16 +92,24 @@ export function bladeFlow(items:Solid[],station:number,rpm:number,steps:number,p
  }
  for(let t=0;t<steps;t++){
    mask.fill(0);
-   for(const blade of blades){
-     const b=turned(blade,d,omega*t+(station%2?phase*Math.PI/180:0));
-     for(let x=5;x<N-5;x++)for(let y=5;y<N-5;y++){
-       const px=d.x+(x-H)*h,py=d.y+(y-H)*h;
+   for(let index=0;index<rotors.length;index++){
+     const d=rotors[index],centre=centres[index],base=3*(all?index:station);
+     const radius=Math.ceil(d.r/h)+1;
+     for(const blade of p.slice(base+1,base+3)){
+     const b=turned(blade,d,centre.sign*omega*t+(centre.sign<0?phase*Math.PI/180:0));
+     for(let x=Math.floor(centre.x)-radius;x<=centre.x+radius;x++)for(let y=Math.floor(centre.y)-radius;y<=centre.y+radius;y++){
+       const px=cx+(x-H)*h,py=cy+(y-H)*h;
        let inside=false;
        b.ring.forEach(([a,v],i)=>{
          const [u,w]=b.ring[(i+1)%b.ring.length];
          if((v>py)!==(w>py)&&px<a+(py-v)*(u-a)/(w-v))inside=!inside;
        });
-       if(inside)for(let z=0;z<Z;z++)if(Math.abs((z-6)*h)<= (d.hi-d.lo)/2)mask[x+N*(y+N*z)]=1;
+       if(inside)for(let z=0;z<Z;z++)if(Math.abs((z-6)*h)<= (d.hi-d.lo)/2){
+         const slot=x+N*(y+N*z);
+         if(mask[slot]&&mask[slot]!==index+1)throw Error('Rotor boundaries share a cell. Check blade clearance.');
+         mask[slot]=index+1;
+       }
+     }
      }
    }
    for(let p=0;p<M;p++){
@@ -65,20 +117,22 @@ export function bladeFlow(items:Solid[],station:number,rpm:number,steps:number,p
      if(mask[p]){out.set(weights,j);speed[p]=0;continue}
      let rho=0,u=0,v=0,w=0;
      for(let i=0;i<19;i++){
-       const q=neighbor[j+i],[a,b,c]=dirs[i];
-       const value=q<0?weights[i]:mask[q]?f[j+18-i]+6*weights[i]*omega*(b*x-a*y):f[q*19+i];
+       const q=neighbor[j+i],a=dirs[i][0],b=dirs[i][1],c=dirs[i][2];
+       const wall=q>=0&&mask[q]?centres[mask[q]-1]:undefined;
+       const value=q<0?weights[i]:wall?f[j+18-i]+6*weights[i]*omega*wall.sign*(b*(x+H-wall.x)-a*(y+H-wall.y)):f[q*19+i];
        out[j+i]=value;rho+=value;u+=a*value;v+=b*value;w+=c*value;
      }
      u/=rho;v/=rho;w/=rho;
      const sq=u*u+v*v+w*w;
      if(!Number.isFinite(sq)||sq>.25)throw Error('Unstable rotor solution');
-     speed[p]=Math.sqrt(sq)/.06;
+     speed[p]=Math.sqrt(sq)/(omega*maxR);
      for(let i=0;i<19;i++){
        const a=dirs[i][0]*u+dirs[i][1]*v+dirs[i][2]*w;
        out[j+i]+=(rho*weights[i]*(1+3*a+4.5*a*a-1.5*sq)-out[j+i])/.8;
      }
    }
+   if(t%Math.ceil((steps-1)/12)===0||t===steps-1)peaks.push(speed.reduce((a,b)=>Math.max(a,b),0));
    [f,out]=[out,f];
  }
- return {speed,mask,N,Z,h,mid,angle:omega*(steps-1)*180/Math.PI,ms:(steps-1)*Math.abs(omega)*60000/(2*Math.PI*rpm)};
+ return {peaks,steps,rotors:rotors.length,speed,mask,N,Z,h,mid,angle:omega*(steps-1)*180/Math.PI,ms:(steps-1)*Math.abs(omega)*60000/(2*Math.PI*rpm)};
 }
