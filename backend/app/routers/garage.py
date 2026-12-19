@@ -65,6 +65,15 @@ class Study(Strict):
 
 
 class SolverSettings(Strict):
+    rpm: float = Field(default=1200, ge=0, le=100000)
+    ct: float = Field(default=0.09, ge=0, le=2)
+    imbalance: float = Field(default=1, ge=0, le=10)
+    clearance: float = Field(default=1, ge=0, le=100000)
+    tx: float = Field(default=0, ge=-100000, le=100000)
+    ty: float = Field(default=0, ge=-100000, le=100000)
+    zone: float = Field(default=0.2, ge=0, le=100000)
+    guard: float = Field(default=0.01, ge=0, le=100000)
+    points: str = Field(default="", max_length=6000)
     grid: Literal[24, 32, 40]
     steps: Literal[80, 160, 320]
     elements: Literal[4, 8, 12, 24]

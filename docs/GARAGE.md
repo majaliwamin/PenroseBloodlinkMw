@@ -16,3 +16,12 @@ The Engineering studies panel uses the installed assembly independently of viewp
 - Beam FEA assembles cubic Hermite bending elements with clamped root, constant section and tip load. The mesh choices are checked against the analytical cantilever. The solver excludes assembly loads, shear, plasticity and joints.
 - Motion sweep checks continuous linear travel of one installed group against all other groups using separating-axis time intervals. Initial penetration counts, including designed joints. No rotational sweep or deformation.
 - Dimensions compares one CAD group envelope and a manually entered measurement with symmetric limits. A measurement interval straddling a limit is indeterminate. Drawing control, GD&T, calibrated metrology, process capability and manufacturing release remain external.
+
+## Rotor, frame and inspection studies
+
+The additional tabs persist their inputs with the project revision. Previous revisions receive illustrative defaults and no measurement rows. Use synthetic data on shared demo accounts.
+
+- Rotor airflow derives disk diameters from transformed blade tips. With n in revolutions per second and D in metres it estimates T = Ct ρ n² D⁴ and ideal hover induced velocity sqrt(T/(2ρA)). The independent disks assume a common coefficient and RPM. No spinning mesh, measured propeller map, ground effect or interacting wake solution is provided.
+- Frame stress solves 36 free degrees of freedom for an idealized six-spoke grillage with a clamped centre, closed hexagonal ring and six arms. Bending and torsional stiffness couple vertical displacements and rotations. All sections and loads use Structural stress settings. The ring radius follows the frame envelope, but the topology is idealized. Reported stresses are end bending stresses only. Excludes local joint stress, fatigue, buckling and dynamic flight loads.
+- Rotor clearance checks full-turn cylindrical blade envelopes against installed polygonal prisms and other envelopes. Contact is possible at zero distance. Relative phase, blade flex, and timing are excluded.
+- GD&T checks the diameter required to contain entered section centres around one specified nominal axis. Input data must be prealigned to the specified datum frame. The uncertainty applies to the diameter result. This is a sampled RFS position screen only. No standard compliance, calibrated inspection, datum construction, surface fitting or manufacturing certification is implied.

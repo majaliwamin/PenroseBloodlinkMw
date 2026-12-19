@@ -38,8 +38,8 @@ export function useLaboratory(id:string, reviews:Design['reviews'], replace:(r:D
     try{
       const d=row?await apiGet<Design>('/garage/'+row.project+'/'+row.revision):{parts:standard(),scenario:example,reviews:{}};
       const name=row?.title??'New design';
-      configure(d.config??options);setStudy(d.study??defaults);setParts(d.parts);setScenario(d.scenario);replace(d.reviews);setTitle(name);setBase(row??null);
-      setSaved(row?JSON.stringify({title:name,design:{parts:d.parts,scenario:d.scenario,reviews:d.reviews,study:d.study??defaults,config:d.config??options}}):'');status(row?'Opened revision '+row.revision:'New draft');
+      configure({...options,...d.config});setStudy(d.study??defaults);setParts(d.parts);setScenario(d.scenario);replace(d.reviews);setTitle(name);setBase(row??null);
+      setSaved(row?JSON.stringify({title:name,design:{parts:d.parts,scenario:d.scenario,reviews:d.reviews,study:d.study??defaults,config:{...options,...d.config}}}):'');status(row?'Opened revision '+row.revision:'New draft');
     }catch(e){status(errorMessage(e))}finally{setBusy(false)}
   }
   const bar=<section className="card lab-bar">
