@@ -4,7 +4,7 @@ import { useAuth, hasRole } from '../lib/auth';
 import { apiPost, apiPatch, errorMessage } from '../lib/api';
 import { dateTime, dateOnly, statusLabel, PRODUCT_LABELS, PRODUCT_SHORT } from '../lib/format';
 import { Icon } from '../components/Icons';
-import { Banner, Card, EmptyState, ErrorState, Field, Loading, Modal, StatusPill, Toast } from '../components/ui';
+import { Card, EmptyState, ErrorState, Field, Loading, Modal, StatusPill, Toast } from '../components/ui';
 
 interface Unit {
   id: string; unit_code: string; product: string; product_label: string; blood_group: string; volume_ml: number;
@@ -72,10 +72,7 @@ export function BloodInventoryPage() {
   };
 
   return (
-    <div className="page">
-      <Banner tone="demo">Blood unit records are <strong>DEMO data</strong>. The application never determines blood compatibility or patient matching.</Banner>
-
-      {data && (
+    <div className="page">{data && (
         <div className="stat-row">
           <div className="stat"><span>Available (network)</span><strong>{data.summary.available_network}</strong><em>units</em></div>
           <div className="stat"><span>At central blood bank</span><strong>{data.summary.available_bank}</strong><em>released bank stock</em></div>
