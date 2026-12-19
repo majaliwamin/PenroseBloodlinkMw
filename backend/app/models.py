@@ -132,6 +132,11 @@ class Aircraft(Base):
     battery_health_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
     max_payload_g: Mapped[float | None] = mapped_column(Float, nullable=True)
     max_range_km: Mapped[float | None] = mapped_column(Float, nullable=True)
+    registration_evidence_ref: Mapped[str] = mapped_column(Text, default="")
+    approval_evidence_ref: Mapped[str] = mapped_column(Text, default="")
+    maintenance_evidence_ref: Mapped[str] = mapped_column(Text, default="")
+    battery_health_evidence_ref: Mapped[str] = mapped_column(Text, default="")
+    payload_limit_evidence_ref: Mapped[str] = mapped_column(Text, default="")
 
 
 class Compartment(Base):
