@@ -1,0 +1,46 @@
+# Penrose BloodlinkMw — implementation and validation status
+
+This document separates software features from physical, clinical and aviation validation. A database flag, simulated reading or passing automated test is not proof that a physical system is safe.
+
+## Implemented in the software foundation
+
+- Explicit isolated development mode and inventory-detail hospital scoping (see PR #25).
+- Additive migration 007 for blood donation/component provenance, screening and QC status, blood-bank release records, aircraft evidence references, sensor identity/calibration metadata, sensor sequence/timestamps, custody events, hardware-device registry, temperature excursion records and mission readiness assessments.
+- Blood-bank quality metadata endpoint: `PATCH /api/inventory/{unit_ref}/quality`.
+- Controlled blood-bank release endpoint: `POST /api/inventory/{unit_ref}/release`. It requires screening PASS and QC PASS or NOT_APPLICABLE, an AVAILABLE unit and a future expiry. Compatibility testing and bedside transfusion authorisation remain separate.
+- Mission manifest assignment now requires a recorded blood-bank release.
+- Synthetic seeded units are explicitly labelled as released demo fixtures; newly registered units are NOT_RELEASED until the workflow is completed.
+- Custody evidence endpoints: `POST /api/evidence/custody` and `GET /api/evidence/custody/{unit_ref}`.
+- Simulated hardware-device registry: `POST /api/evidence/devices` and `GET /api/evidence/devices`. Hardware registration is deliberately blocked until authenticated device credentials and commissioning evidence exist.
+- Mission readiness evidence endpoints: `POST /api/evidence/missions/{mission_ref}/readiness` and `GET /api/evidence/missions/{mission_ref}/readiness`.
+- Readiness checks distinguish PASS, FAIL and NOT_VERIFIED. The report is explicitly non-authorising and cannot approve dispatch or flight.
+- Read-only hardware adapter dataclasses carry device sequence, timestamp, firmware, calibration, battery-health and payload-lock evidence fields.
+
+## Not physically integrated or validated
+
+The following require real equipment, authenticated device communications, documented engineering limits and witnessed tests:
+
+- Actual drone/autopilot, GPS, battery-management and telemetry links.
+- Physical carrier, independent compartment control, insulation, thermal mapping, vibration/shock testing and power endurance.
+- Temperature sensor calibration certificates and authenticated sensor readings.
+- Platelet agitator operation, speed/continuity monitoring and fault alarms.
+- Payload mass, centre of gravity, structural attachment and secure-lock testing.
+- Weather, airspace, route-risk and communications/lost-link evidence.
+- Clinical approval of product-specific transport profiles, excursion limits, permitted transit duration and disposition.
+- Regulatory approval, aircraft registration, airworthiness, operator licensing and flight authorisation.
+- Predictive AI training on validated, representative operational datasets.
+
+## Safety boundaries
+
+- Real flight commands remain blocked.
+- Real blood transport remains disabled.
+- Simulated and demo readings must never be presented as physical measurements.
+- A readiness assessment is not an aviation clearance, clinical release, product-compatibility decision or permission to launch.
+- Temperature excursions remain subject to transfusion-service review; software must not automatically declare affected components safe.
+- Clinical thresholds must be configured only after approval by the responsible transfusion service and relevant standards/regulatory authority.
+
+## API behaviour
+
+All new evidence records are append-oriented and include actor/time references. Evidence JSON is retained as supplied structured metadata; integrations must add signature/authentication, device identity verification, replay protection and schema validation before accepting live hardware data.
+
+The readiness API intentionally returns NOT_VERIFIED for requirements without verifiable source evidence. A missing evidence source is not treated as a successful check.
