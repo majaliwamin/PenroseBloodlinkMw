@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useApi } from '../lib/useApi';
 import { apiPost, errorMessage } from '../lib/api';
 import { dateTime } from '../lib/format';
@@ -49,7 +49,7 @@ export function EvidenceCenterPage() {
     finally { setBusy(false); }
   };
 
-  const registerDevice = async (e: React.FormEvent) => {
+  const registerDevice = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     try {
@@ -85,7 +85,7 @@ export function EvidenceCenterPage() {
       </Banner>
 
       <div className="grid-2">
-        <Card title="Mission readiness assessment" subtitle="PASS / FAIL / NOT VERIFIED — evidence review only">
+        <Card title="Mission readiness assessment">
           {missionsApi.loading && !missionsApi.data && <Loading />}
           {missionsApi.error && !missionsApi.data && <ErrorState message={missionsApi.error} onRetry={missionsApi.reload} />}
           <div className="form-grid">
@@ -120,7 +120,7 @@ export function EvidenceCenterPage() {
           )}
         </Card>
 
-        <Card title="Registered hardware devices" subtitle="Metadata registry; physical integration is not activated"
+        <Card title="Registered hardware devices"
           actions={<button className="btn btn-sm" onClick={devicesApi.reload}><Icon name="refresh" size={14} /> Refresh</button>}>
           {devicesApi.loading && !devicesApi.data && <Loading />}
           {devicesApi.error && !devicesApi.data && <ErrorState message={devicesApi.error} onRetry={devicesApi.reload} />}
@@ -143,7 +143,7 @@ export function EvidenceCenterPage() {
         </Card>
       </div>
 
-      <Card title="Blood-unit custody event" subtitle="Append a handover, seal or receipt event to a unit's traceability history">
+      <Card title="Blood-unit custody event">
         <form className="form-grid" onSubmit={recordCustody}>
           <label className="field"><span>Blood unit reference</span><input required value={unitRef} onChange={(e) => setUnitRef(e.target.value)} placeholder="Enter unit code" /></label>
           <label className="field"><span>Event</span><select value={eventType} onChange={(e) => setEventType(e.target.value)}>{['PACKED','SEALED','RELEASED_TO_COURIER','HANDOVER_AT_DESTINATION','SEAL_VERIFIED','TEMPERATURE_REVIEWED','RECEIVED','REJECTED_AT_RECEIPT'].map(x => <option key={x} value={x}>{x.replaceAll('_',' ')}</option>)}</select></label>
