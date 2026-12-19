@@ -228,7 +228,7 @@ export function MobileSimulatorPage() {
 
   return <div className="page mobile-sim-page">
     <div className="page-heading"><div><h2>Mobile Field Simulator</h2><p>Use this phone as a portable GPS, altitude and movement sensor source for field testing.</p></div><span className="sim-chip">PHONE SENSOR MODE</span></div>
-    <div className="sim-notice"><strong>Experimental field measurements</strong><span>GPS altitude is an estimate above mean sea level. Barometric altitude is not available on most mobile browsers. These readings are not aircraft navigation or flight-clearance instruments.</span></div>
+    <div className="sim-notice"><strong>Experimental ground-relative measurements</strong><span>Displayed height is GPS altitude minus terrain elevation from a 90 m digital elevation model. Terrain height is approximate and may not represent the exact surface, building, canopy or obstacle beneath the phone. These readings are not aircraft navigation or flight-clearance instruments.</span></div>
     <section className="sim-toolbar">
       <div><span className={watchId.current != null ? 'sim-live-dot active' : 'sim-live-dot'} /> <strong>{gpsStatus}</strong><small>Keep this page open and the screen awake while collecting data.</small></div>
       <div className="sim-actions"><button className="btn btn-primary" onClick={startSensors} disabled={watchId.current != null}>Connect phone sensors</button><button className="btn" onClick={stopSensors} disabled={watchId.current == null}>Disconnect</button></div>
@@ -241,7 +241,7 @@ export function MobileSimulatorPage() {
         <div className="sim-pair-info">
           <div className="sim-actions"><button className="btn btn-primary" onClick={createPhonePairing} disabled={pairBusy}>{pairBusy ? 'Generating…' : 'Generate phone QR code'}</button><button className="btn" onClick={revokePhonePairing} disabled={!pair}>Revoke connection</button></div>
           {pair && <p className="sim-pair-hint">Scan within {Math.ceil(pair.expires_in_seconds / 60)} minutes. The code is single-use. Phone pairing expires after 8 hours or when revoked.</p>}
-          {pairStatus?.connected && <div className="sim-pair-readings"><strong>{pairStatus.device_label || 'Mobile device'} · {pairStatus.sample_count} received samples</strong>{pairStatus.latest && <span>GPS {Number(pairStatus.latest.latitude).toFixed(6)}, {Number(pairStatus.latest.longitude).toFixed(6)} · Altitude {pairStatus.latest.altitude_m == null ? '—' : Number(pairStatus.latest.altitude_m).toFixed(1) + ' m'}</span>}</div>}
+          {pairStatus?.connected && <div className="sim-pair-readings"><strong>{pairStatus.device_label || 'Mobile device'} · {pairStatus.sample_count} received samples</strong>{pairStatus.latest && <span>GPS {Number(pairStatus.latest.latitude).toFixed(6)}, {Number(pairStatus.latest.longitude).toFixed(6)} · Height AGL {latestHeightAgl == null ? 'calculating terrain…' : latestHeightAgl.toFixed(1) + ' m'}</span>}</div>}
           {pairError && <p className="sim-error">{pairError}</p>}
           <p className="sim-pair-hint">The phone must open the QR link over the same reachable application origin. For GPS permission, use the deployed HTTPS app or a properly configured HTTPS development address. Pairing only transfers sensor estimates; it cannot issue aircraft commands.</p>
         </div>
