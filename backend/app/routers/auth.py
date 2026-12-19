@@ -1,3 +1,4 @@
+import os
 import hashlib
 import hmac
 import secrets
@@ -93,7 +94,7 @@ def user_public(u: User, db: Session | None = None) -> dict:
 
 @router.post("/login")
 def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
-    if AUTH_MODE != "local":
+    if AUTH_MODE not in {"local", "hybrid_demo"}:
         raise HTTPException(status_code=403, detail="Password sign-in is disabled in this mode.")
     ip = request.client.host if request.client else "unknown"
     fingerprint = _ip_fingerprint(ip)
@@ -101,7 +102,12 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     if _attempt_count(db, fingerprint, now) >= LOGIN_RATE_LIMIT_ATTEMPTS:
         raise HTTPException(status_code=429, detail="Too many failed login attempts. Try again later.")
     u = db.query(User).filter(User.username == body.username.strip().lower()).first()
-    if not u or not verify_password(body.password, u.password_hash):
+    valid = bool(u and verify_password(body.password, u.password_hash)) if AUTH_MODE == "local" else False
+    if AUTH_MODE == "hybrid_demo" and u:
+        key = {"admin": "BLOODLINK_ADMIN_PASSWORD", "dr.majaliwa": "BLOODLINK_DIRECTOR_PASSWORD"}.get(u.username)
+        expected = os.environ.get(key, "") if key else ""
+        valid = bool(len(expected) >= 16 and hmac.compare_digest(body.password.encode(), expected.encode()))
+    if not valid:
         _record_failed_login(db, fingerprint, now)
         raise HTTPException(status_code=401, detail="Invalid username or password.")
     if not u.active:
