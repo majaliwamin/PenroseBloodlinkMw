@@ -153,6 +153,10 @@ def get_current_user(
         raise HTTPException(status_code=401, detail="Bearer-token sign-in is disabled.")
     token = bearer_token or cookie_token
     if not token:
+        if AUTH_MODE == "hybrid_demo" and request.method in {"GET", "HEAD", "OPTIONS"}:
+            return User(id="public-demo-visitor", username="visitor", display_name="Visitor",
+                        title="Public DEMO · Read-only", role=ROLE_AUDITOR, active=1, initials="V",
+                        hospital_id=None, password_hash="", token_version=0, created_at="")
         raise HTTPException(status_code=401, detail="Authentication required.")
     if using_cookie and request.method not in {"GET", "HEAD", "OPTIONS"}:
         csrf_cookie = request.cookies.get("blmw_csrf", "")
@@ -167,6 +171,9 @@ def get_current_user(
         raise HTTPException(status_code=401, detail="User account is not active.")
     if int(payload.get("ver", 0)) != user.token_version:
         raise HTTPException(status_code=401, detail="Session has been revoked. Sign in again.")
+    if AUTH_MODE == "hybrid_demo" and request.method not in {"GET", "HEAD", "OPTIONS"}:
+        if user.username not in {"dr.majaliwa", "admin"} and request.url.path != "/api/auth/logout":
+            raise HTTPException(status_code=403, detail="Editing is restricted to designated accounts.")
     return user
 
 
