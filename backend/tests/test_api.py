@@ -797,3 +797,47 @@ def test_compartment_calibration_requires_documentary_evidence(client):
     assert updated.status_code == 200, updated.text
     assert updated.json()["calibration_status"] == "VALID"
     assert updated.json()["calibration_certificate"] == "CAL-CERT-TEST-001"
+
+
+# ------------------------------------------------------------------ mobile phone pairing
+def test_mobile_phone_pairing_relays_sensor_telemetry_to_authenticated_dashboard(client):
+    from urllib.parse import parse_qs, urlsplit
+
+    dashboard_headers = auth(client, "dr.majaliwa")
+    created = client.post("/api/mobile-pairing/create", headers=dashboard_headers)
+    assert created.status_code == 200, created.text
+    body = created.json()
+    assert body["qr_svg_data"].startswith("data:image/svg+xml;base64,")
+    code = parse_qs(urlsplit(body["connect_url"]).fragment)["code"][0]
+
+    connected = client.post("/api/mobile-pairing/connect", json={
+        "pairing_code": code, "device_label": "Android field phone",
+    })
+    assert connected.status_code == 200, connected.text
+    phone_token = connected.json()["device_token"]
+    phone_headers = {"Authorization": f"Bearer {phone_token}"}
+
+    sample = {
+        "latitude": -15.7861, "longitude": 35.0058, "altitude_m": 1024.5,
+        "horizontal_accuracy_m": 6.0, "vertical_accuracy_m": 12.0,
+        "speed_mps": 1.2, "gps_heading_deg": 90.0, "device_heading_deg": 88.0,
+        "pitch_deg": 2.0, "roll_deg": -1.0, "captured_at_ms": 1797700000000,
+    }
+    sent = client.post("/api/mobile-pairing/telemetry", json=sample, headers=phone_headers)
+    assert sent.status_code == 200, sent.text
+
+    status = client.get(f"/api/mobile-pairing/{body['pair_id']}", headers=dashboard_headers)
+    assert status.status_code == 200
+    assert status.json()["connected"] is True
+    assert status.json()["device_label"] == "Android field phone"
+    assert status.json()["latest"]["latitude"] == sample["latitude"]
+    assert status.json()["sample_count"] == 1
+
+    reused = client.post("/api/mobile-pairing/connect", json={"pairing_code": code})
+    assert reused.status_code == 410
+    assert client.post("/api/mobile-pairing/telemetry", json=sample).status_code == 401
+
+
+def test_mobile_pairing_dashboard_endpoints_require_authentication(client):
+    assert client.post("/api/mobile-pairing/create").status_code == 401
+    assert client.get("/api/mobile-pairing/not-a-session").status_code == 401
