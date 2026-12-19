@@ -64,7 +64,23 @@ class Study(Strict):
     yieldMPa: float = Field(ge=0.0001, le=100000)
 
 
+class SolverSettings(Strict):
+    grid: Literal[24, 32, 40]
+    steps: Literal[80, 160, 320]
+    elements: Literal[4, 8, 12, 24]
+    group: int = Field(ge=0, lt=len(PARTS))
+    axis: int = Field(ge=0, le=2)
+    dx: float = Field(ge=-100000, le=100000)
+    dy: float = Field(ge=-100000, le=100000)
+    dz: float = Field(ge=-100000, le=100000)
+    nominal: float = Field(ge=0, le=100000)
+    tolerance: float = Field(ge=0, le=100000)
+    reading: float = Field(ge=0, le=100000)
+    uncertainty: float = Field(ge=0, le=100000)
+
+
 class Design(Strict):
+    config: SolverSettings | None = None
     study: Study | None = None
     parts: dict[str, Component]
     scenario: Scenario
