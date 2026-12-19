@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useApi } from '../lib/useApi';
 import { useAuth, hasRole } from '../lib/auth';
 import { apiPost, apiPatch, errorMessage } from '../lib/api';
