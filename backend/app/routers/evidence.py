@@ -169,18 +169,19 @@ def _mission_readiness(db: Session, mission: m.Mission) -> list[dict]:
             _check("payload_limits", "NOT_VERIFIED", "No aircraft payload limits are recorded."),
         ])
     else:
-        checks.append(_check("aircraft_registration", "PASS" if aircraft.registration_number else "NOT_VERIFIED",
-                             "Registration number recorded." if aircraft.registration_number else "Registration evidence is missing."))
-        checks.append(_check("aircraft_approval", "PASS" if aircraft.approval_status == "VERIFIED" else "NOT_VERIFIED",
-                             f"Approval status is {aircraft.approval_status}; documentary approval must be checked independently."))
-        checks.append(_check("aircraft_maintenance", "PASS" if aircraft.maintenance_status == "SERVICEABLE" else "NOT_VERIFIED",
-                             f"Maintenance status is {aircraft.maintenance_status}."))
-        checks.append(_check("battery_reserve", "PASS" if aircraft.battery_pct >= 30 else "FAIL",
-                             f"Recorded battery is {aircraft.battery_pct}%; existing software reserve is 30%."))
-        checks.append(_check("battery_health", "PASS" if aircraft.battery_health_pct is not None and aircraft.battery_health_pct >= 0 else "NOT_VERIFIED",
-                             "Battery health value recorded; engineering acceptance limits remain to be approved." if aircraft.battery_health_pct is not None else "Battery health evidence is missing."))
-        checks.append(_check("payload_limits", "PASS" if aircraft.max_payload_g is not None and aircraft.max_payload_g > 0 else "NOT_VERIFIED",
-                             "Maximum payload is recorded, but actual carrier plus payload mass is not measured by this software." if aircraft.max_payload_g else "Aircraft payload limit is missing."))
+        checks.append(_check("aircraft_registration", "PASS" if aircraft.registration_number and aircraft.registration_evidence_ref else "NOT_VERIFIED",
+                             "Registration reference recorded; authority verification remains independent." if aircraft.registration_number and aircraft.registration_evidence_ref else "Registration number or documentary evidence reference is missing."))
+        checks.append(_check("aircraft_approval", "PASS" if aircraft.approval_status == "VERIFIED" and aircraft.approval_evidence_ref else "NOT_VERIFIED",
+                             f"Approval status is {aircraft.approval_status}; an approval evidence reference is also required and authority verification remains independent."))
+        checks.append(_check("aircraft_maintenance", "PASS" if aircraft.maintenance_status == "SERVICEABLE" and aircraft.maintenance_evidence_ref else "NOT_VERIFIED",
+                             f"Maintenance status is {aircraft.maintenance_status}; documentary release-to-service evidence is required."))
+        battery_is_live = aircraft.adapter != "demo" and bool(aircraft.last_seen)
+        checks.append(_check("battery_reserve", "PASS" if battery_is_live and aircraft.battery_pct >= 30 else "FAIL" if battery_is_live and aircraft.battery_pct < 30 else "NOT_VERIFIED",
+                             f"Recorded battery is {aircraft.battery_pct}%; the existing 30% software threshold is not a validated flight reserve."))
+        checks.append(_check("battery_health", "NOT_VERIFIED",
+                             "Battery health requires calibrated test evidence and an approved acceptance limit; a stored percentage alone is insufficient."))
+        checks.append(_check("payload_limits", "NOT_VERIFIED",
+                             "Aircraft limit and actual loaded carrier mass, centre of gravity and mounting evidence must be independently measured and reviewed."))
     links = db.query(m.MissionUnit).filter(m.MissionUnit.mission_id == mission.id).all()
     checks.append(_check("manifest", "PASS" if links else "FAIL", f"{len(links)} unit(s) linked to manifest."))
     if aircraft:
@@ -194,18 +195,20 @@ def _mission_readiness(db: Session, mission: m.Mission) -> list[dict]:
     now = datetime.now(timezone.utc)
     for comp in used_comps:
         label = f"sensor_{comp.code}"
-        checks.append(_check(f"{label}_connected", "PASS" if comp.sensor_connected else "FAIL",
-                             "Sensor connection flag is active." if comp.sensor_connected else "Sensor reports disconnected."))
-        reading_at = parse_iso(comp.last_reading_at)
-        checks.append(_check(f"{label}_freshness", "PASS" if reading_at and (now - reading_at).total_seconds() <= 300 else "NOT_VERIFIED",
-                             "Reading timestamp is within the 5-minute software freshness window." if reading_at and (now - reading_at).total_seconds() <= 300 else "A recent sensor reading is not verified. The 5-minute window is a software heartbeat only, not a clinical validation limit."))
-        checks.append(_check(f"{label}_calibration", "PASS" if comp.calibration_status == "VALID" and comp.calibration_due_at and parse_iso(comp.calibration_due_at) and parse_iso(comp.calibration_due_at) > now else "NOT_VERIFIED",
-                             "Calibration record is current." if comp.calibration_status == "VALID" and comp.calibration_due_at and parse_iso(comp.calibration_due_at) and parse_iso(comp.calibration_due_at) > now else "Current calibration certificate/status is not verified."))
+        latest = db.query(m.CompartmentReading).filter(m.CompartmentReading.compartment_id == comp.id).order_by(m.CompartmentReading.at.desc()).first()
+        hardware_sample = bool(latest and latest.source not in {"demo", "simulation"} and latest.sensor_sequence is not None and latest.device_timestamp)
+        checks.append(_check(f"{label}_connected", "PASS" if comp.sensor_connected and hardware_sample else "FAIL" if not comp.sensor_connected else "NOT_VERIFIED",
+                             "Sensor has a non-demo sequenced sample." if comp.sensor_connected and hardware_sample else "Sensor reports disconnected." if not comp.sensor_connected else "Only a demo or unverified sensor sample is available."))
+        reading_at = parse_iso(latest.server_received_at or latest.at) if latest else None
+        checks.append(_check(f"{label}_freshness", "PASS" if hardware_sample and reading_at and (now - reading_at).total_seconds() <= 300 else "NOT_VERIFIED",
+                             "Hardware sample is within the 5-minute software heartbeat window." if hardware_sample and reading_at and (now - reading_at).total_seconds() <= 300 else "A fresh, sequenced physical sensor sample is not verified; 5 minutes is a software heartbeat, not a clinical excursion limit."))
+        checks.append(_check(f"{label}_calibration", "PASS" if comp.calibration_status == "VALID" and comp.calibration_certificate and comp.calibration_due_at and parse_iso(comp.calibration_due_at) and parse_iso(comp.calibration_due_at) > now else "NOT_VERIFIED",
+                             "Calibration certificate reference and due date are recorded; independent certificate verification remains required." if comp.calibration_status == "VALID" and comp.calibration_certificate and comp.calibration_due_at and parse_iso(comp.calibration_due_at) and parse_iso(comp.calibration_due_at) > now else "Current calibration certificate/status is not verified."))
         if comp.product == "PLATELETS":
-            checks.append(_check(f"{label}_agitation", "PASS" if comp.agitation_status == "OPERATIONAL" else "NOT_VERIFIED",
-                                 f"Platelet agitation status is {comp.agitation_status}; physical operation has not been independently proven."))
-        checks.append(_check(f"{label}_power", "PASS" if comp.power_status == "OPERATIONAL" else "NOT_VERIFIED",
-                             f"Compartment power status is {comp.power_status}."))
+            checks.append(_check(f"{label}_agitation", "NOT_VERIFIED",
+                                 f"Recorded agitation status is {comp.agitation_status}; physical agitation performance and alarm response require instrumented validation."))
+        checks.append(_check(f"{label}_power", "NOT_VERIFIED",
+                             f"Recorded power status is {comp.power_status}; independent power-failure and endurance tests are required."))
     for missing in ("weather", "airspace_authorisation", "route_risk_assessment", "communications_contingency",
                     "payload_mass_and_centre_of_gravity", "carrier_lock_and_seal"):
         checks.append(_check(missing, "NOT_VERIFIED", "Required evidence is not represented by a verified data source in this release."))
