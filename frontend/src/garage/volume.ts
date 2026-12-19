@@ -1,8 +1,14 @@
 import {bounds} from './numerical';
 import type {Solid,Study} from './engineering';
 // Voxelized assembly with compliant interfaces. Six linear tetrahedra share a cube diagonal.
-export const materials={armE:45,caseE:3,motorE:110,joint:50000,support:0,pad:10000};
+export const materials={frameNu:.3,armNu:.28,motorNu:.31,caseNu:.35,bolt:0,boltE:200,areaNode:2,grip:8,boltNu:.3,armE:45,caseE:3,motorE:110,joint:50000,support:0,pad:10000};
+export function jointRates(c:typeof materials){
+ const axial=1000*c.boltE*c.areaNode/c.grip;
+ const shear=axial/(2*(1+c.boltNu));
+ return c.bolt?[shear,shear,axial]:[c.joint,c.joint,c.joint];
+}
 export function volume(items:Solid[],s:Study,c=materials){
+ const rates=jointRates(c);
  const solids=items.filter(a=>a.group!=='propellers');
  if(!solids.some(a=>a.group==='frame')||!solids.some(a=>a.group==='motors'))throw Error('Install frame and motors first.');
  const {lo,size}=bounds(solids),h=Math.max(...size)/32;
@@ -33,7 +39,7 @@ export function volume(items:Solid[],s:Study,c=materials){
  const classes=(g:string)=>g==='arms'||g==='landing'?1:g==='motors'?2:g==='frame'?0:3;
  const stiffness=[s.modulus,c.armE,c.motorE,c.caseE];
  const templatesByMaterial=stiffness.map((mod,index)=>{
- const nu=[.3,.28,.31,.35][index],E=mod*1000,mu=E/(2*(1+nu)),lambda=E*nu/((1+nu)*(1-2*nu));
+ const nu=[c.frameNu,c.armNu,c.motorNu,c.caseNu][index],E=mod*1000,mu=E/(2*(1+nu)),lambda=E*nu/((1+nu)*(1-2*nu));
  const axes=[1,64,4096];
  const templates=[];
  for(let a=0;a<3;a++)for(let b=0;b<3;b++)if(a!==b){
@@ -85,7 +91,7 @@ export function volume(items:Solid[],s:Study,c=materials){
  for(const i of loaded)r[i*3+2]=6*s.force/loaded.size;
  for(const {d,t} of elements)for(let j=0;j<12;j++)diag[d[j]]+=t.K[j*13];
  for(const [i,j] of links.values())for(let a=0;a<3;a++){
-   diag[3*i+a]+=c.joint;diag[3*j+a]+=c.joint;
+   diag[3*i+a]+=rates[a];diag[3*j+a]+=rates[a];
  }
  for(const i of pads)for(let a=0;a<3;a++)diag[3*i+a]+=c.pad;
  let rz=0;
@@ -99,7 +105,7 @@ export function volume(items:Solid[],s:Study,c=materials){
      q[d[j]]+=v;
    }
    for(const [i,j] of links.values())for(let a=0;a<3;a++){
-     const f=c.joint*(p[3*i+a]-p[3*j+a]);
+     const f=rates[a]*(p[3*i+a]-p[3*j+a]);
      q[3*i+a]+=f;q[3*j+a]-=f;
    }
    for(const i of pads)for(let a=0;a<3;a++)q[3*i+a]+=c.pad*p[3*i+a];

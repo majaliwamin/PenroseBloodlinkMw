@@ -1,3 +1,4 @@
+import {section,hover} from './blade';
 import {materials} from './volume';
 import {type Solid} from './engineering';
 import {gap,disks,type Disk} from './systems';
@@ -72,8 +73,14 @@ export function bladeFlow(items:Solid[],station:number,rpm:number,steps:number,p
  const cx=rotors.reduce((s,r)=>s+r.x,0)/rotors.length,cy=rotors.reduce((s,r)=>s+r.y,0)/rotors.length;
  const h=Math.max(...rotors.map(r=>Math.max(Math.abs(r.x-cx),Math.abs(r.y-cy))+r.r))/(H-5);
  const maxR=Math.max(...rotors.map(r=>r.r))/h;
- if(all)steps=Math.ceil(2*Math.PI*maxR/.065)+1;
- const omega=all?2*Math.PI/(steps-1):.06/maxR;
+ const R=d.r/Math.hypot(1,.13),load=hover(R,rpm,1.225);
+ if(load.tip>100)throw Error('Tip speed above 100 m/s. Reduce RPM for this low-speed model.');
+ // Bound lattice Mach number and compute physical speed from actual angular advance.
+ const target=.03+.035*Math.min(1,load.tip/25);
+ if(all)steps=Math.ceil(2*Math.PI*maxR/target)+1;
+ const omega=all?2*Math.PI/(steps-1):target/maxR;
+ const scale=h/1000*rpm*Math.PI/(30*omega);
+ const inflow=load.induced/scale;
  const centres=rotors.map((r,i)=>({x:H+(r.x-cx)/h,y:H+(r.y-cy)/h,sign:(all?i:station)%2?-1:1}));
  const peaks:number[]=[];
  const mid=(d.lo+d.hi)/2;
@@ -99,12 +106,14 @@ export function bladeFlow(items:Solid[],station:number,rpm:number,steps:number,p
      const b=turned(blade,d,centre.sign*omega*t+(centre.sign<0?phase*Math.PI/180:0));
      for(let x=Math.floor(centre.x)-radius;x<=centre.x+radius;x++)for(let y=Math.floor(centre.y)-radius;y<=centre.y+radius;y++){
        const px=cx+(x-H)*h,py=cy+(y-H)*h;
-       let inside=false;
-       b.ring.forEach(([a,v],i)=>{
-         const [u,w]=b.ring[(i+1)%b.ring.length];
-         if((v>py)!==(w>py)&&px<a+(py-v)*(u-a)/(w-v))inside=!inside;
-       });
-       if(inside)for(let z=0;z<Z;z++)if(Math.abs((z-6)*h)<= (d.hi-d.lo)/2){
+       const dx=(b.ring[3][0]-b.ring[0][0])/(.92*R),dy=(b.ring[3][1]-b.ring[0][1])/(.92*R);
+       const r=((px-d.x)*dx+(py-d.y)*dy)/R;
+       if(r<.08||r>1)continue;
+       const {pitch,chord}=section(r),tangent=centre.sign*((py-d.y)*dx-(px-d.x)*dy);
+       if(Math.abs(tangent)>.5*R*chord*Math.cos(pitch))continue;
+       // Resolve the local pitched mean surface to the nearest lattice layer.
+       const z=6+Math.round(tangent*Math.tan(pitch)/h);
+       if(z>=0&&z<Z){
          const slot=x+N*(y+N*z);
          if(mask[slot]&&mask[slot]!==index+1)throw Error('Rotor boundaries share a cell. Check blade clearance.');
          mask[slot]=index+1;
@@ -123,9 +132,11 @@ export function bladeFlow(items:Solid[],station:number,rpm:number,steps:number,p
        out[j+i]=value;rho+=value;u+=a*value;v+=b*value;w+=c*value;
      }
      u/=rho;v/=rho;w/=rho;
+     // Relax axial velocity toward hover inflow immediately below each disk.
+     if(Math.floor(p/(N*N))===4&&centres.some(o=>(x+H-o.x)**2+(y+H-o.y)**2<=(R/h)**2))w+=.12*(-inflow-w);
      const sq=u*u+v*v+w*w;
      if(!Number.isFinite(sq)||sq>.25)throw Error('Unstable rotor solution');
-     speed[p]=Math.sqrt(sq)/(omega*maxR);
+     speed[p]=Math.sqrt(sq)*scale;
      for(let i=0;i<19;i++){
        const a=dirs[i][0]*u+dirs[i][1]*v+dirs[i][2]*w;
        out[j+i]+=(rho*weights[i]*(1+3*a+4.5*a*a-1.5*sq)-out[j+i])/.8;
@@ -134,5 +145,5 @@ export function bladeFlow(items:Solid[],station:number,rpm:number,steps:number,p
    if(t%Math.ceil((steps-1)/12)===0||t===steps-1)peaks.push(speed.reduce((a,b)=>Math.max(a,b),0));
    [f,out]=[out,f];
  }
- return {peaks,steps,rotors:rotors.length,speed,mask,N,Z,h,mid,angle:omega*(steps-1)*180/Math.PI,ms:(steps-1)*Math.abs(omega)*60000/(2*Math.PI*rpm)};
+ return {tip:load.tip,peaks,steps,rotors:rotors.length,speed,mask,N,Z,h,mid,angle:omega*(steps-1)*180/Math.PI,ms:(steps-1)*Math.abs(omega)*60000/(2*Math.PI*rpm)};
 }

@@ -37,3 +37,26 @@ it('resolves elastic landing supports and changes compliance with joint stiffnes
  expect(Math.max(a.residual,b.residual)).toBeLessThan(1e-5);
  expect(a.tip).not.toBeCloseTo(b.tip,7);
 },60000);
+import {hover,loft} from './blade';
+import {jointRates} from './volume';
+it('exports twelve lofts and mirrors opposite blades',()=>{
+ const blades=bodies.filter(v=>v.sections);
+ expect(blades.length).toBe(12);
+ expect(loft(1)[0][0][1]).toBe(-loft(-1)[0][0][1]);
+ for(const b of blades)for(const [, ,z] of b.sections!.flat()){
+   expect(Math.abs(z-b.ring[0][2]+b.depth/2)).toBeLessThan(b.depth/2);
+ }
+});
+it('balances thrust with disk momentum and shaft work',()=>{
+ const a=hover(100,600,1.2),b=hover(100,1200,1.2);
+ expect(a.thrust).toBeGreaterThan(0);expect(a.torque).toBeGreaterThan(0);
+ expect(a.thrust).toBeCloseTo(2*1.2*Math.PI*.01*a.induced**2,8);
+ expect(b.thrust/a.thrust).toBeCloseTo(4);expect(b.torque/a.torque).toBeCloseTo(4);
+ expect(b.power/a.power).toBeCloseTo(8);expect(hover(100,0,1).power).toBe(0);
+ expect(bladeFlow(bodies,0,1200,10,0).peaks.at(-1)!).toBeGreaterThan(bladeFlow(bodies,0,600,10,0).peaks.at(-1)!);
+});
+it('uses axial and shear stiffness for fasteners',()=>{
+ const c={...materials,bolt:1};
+ expect(jointRates(c)[2]).toBe(50000);expect(jointRates(c)[0]).toBeCloseTo(50000/2.6);
+ expect(volume(bodies,defaults,c).residual).toBeLessThan(1e-5);
+},30000);

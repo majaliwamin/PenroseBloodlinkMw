@@ -1,3 +1,4 @@
+import {hover} from './blade';
 import {useMemo} from 'react';
 import {bounds} from './numerical';
 import {frame,disks,conflicts,rotor,gdt,type Settings} from './systems';
@@ -39,11 +40,18 @@ export function SystemsPanel({items,s,c,change,tab}:{items:Solid[];s:Study;c:Set
    {field('clearance','Flag gaps at or below (mm)')}
    <strong>{hits.length} clearance flags across {ds.length} rotors</strong>
    <div className="table-wrap"><table className="data-table"><thead><tr><th>Pair</th><th>Minimum envelope gap (mm)</th></tr></thead><tbody>{hits.map(h=><tr key={h.pair}><td>{h.pair}</td><td>{h.distance<1e-8?'Contact / overlap':fmt(h.distance)}</td></tr>)}</tbody></table></div></>;
- const results=ds.map(d=>rotor(d,c.rpm,c.ct,s.density));
+ const loads=ds.map(d=>hover(d.r/Math.hypot(1,.13),c.rpm,s.density));
+ const results=ds.map(d=>rotor({...d,r:d.r/Math.hypot(1,.13)},c.rpm,c.ct,s.density));
  return <><h3>Rotating propellers · ideal hover airflow</h3>
  <p>Independent actuator disks at {s.density} kg/m³. The example thrust coefficient uses revolutions per second and diameter. Replace it with measured data. No blade-resolved CFD, wake interaction or motor losses.</p>
  <div className="lab-fields">{field('rpm','Rotor speed (rpm)')}{field('ct','Thrust coefficient',0,2)}</div>
+ <h3>Twisted blades · hover estimates</h3>
+ <p>32° root to 9° tip · 12% symmetric sections · approximate lift and drag. Torque is per shaft. Opposite rotors turn in reverse.</p>
+ {loads.some(v=>v.tip>100)?<p role="alert">Tip speed above 100 m/s. Reduce RPM for this low-speed model.</p>:<>
+ <strong>Blade thrust {fmt(loads.reduce((a,v)=>a+v.thrust,0))} N · Shaft power {fmt(loads.reduce((a,v)=>a+v.power,0))} W</strong>
+ <div className="table-wrap"><table className="data-table"><thead><tr><th>Rotor</th><th>Tip (m/s)</th><th>Inflow (m/s)</th><th>Thrust (N)</th><th>Torque (N·m)</th></tr></thead><tbody>{loads.map((v,i)=><tr key={i}><td>{i+1}</td><td>{fmt(v.tip)}</td><td>{fmt(v.induced)}</td><td>{fmt(v.thrust)}</td><td>{fmt(v.torque)}</td></tr>)}</tbody></table></div></>}
+ <h3>Coefficient comparison</h3>
  <strong>Total ideal thrust {fmt(results.reduce((a,r)=>a+r.thrust,0))} N · Induced power {fmt(results.reduce((a,r)=>a+r.power,0))} W</strong>
  {hits.some(h=>h.distance<1e-8)&&<p role="alert">Rotor envelope contact detected. Review Rotor clearance.</p>}
- <div className="table-wrap"><table className="data-table"><thead><tr><th>Rotor</th><th>Diameter (mm)</th><th>Thrust (N)</th><th>Disk flow (m/s)</th><th>Far wake (m/s)</th></tr></thead><tbody>{results.map((r,i)=><tr key={i}><td>{i+1}</td><td>{fmt(2*ds[i].r)}</td><td>{fmt(r.thrust)}</td><td>{fmt(r.induced)}</td><td>{fmt(r.wake)}</td></tr>)}</tbody></table></div></>
+ <div className="table-wrap"><table className="data-table"><thead><tr><th>Rotor</th><th>Diameter (mm)</th><th>Thrust (N)</th><th>Disk flow (m/s)</th><th>Far wake (m/s)</th></tr></thead><tbody>{results.map((r,i)=><tr key={i}><td>{i+1}</td><td>{fmt(2*ds[i].r/Math.hypot(1,.13))}</td><td>{fmt(r.thrust)}</td><td>{fmt(r.induced)}</td><td>{fmt(r.wake)}</td></tr>)}</tbody></table></div></>
 }
