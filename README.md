@@ -79,6 +79,10 @@ has been deleted. Real-world safety gates remain disabled in all modes.
 
 Password for all DEMO accounts: `demo1234`.
 
+## Clinical and hardware evidence APIs
+
+The implementation status, software endpoints and outstanding physical-validation requirements are documented in [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md). The evidence API records blood-unit custody, device metadata and non-authorising mission readiness assessments. Blood-bank release is recorded separately from patient compatibility and bedside transfusion authorisation. Real hardware onboarding and flight commands remain blocked until their authentication, commissioning and independent validation requirements are met.
+
 ## Modules
 
 1. **Dashboard** — reference layout: 4 KPI cards, Live Tracking map, Cold-Chain Status, Blood Inventory table, Recent Missions, Alerts & Notifications.
