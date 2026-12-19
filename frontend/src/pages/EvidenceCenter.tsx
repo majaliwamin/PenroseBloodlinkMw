@@ -64,7 +64,7 @@ export function EvidenceCenterPage() {
     finally { setBusy(false); }
   };
 
-  const recordCustody = async (e: React.FormEvent) => {
+  const recordCustody = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     try {
