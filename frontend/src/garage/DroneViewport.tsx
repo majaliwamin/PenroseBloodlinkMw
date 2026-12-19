@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import type {KeyboardEvent,PointerEvent} from 'react';
-import {buildModel,clamp,cross,dot,norm,rotate,sub,type Face,type ModelOptions,type PartId,type Vec} from './model';
+import {transformModel,type Assembly,buildModel,clamp,cross,dot,norm,rotate,sub,type Face,type ModelOptions,type PartId,type Vec} from './model';
 
 export interface Camera {yaw:number;pitch:number;zoom:number}
 export const HOME_CAMERA:Camera={yaw:-.55,pitch:.53,zoom:1};
@@ -19,24 +19,24 @@ function contains(x:number,y:number,pts:Point[]){
   }
   return inside;
 }
-interface Props extends ModelOptions {camera:Camera;setCamera:(c:Camera|((c:Camera)=>Camera))=>void;selected:PartId|null;onSelect:(id:PartId)=>void;wireframe:boolean}
-export function DroneViewport({camera,setCamera,selected,onSelect,wireframe,explode,cutaway,isolate,hidden}:Props){
+interface Props extends ModelOptions {parts?:Assembly;camera:Camera;setCamera:(c:Camera|((c:Camera)=>Camera))=>void;selected:PartId|null;onSelect:(id:PartId)=>void;wireframe:boolean}
+export function DroneViewport({parts,camera,setCamera,selected,onSelect,wireframe,explode,cutaway,isolate,hidden}:Props){
   const ref=useRef<HTMLCanvasElement>(null);
   const drawn=useRef<Drawn[]>([]);
   const drag=useRef<{id:number;x:number;y:number;sx:number;sy:number}|null>(null);
   const [size,setSize]=useState({w:640,h:480});
   const [available,setAvailable]=useState(true);
   const model=useMemo(()=>{
-    const faces=buildModel({explode,cutaway,isolate,hidden});
+    const faces=transformModel(buildModel({explode,cutaway,isolate,hidden}),parts);
     // A closed shell should not reveal concealed electronics through depth-sorting
     // artifacts. Opening the shell, hiding it, or exploding the assembly reveals them.
-    if(cutaway||explode>0||isolate)return faces;
+    if(parts&&Object.values(parts).some(p=>!p.installed||p.scale!==1||p.x||p.y||p.z||p.angle)||cutaway||explode>0||isolate)return faces;
     return faces.filter(({part})=>{
       if(!hidden.includes('frame')&&(part==='controller'||part==='battery'))return false;
       if(!hidden.includes('carrier')&&(['rbc','platelets','sensors','agitation'] as PartId[]).includes(part))return false;
       return true;
     });
-  },[explode,cutaway,isolate,hidden]);
+  },[parts,explode,cutaway,isolate,hidden]);
   useEffect(()=>{
     const el=ref.current!;const observer=new ResizeObserver(()=>{const r=el.getBoundingClientRect();if(r.width&&r.height)setSize({w:r.width,h:r.height})});
     observer.observe(el);return ()=>observer.disconnect();

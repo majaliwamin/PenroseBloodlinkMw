@@ -1,0 +1,110 @@
+"""Append-only concept designs. No operational aircraft writes."""
+import json
+from typing import Literal
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+from ..database import get_db
+from ..models import Aircraft
+from ..security import get_current_user
+from ..utils import new_id, now_iso
+
+router = APIRouter(prefix="/api/garage", tags=["garage"])
+PARTS = set("frame arms motors propellers esc battery controller navigation landing carrier rbc platelets sensors agitation".split())
+
+
+def editor(user=Depends(get_current_user)):
+    if (user.username, user.role) not in {("admin", "admin"), ("dr.majaliwa", "control_director")}:
+        raise HTTPException(403, "Garage editor required")
+    return user
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class Component(Strict):
+    installed: bool
+    scale: float = Field(ge=.4, le=1.6)
+    x: float = Field(ge=-2, le=2)
+    y: float = Field(ge=-2, le=2)
+    z: float = Field(ge=-2, le=2)
+    angle: float = Field(ge=-180, le=180)
+    color: str = Field(pattern="^#[0-9a-fA-F]{6}$")
+    mass: float = Field(ge=0, le=100000)
+
+
+class Review(Strict):
+    checks: list[str] = Field(max_length=10)
+    notes: str = Field(max_length=1500)
+    disposition: Literal["Not reviewed", "Review noted", "Question raised"]
+
+
+class Scenario(Strict):
+    capacity: float = Field(gt=0, le=10000)
+    draw: float = Field(gt=0, le=10000)
+    duration: float = Field(gt=0, le=240)
+    payload: float = Field(ge=0, le=100000)
+
+
+class Design(Strict):
+    parts: dict[str, Component]
+    scenario: Scenario
+    reviews: dict[str, Review]
+
+
+class Save(Strict):
+    project: str = Field(default="", max_length=100)
+    base: int = Field(ge=0)
+    aircraft: str = Field(max_length=100)
+    title: str = Field(min_length=1, max_length=80)
+    design: Design
+
+
+@router.get("")
+def history(aircraft: str, db: Session = Depends(get_db), user=Depends(editor)):
+    return [dict(row) for row in db.execute(text(
+        "SELECT project, revision, title, saved, author FROM garage_revisions "
+        "WHERE aircraft=:a ORDER BY saved DESC, revision DESC"), {"a": aircraft}).mappings()]
+
+
+@router.get("/{project}/{revision}")
+def open_revision(project: str, revision: int, db: Session = Depends(get_db), user=Depends(editor)):
+    data = db.execute(text("SELECT snapshot FROM garage_revisions WHERE project=:p AND revision=:r"),
+                      {"p": project, "r": revision}).scalar()
+    if not data:
+        raise HTTPException(404, "Revision unavailable")
+    return json.loads(data)
+
+
+@router.post("")
+def save(body: Save, db: Session = Depends(get_db), user=Depends(editor)):
+    if (not body.title.strip() or set(body.design.parts) != PARTS or
+            not set(body.design.reviews) <= PARTS or not db.get(Aircraft, body.aircraft)):
+        raise HTTPException(422, "Invalid design or aircraft")
+    data = body.design.model_dump()
+    s = body.design.scenario
+    data["results"] = {"mass_g": s.payload + sum(c.mass for c in body.design.parts.values() if c.installed),
+                       "end_wh": max(0, s.capacity - s.duration * s.draw / 60),
+                       "missing": sorted(k for k, c in body.design.parts.items() if not c.installed)}
+    snapshot = json.dumps(data)
+    if len(snapshot.encode()) > 120000 or "\x00" in body.title:
+        raise HTTPException(422, "Invalid title or oversized design")
+    project = body.project or new_id("lab")
+    latest = db.execute(text("SELECT MAX(revision) FROM garage_revisions WHERE project=:p AND aircraft=:a"),
+                        {"p": project, "a": body.aircraft}).scalar()
+    if (body.project and latest is None) or body.base != (latest or 0):
+        raise HTTPException(409, "Revision changed. Reload history or save a copy.")
+    row = dict(project=project, revision=body.base + 1, aircraft=body.aircraft,
+               title=body.title.strip(), author=user.username, saved=now_iso())
+    try:
+        db.execute(text("INSERT INTO garage_revisions (project,revision,aircraft,title,author,saved,snapshot) "
+                        "VALUES (:project,:revision,:aircraft,:title,:author,:saved,:snapshot)"),
+                   {**row, "snapshot": snapshot})
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Concurrent save. Reload history or save a copy.")
+    return row
