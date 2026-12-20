@@ -91,9 +91,50 @@ describe('Shared 3D concept assembly integrity',()=>{
   h.setVisualEdits({});expect(mesh('landing-spring',1).visible).toBe(true);h.dispose();
  });
  it('provides stable identifiers for all modeled pieces and validates visual overrides',()=>{
-  const a=buildDrone(),b=buildDrone();expect(a.components.length).toBeGreaterThan(350);expect(new Set(a.components.map(c=>c.id)).size).toBe(a.components.length);expect(a.components.map(c=>c.id)).toEqual(b.components.map(c=>c.id));expect(a.components.filter(c=>c.kind==='assembly')).toHaveLength(24);
+  const a=buildDrone(),b=buildDrone();expect(a.components.length).toBeGreaterThan(350);expect(new Set(a.components.map(c=>c.id)).size).toBe(a.components.length);expect(a.components.map(c=>c.id)).toEqual(b.components.map(c=>c.id));expect(a.components.filter(c=>c.kind==='assembly'&&c.station!==undefined)).toHaveLength(24);expect(a.components.filter(c=>c.kind==='assembly').length).toBeGreaterThan(40);
+  const ids=new Set(a.components.map(c=>c.id));for(const c of a.components){if(c.parentId)expect(ids.has(c.parentId)).toBe(true);if(c.kind==='connection'){expect(ids.has(c.fromId!)).toBe(true);expect(ids.has(c.toId!)).toBe(true);}}
   const valid=patchVisual({},'motors:station-3',{installed:false});expect(cleanVisualEdits(JSON.parse(JSON.stringify(valid)))).toEqual(valid);
   expect(cleanVisualEdits({'bad key':visualDefault(), 'motors:station-4':{...visualDefault(),scale:NaN}})).toEqual({});
   expect(patchVisual(valid,'motors:station-3',{installed:true})).toEqual({});a.dispose();b.dispose();
+ });
+});
+
+describe('Service-access and enclosure model',()=>{
+ it('lifts separate covers, isolates independent motherboard and IMU, and reseats exactly',()=>{
+  const h=buildDrone();
+  const get=(id:string)=>h.detailTarget(id)!;
+  const roof=get('frame:module-roof'),pack=get('battery:module-cassette-cover'),imu=get('controller:module-imu');
+  const r0=roof.position.clone(),p0=pack.position.clone();
+  const closed={avionics:false,battery:false,esc:false,C1Lid:false,C2Lid:false};
+  expect(h.isServiceClosed()).toBe(true);
+  h.setAccess({...closed,avionics:true,battery:true,esc:true});for(let i=0;i<150;i++)h.update(.05);
+  expect(h.isServiceClosed()).toBe(false);expect(roof.position.y-r0.y).toBeCloseTo(.82,2);expect(pack.position.y-p0.y).toBeCloseTo(.34,2);
+  const before=imu.getWorldPosition(new THREE.Vector3());
+  h.setVisualEdits({'controller:module-motherboard':{...visualDefault(),x:.25}});
+  expect(imu.getWorldPosition(new THREE.Vector3()).x-before.x).toBeCloseTo(.25);
+  h.setVisualEdits({'controller:module-imu':{...visualDefault(),installed:false}});expect(visible(imu)).toBe(false);
+  h.setVisualEdits({});h.setAccess(closed);for(let i=0;i<180;i++)h.update(.05);
+  near(roof.position,r0);near(pack.position,p0);expect(h.isServiceClosed()).toBe(true);h.dispose();
+ });
+ it('opens independent payload drawers and lifts inner lids only after full extension; closes lid before sliding in',()=>{
+  const h=buildDrone();const closed={avionics:false,battery:false,esc:false,C1Lid:false,C2Lid:false};
+  const lid=h.detailTarget('rbc:module-lid')!,other=h.detailTarget('platelets:module-lid')!;
+  const base=lid.position.clone(),otherBase=other.position.clone();
+  h.setAccess({...closed,C1Lid:true});for(let i=0;i<100;i++)h.update(.05);near(lid.position,base);
+  h.setDrawers({C1:true,C2:false});for(let i=0;i<150;i++)h.update(.05);
+  expect(lid.position.y-base.y).toBeCloseTo(.46,2);near(other.position,otherBase);
+  const moving=lid.getWorldPosition(new THREE.Vector3());h.setDrawers({C1:false,C2:false});h.update(.05);expect(lid.getWorldPosition(new THREE.Vector3()).z).toBeCloseTo(moving.z,3);
+  h.setAccess(closed);for(let i=0;i<180;i++)h.update(.05);near(lid.position,base);expect(h.isServiceClosed()).toBe(true);
+  expect(h.components.filter(c=>c.label.startsWith('rbc side wall')).length).toBe(2);
+  h.dispose();
+ });
+ it('encloses each harness in a separately removable sleeve, exposes it in inspection, and disconnects with hosts',()=>{
+  const h=buildDrone();for(const c of h.connections){const sleeve=c.mesh.userData.sleeve as THREE.Mesh;expect(sleeve.visible).toBe(true);expect(sleeve.geometry.attributes.position.count).toBeGreaterThan(0);}
+  const c=h.connections.find(c=>c.id==='phase-link-1-0')!,sleeve=c.mesh.userData.sleeve as THREE.Mesh;
+  h.setViewMode('internal',.35);expect(sleeve.visible).toBe(false);expect(c.mesh.visible).toBe(true);
+  h.setViewMode('standard',.35);expect(sleeve.visible).toBe(true);
+  h.setVisualEdits({[sleeve.userData.component]:{...visualDefault(),installed:false}});expect(sleeve.visible).toBe(false);expect(c.mesh.visible).toBe(true);
+  h.setVisualEdits({'esc:station-1':{...visualDefault(),installed:false}});expect(sleeve.visible).toBe(false);expect(c.mesh.visible).toBe(false);
+  h.dispose();
  });
 });

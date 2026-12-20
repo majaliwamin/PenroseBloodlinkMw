@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiPost, apiGet, api } from '../lib/api';
 import { Garage3D } from '../garage/Garage3D';
+import {closedAccess} from '../garage/drone3d';
 import { HOME_CAMERA, type Camera } from '../garage/DroneViewport';
 import { PARTS, standard, clamp, type Assembly, type PartId } from '../garage/model';
 import { flight, type FlightSnapshot } from '../garage/flight';
@@ -33,7 +34,11 @@ const snapshotSignature=(s:FlightSnapshot)=>[s.phase,s.startupProgress.toFixed(2
 
 export function VirtualFlightPage(){
   const [garage,setGarage]=useState(loadGarageAssembly);
-  const missingCore=['frame','arms','esc','motors','propellers','battery','controller'].some(id=>!garage.parts[id as PartId].installed)||Object.entries(garage.visualEdits).some(([id,e])=>!e.installed&&/^(frame|arms|esc|motors|propellers|battery|controller):/.test(id));
+  const [access,setAccess]=useState(closedAccess);
+  const [drawers,setDrawers]=useState({C1:false,C2:false});
+  const serviceOpen=Object.values(access).some(Boolean)||Object.values(drawers).some(Boolean);
+  const [serviceClosed,setServiceClosed]=useState(true);
+  const missingCore=serviceOpen||!serviceClosed||['frame','arms','esc','motors','propellers','battery','controller'].some(id=>!garage.parts[id as PartId].installed)||Object.entries(garage.visualEdits).some(([id,e])=>!e.installed&&/^(frame|arms|esc|motors|propellers|battery|controller):/.test(id));
   useEffect(()=>{if(missingCore)flight.reset();},[missingCore]);
   const [camera,setCamera]=useState<Camera>(HOME_CAMERA);
   const [pair,setPair]=useState<PairSession|null>(null);
@@ -122,7 +127,7 @@ export function VirtualFlightPage(){
     <section className="vf-stage">
       <div className="vf-stage-top"><span>Penrose BloodlinkMw · 3D ENGINEERED MODEL</span><span>{garage.linked?'GARAGE ASSEMBLY LINKED':'STANDARD GARAGE ASSEMBLY'} · {snap.phaseLabel.toUpperCase()} · SIMULATION</span></div>
       <div className="vf-model">
-        <Garage3D parts={garage.parts} visualEdits={garage.visualEdits} camera={camera} setCamera={setCamera} selected={null} onSelect={(_id:PartId)=>{}} explode={0} cutaway={false} isolate={null} hidden={[]} wireframe={false} flightBound />
+        <Garage3D parts={garage.parts} visualEdits={garage.visualEdits} camera={camera} setCamera={setCamera} selected={null} onSelect={(_id:PartId)=>{}} explode={0} cutaway={false} isolate={null} hidden={[]} wireframe={false} drawers={drawers} onDrawersChange={setDrawers} access={access} onAccessChange={setAccess} serviceLocked={phase!=='OFF'} onServiceClosedChange={setServiceClosed} flightBound />
       </div>
       <div className="vf-model-caption"><span>{garage.linked?'Loaded from Garage session assembly':'Using the standard Garage Penrose BloodlinkMw assembly'} · Rotor animation is slowed for display</span><button onClick={refreshGarage}>Refresh Garage assembly</button></div>
       <div className="vf-hud"><div><small>ALTITUDE</small><b>{snap.altitudeM.toFixed(1)} <em>m</em></b></div><div><small>GROUND SPEED</small><b>{snap.speedMS.toFixed(1)} <em>m/s</em></b></div><div><small>HEADING</small><b>{snap.headingDeg.toFixed(0)}<em>°</em></b></div><div><small>PITCH / ROLL</small><b>{snap.pitchDeg.toFixed(0)}° / {snap.rollDeg.toFixed(0)}°</b></div><div><small>VERTICAL RATE</small><b>{snap.climbRateMS.toFixed(1)} <em>m/s</em></b></div><div><small>COLLECTIVE</small><b>{snap.manualMotors?'MANUAL':Math.round(snap.inputs.collective*100)}<em>{snap.manualMotors?'':'%'}</em></b></div></div>
@@ -140,7 +145,7 @@ export function VirtualFlightPage(){
         </div>
         <div className="vf-actions"><button onClick={release}>Release controls</button><button onClick={resetFlight}>Reset flight</button></div>
       </section>
-      <section className="vf-panel"><h3>Flight status</h3>{missingCore&&<p className="vf-warning" role="status">Core model components removed: restore the assembly before simulated startup or take-off.</p>}<div className="vf-stats"><div><span>Control input</span><b>{mode==='mobile'?(phoneUi.active?'Phone transmitter enabled':phoneUi.live?'Phone paired · disabled':'Awaiting mobile'):mode==='controller'?(controller.status.active?'Physical controller enabled':controller.pad?'Controller detected · disabled':'Awaiting controller'):'Keyboard / touch'}</b></div><div><span>Active inputs</span><b>{mode==='mobile'?(phoneUi.active?'Phone joystick channels':'None'):mode==='controller'?(controller.status.active?'Mapped joystick channels':'None'):keys.length?keys.join(', ').toUpperCase():'None'}</b></div><div><span>Garage assembly</span><b>{PARTS.filter(p=>garage.parts[p.id].installed).length} / {PARTS.length} component groups installed</b></div><div><span>Simulated battery</span><b>{snap.batteryPct.toFixed(0)}% (simulated)</b></div><div><span>Flight envelope</span><b>0–{snap.limits.maxAltitudeM} m · max {snap.limits.maxSpeedMS} m/s (simulated)</b></div><div><span>Startup gate</span><b>{phase==='OFF'?'Start motors first':phase==='STARTING'?'Startup running · take-off locked':'Take-off permitted'}</b></div></div>
+      <section className="vf-panel"><h3>Flight status</h3>{missingCore&&<p className="vf-warning" role="status">Core components removed or service access open: restore components and close all covers and drawers before startup or take-off.</p>}<div className="vf-stats"><div><span>Control input</span><b>{mode==='mobile'?(phoneUi.active?'Phone transmitter enabled':phoneUi.live?'Phone paired · disabled':'Awaiting mobile'):mode==='controller'?(controller.status.active?'Physical controller enabled':controller.pad?'Controller detected · disabled':'Awaiting controller'):'Keyboard / touch'}</b></div><div><span>Active inputs</span><b>{mode==='mobile'?(phoneUi.active?'Phone joystick channels':'None'):mode==='controller'?(controller.status.active?'Mapped joystick channels':'None'):keys.length?keys.join(', ').toUpperCase():'None'}</b></div><div><span>Garage assembly</span><b>{PARTS.filter(p=>garage.parts[p.id].installed).length} / {PARTS.length} component groups installed</b></div><div><span>Simulated battery</span><b>{snap.batteryPct.toFixed(0)}% (simulated)</b></div><div><span>Flight envelope</span><b>0–{snap.limits.maxAltitudeM} m · max {snap.limits.maxSpeedMS} m/s (simulated)</b></div><div><span>Startup gate</span><b>{phase==='OFF'?'Start motors first':phase==='STARTING'?'Startup running · take-off locked':'Take-off permitted'}</b></div></div>
         <details className="vf-settings"><summary>Flight model settings (simulated, configurable)</summary><div className="vf-motor-grid">
           <label>Max horizontal speed <b>{snap.limits.maxSpeedMS} m/s</b><input type="range" min="4" max="24" step="1" value={snap.limits.maxSpeedMS} onChange={e=>{flight.config.maxSpeedMS=Number(e.target.value);pushSnapshot();}}/></label>
           <label>Max altitude <b>{snap.limits.maxAltitudeM} m</b><input type="range" min="5" max="120" step="5" value={snap.limits.maxAltitudeM} onChange={e=>{flight.config.maxAltitudeM=Number(e.target.value);pushSnapshot();}}/></label>

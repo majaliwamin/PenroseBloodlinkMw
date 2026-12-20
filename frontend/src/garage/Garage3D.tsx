@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { buildDrone, GROUND_Y, type CompartmentDisplay, type DroneHandle, type ViewMode } from './drone3d';
+import { buildDrone, GROUND_Y, closedAccess, type ServiceAccess, type CompartmentDisplay, type DroneHandle, type ViewMode } from './drone3d';
 import { clamp, type Assembly, type ModelOptions, type PartId } from './model';
 import { acquireFlightTicker, flight, PHASE_LABEL } from './flight';
 import { HOME_CAMERA, type Camera } from './DroneViewport';
@@ -28,6 +28,11 @@ export interface Garage3DProps extends ModelOptions {
   viewMode?: ViewMode;
   section?: number;
   drawers?: { C1: boolean; C2: boolean };
+  onDrawersChange?:(drawers:{C1:boolean;C2:boolean})=>void;
+  access?:ServiceAccess;
+  onAccessChange?:(access:ServiceAccess)=>void;
+  serviceLocked?:boolean;
+  onServiceClosedChange?:(closed:boolean)=>void;
   compartments?: { C1?: CompartmentDisplay; C2?: CompartmentDisplay };
   /** Apply the shared virtual flight pose (altitude, attitude, position) and rotor animation to the model. */
   flightBound?: boolean;
@@ -270,7 +275,8 @@ export function Garage3D(props: Garage3DProps) {
     const io = new IntersectionObserver((entries) => { inView = entries.some((e) => e.isIntersecting); }, { threshold: 0.01 });
     io.observe(canvas);
     const releaseTicker = acquireFlightTicker(flight);
-    const applied: { mode: string; section: number; explode: number; wireframe: boolean; hidden: string; isolate: string | null; parts: Assembly | undefined; visualEdits:VisualEdits|undefined; drawers: string; compC1: string; compC2: string; displayAt: number } = { mode: '', section: -1, explode: -1, wireframe: false, hidden: '', isolate: '', parts: undefined, visualEdits:undefined, drawers: '', compC1: '', compC2: '', displayAt: -1 };
+    let lastServiceClosed:boolean|undefined;
+    const applied: { mode: string; section: number; explode: number; wireframe: boolean; hidden: string; isolate: string | null; parts: Assembly | undefined; visualEdits:VisualEdits|undefined; drawers: string; access:string; compC1: string; compC2: string; displayAt: number } = { mode: '', section: -1, explode: -1, wireframe: false, hidden: '', isolate: '', parts: undefined, visualEdits:undefined, drawers: '', access:'', compC1: '', compC2: '', displayAt: -1 };
     const rotors = new Array<number>(6).fill(0);
     const dirs = [1, -1, 1, -1, 1, -1];
     const tmpBox = new THREE.Box3();
@@ -323,12 +329,14 @@ export function Garage3D(props: Garage3DProps) {
         handle.setDrawers(drawers);
         applied.drawers = drawerKey;
       }
+      const access=p.access??closedAccess();const accessKey=JSON.stringify(access);if(applied.access!==accessKey){handle.setAccess(access);applied.access=accessKey;}
       const c1 = p.compartments?.C1; const c2 = p.compartments?.C2;
       const c1Key = c1 ? `${c1.text}|${c1.ok ? 1 : 0}` : '';
       const c2Key = c2 ? `${c2.text}|${c2.ok ? 1 : 0}` : '';
       if (c1 && applied.compC1 !== c1Key) { handle.setCompartmentDisplay('C1', c1); applied.compC1 = c1Key; }
       if (c2 && applied.compC2 !== c2Key) { handle.setCompartmentDisplay('C2', c2); applied.compC2 = c2Key; }
       handle.update(dt);
+      const serviceClosed=handle.isServiceClosed();if(serviceClosed!==lastServiceClosed){lastServiceClosed=serviceClosed;p.onServiceClosedChange?.(serviceClosed);}
 
       // shared flight state: rotors always follow the store; pose only in Flight Control
       const s = flight.getState();
@@ -410,7 +418,7 @@ export function Garage3D(props: Garage3DProps) {
   }, []);
 
   // Redraw at once when a view prop changes (mode, explode, camera, drawers, selection, flight pose).
-  const viewKey = JSON.stringify([props.viewMode, props.cutaway, props.explode, props.section ?? -1, props.wireframe, props.isolate, props.hidden, props.parts ? 1 : 0, props.drawers ?? null, props.compartments ?? null, props.flightBound ?? false]);
+  const viewKey = JSON.stringify([props.viewMode, props.cutaway, props.explode, props.section ?? -1, props.wireframe, props.isolate, props.hidden, props.parts ? 1 : 0, props.drawers ?? null, props.access??null, props.compartments ?? null, props.flightBound ?? false]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { redrawRef.current?.(); }, [viewKey, props.camera.yaw, props.camera.pitch, props.camera.zoom, props.selected]);
 
@@ -499,6 +507,19 @@ export function Garage3D(props: Garage3DProps) {
       {!available && <div className="garage-canvas-fallback">3D WebGL view unavailable in this browser. The component list, inspector and engineering review remain available.</div>}
       <div className="garage-scene-label"><span>Penrose BloodlinkMw</span><small>3D ENGINEERING MODEL · SIMULATION ONLY</small></div>
       <div className="garage-scene-hint">Drag to orbit · Scroll or pinch to zoom · Click a part</div>
+      {props.onAccessChange&&props.onDrawersChange&&<div className="garage-service-controls" aria-label="Service access controls">
+        <details><summary>Service access</summary><div className="garage-service-actions">
+          <button disabled={props.serviceLocked} aria-pressed={!!props.access?.avionics} onClick={()=>props.onAccessChange?.({...closedAccess(),...props.access,avionics:!props.access?.avionics,battery:false})}>{props.access?.avionics?'Close avionics roof':'Open avionics roof'}</button>
+          <button disabled={props.serviceLocked||!props.access?.avionics} aria-pressed={!!props.access?.battery} onClick={()=>props.onAccessChange?.({...closedAccess(),...props.access,battery:!props.access?.battery})}>{props.access?.battery?'Close battery case':'Open battery case'}</button>
+          <button disabled={props.serviceLocked} aria-pressed={!!props.access?.esc} onClick={()=>props.onAccessChange?.({...closedAccess(),...props.access,esc:!props.access?.esc})}>{props.access?.esc?'Close ESC / arm covers':'Open ESC / arm covers'}</button>
+          {(['C1','C2'] as const).map(code=><div className="garage-service-pair" key={code}>
+            <button disabled={props.serviceLocked} aria-pressed={!!props.drawers?.[code]} onClick={()=>{props.onDrawersChange?.({...{C1:false,C2:false},...props.drawers,[code]:!props.drawers?.[code]});if(props.drawers?.[code])props.onAccessChange?.({...closedAccess(),...props.access,[code+'Lid']:false});}}>{props.drawers?.[code]?'Close':'Open'} {code} drawer</button>
+            <button disabled={props.serviceLocked||!props.drawers?.[code]} aria-pressed={!!props.access?.[code==='C1'?'C1Lid':'C2Lid']} onClick={()=>{const key=code==='C1'?'C1Lid':'C2Lid';props.onAccessChange?.({...closedAccess(),...props.access,[key]:!props.access?.[key]});}}>{props.access?.[code==='C1'?'C1Lid':'C2Lid']?'Close':'Open'} {code} lid</button>
+          </div>)}
+          <button disabled={props.serviceLocked} onClick={()=>{props.onAccessChange?.(closedAccess());props.onDrawersChange?.({C1:false,C2:false});}}>Close all</button>
+          {props.serviceLocked&&<small>Service access requires stopped motors.</small>}
+        </div></details>
+      </div>}
       <button ref={fullscreenButton} type="button" className="garage3d-fullscreen-button" aria-label={expanded?'Exit fullscreen':'Expand viewport to fullscreen'} aria-pressed={expanded} title={expanded?'Exit fullscreen (Esc)':'Expand viewport to fullscreen'} onClick={()=>void toggleFullscreen()}>
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d={expanded?'M9 3v6H3 M15 3v6h6 M9 21v-6H3 M15 21v-6h6':'M9 3H3v6 M15 3h6v6 M3 15v6h6 M21 15v6h-6'}/>
