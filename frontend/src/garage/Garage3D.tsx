@@ -11,6 +11,8 @@ import { clamp, type Assembly, type ModelOptions, type PartId } from './model';
 import { acquireFlightTicker, flight, PHASE_LABEL } from './flight';
 import { HOME_CAMERA, type Camera } from './DroneViewport';
 import type {VisualComponent,VisualEdits} from './visualEdits';
+import './Garage3D.css';
+import {enterViewportFullscreen} from './viewportFullscreen';
 
 export interface Garage3DProps extends ModelOptions {
   parts?: Assembly;
@@ -59,6 +61,66 @@ function makeShadowTexture(): THREE.CanvasTexture {
 
 export function Garage3D(props: Garage3DProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const fullscreenButton = useRef<HTMLButtonElement>(null);
+  const [nativeFullscreen, setNativeFullscreen] = useState(false);
+  const [expandedFallback, setExpandedFallback] = useState(false);
+  const fullscreenBusy = useRef(false);
+  const mounted = useRef(false);
+  const expanded = nativeFullscreen || expandedFallback;
+
+  useEffect(() => {
+    mounted.current = true;
+    const sync = () => {
+      setNativeFullscreen(document.fullscreenElement === viewportRef.current);
+      requestAnimationFrame(() => redrawRef.current?.());
+    };
+    document.addEventListener('fullscreenchange', sync);
+    return () => {
+      mounted.current = false;
+      document.removeEventListener('fullscreenchange', sync);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!expandedFallback) return;
+    const oldOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const exit = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setExpandedFallback(false);
+        fullscreenButton.current?.focus({preventScroll:true});
+      }
+    };
+    document.addEventListener('keydown', exit);
+    return () => {
+      document.removeEventListener('keydown', exit);
+      document.body.style.overflow = oldOverflow;
+    };
+  }, [expandedFallback]);
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => redrawRef.current?.());
+    return () => cancelAnimationFrame(frame);
+  }, [expanded]);
+
+  const toggleFullscreen = async () => {
+    const viewport = viewportRef.current;
+    if (!viewport || fullscreenBusy.current) return;
+    if (expandedFallback) { setExpandedFallback(false); return; }
+    fullscreenBusy.current = true;
+    try {
+      if (document.fullscreenElement === viewport) {
+        try { await document.exitFullscreen(); } catch { /* Keep the active native state; browser Escape remains available. */ }
+      } else {
+        const result = await enterViewportFullscreen(viewport, document);
+        if (result==='fallback' && mounted.current) setExpandedFallback(true);
+      }
+    } finally {
+      fullscreenBusy.current = false;
+    }
+  };
   const propsRef = useRef(props);
   propsRef.current = props;
   const [available, setAvailable] = useState(true);
@@ -416,7 +478,13 @@ export function Garage3D(props: Garage3DProps) {
   };
 
   return (
-    <div className="garage-canvas-wrap garage3d-wrap">
+    <div ref={viewportRef} className={`garage-canvas-wrap garage3d-wrap${expandedFallback?' garage3d-expanded-fallback':''}`} onKeyDown={event=>{
+      if(expanded&&event.key==='Tab'){
+        event.preventDefault();
+        if(event.target===fullscreenButton.current)canvasRef.current?.focus({preventScroll:true});
+        else fullscreenButton.current?.focus({preventScroll:true});
+      }
+    }}>
       <canvas
         ref={canvasRef}
         tabIndex={0}
@@ -431,6 +499,12 @@ export function Garage3D(props: Garage3DProps) {
       {!available && <div className="garage-canvas-fallback">3D WebGL view unavailable in this browser. The component list, inspector and engineering review remain available.</div>}
       <div className="garage-scene-label"><span>MEDILIFT X2</span><small>3D ENGINEERING MODEL · SIMULATION ONLY</small></div>
       <div className="garage-scene-hint">Drag to orbit · Scroll or pinch to zoom · Click a part</div>
+      <button ref={fullscreenButton} type="button" className="garage3d-fullscreen-button" aria-label={expanded?'Exit fullscreen':'Expand viewport to fullscreen'} aria-pressed={expanded} title={expanded?'Exit fullscreen (Esc)':'Expand viewport to fullscreen'} onClick={()=>void toggleFullscreen()}>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d={expanded?'M9 3v6H3 M15 3v6h6 M9 21v-6H3 M15 21v-6h6':'M9 3H3v6 M15 3h6v6 M3 15v6h6 M21 15v6h-6'}/>
+        </svg>
+        <span>{expanded?'Exit fullscreen':'Fullscreen'}</span>
+      </button>
     </div>
   );
 }
