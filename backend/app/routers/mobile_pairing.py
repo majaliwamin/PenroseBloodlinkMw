@@ -124,7 +124,6 @@ def _device_session(authorization: str | None) -> tuple[str, dict]:
     raise HTTPException(status_code=401, detail="Phone pairing token expired or revoked.")
 
 
-@router.post("/telemetry")
 class ControlIn(BaseModel):
     pitch: float = Field(default=0, ge=-1, le=1)
     roll: float = Field(default=0, ge=-1, le=1)
@@ -157,6 +156,7 @@ def submit_control(body: ControlIn, authorization: str | None = Header(default=N
     return {"accepted": True, "received_at_ms": record["control_received_at_ms"]}
 
 
+@router.post("/telemetry")
 def submit_telemetry(body: TelemetryIn, authorization: str | None = Header(default=None)):
     pair_id, item = _device_session(authorization)
     record = body.model_dump()
