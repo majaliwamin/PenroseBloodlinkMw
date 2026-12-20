@@ -267,3 +267,43 @@ describe('Shared Garage flight simulator', () => {
     expect(new Set(motors.map((m) => m.position)).size).toBe(6);
   });
 });
+
+
+describe('Open-world practice flight',()=>{
+  it('travels beyond the old 60 m radius and can return, turn, hold and land',()=>{
+    const sim=flyingSim();
+    sim.setInputs({forward:1});run(sim,25);
+    let s=sim.snapshot();
+    expect(s.zM).toBeLessThan(-250);
+    const outbound=s.zM;
+    sim.setInputs({forward:-1});run(sim,12);
+    expect(sim.snapshot().zM).toBeGreaterThan(outbound+40);
+    sim.setInputs({forward:0,yaw:1});run(sim,1);
+    expect(sim.snapshot().headingDeg).toBeCloseTo(90,0);
+    sim.setInputs({yaw:0,forward:1});run(sim,10);
+    expect(sim.snapshot().xM).toBeGreaterThan(70);
+    sim.hover();run(sim,8);s=sim.snapshot();
+    expect(s.speedMS).toBeLessThan(.01);
+    expect(s.altitudeM).toBeGreaterThan(2.5);
+    const position=[s.xM,s.zM];
+    run(sim,5);
+    expect([sim.snapshot().xM,sim.snapshot().zM]).toEqual(position);
+    sim.requestLanding();run(sim,10);
+    expect(sim.snapshot().altitudeM).toBe(0);
+    expect(sim.snapshot().phase).toBe('READY');
+  });
+  it('allows endless battery practice without affecting normal simulation',()=>{
+    const sim=flyingSim();sim.config.unlimitedEndurance=true;
+    const battery=sim.snapshot().batteryPct;
+    sim.setInputs({forward:1});run(sim,7200,.1);
+    expect(sim.snapshot().batteryPct).toBe(battery);
+    expect(sim.snapshot().zM).toBeLessThan(-90000);
+    expect(sim.snapshot().phase).toBe('FLYING');
+    sim.config.unlimitedEndurance=false;
+    run(sim,60,.1);expect(sim.snapshot().batteryPct).toBeLessThan(battery);
+  });
+  it('respects maximum speed when two horizontal inputs are held',()=>{
+    const sim=flyingSim();sim.setInputs({forward:1,strafe:1});run(sim,10);
+    expect(sim.snapshot().speedMS).toBeLessThanOrEqual(sim.config.maxSpeedMS+.001);
+  });
+});

@@ -38,3 +38,10 @@
 .garage-flight-help{font-size:11px;color:#b8cbe1;margin:0}
 @media(max-width:760px){.garage-flight-directions{grid-template-columns:repeat(4,minmax(0,1fr))}.garage-flight-dock{padding:8px;gap:5px}.garage-flight-actions button{min-height:44px;font-size:11px}}
 @media(max-width:360px){.garage-flight-actions button{padding:4px 5px}.garage-flight-dock{padding:6px}}
+.garage-sky-controls{display:flex;align-items:center;gap:5px;flex-wrap:wrap;color:#c8d7e8;font-size:11px}
+.garage-sky-controls span{margin-right:4px;font-weight:600}
+.garage-sky-controls button{background:#23354a;color:#e7f0fc;border:1px solid #536e8b;border-radius:6px;padding:7px 10px;cursor:pointer;font:inherit}
+.garage-sky-controls button[aria-pressed=true]{background:#315d76;border-color:#77b9db;color:#fff}
+.garage-sky-controls button:focus-visible{outline:2px solid #b3dfff;outline-offset:2px}
+.vf-endurance{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:#c8d7e8}
+.vf-endurance label{display:flex;align-items:center;gap:5px;cursor:pointer}

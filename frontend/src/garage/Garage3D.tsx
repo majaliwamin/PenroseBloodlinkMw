@@ -12,7 +12,8 @@ import { acquireFlightTicker, flight, PHASE_LABEL, type FlightSim } from './flig
 import { HOME_CAMERA, type Camera } from './DroneViewport';
 import type {VisualComponent,VisualEdits} from './visualEdits';
 import './Garage3D.css';
-import {flightPresentation} from './flightPresentation';
+import {flightWorldPosition} from './flightPresentation';
+import {createFlightEnvironment,lightsOn} from './flightEnvironment';
 import {enterViewportFullscreen} from './viewportFullscreen';
 
 export interface Garage3DProps extends ModelOptions {
@@ -75,6 +76,10 @@ export function Garage3D(props: Garage3DProps) {
   const fullscreenBusy = useRef(false);
   const mounted = useRef(false);
   const expanded = nativeFullscreen || expandedFallback;
+  const [night,setNight]=useState(false);
+  const [lightOverride,setLightOverride]=useState<boolean|null>(null);
+  const skySettings=useRef({night,lights:lightsOn(night,lightOverride)});
+  skySettings.current={night,lights:lightsOn(night,lightOverride)};
 
   useEffect(() => {
     mounted.current = true;
@@ -169,7 +174,7 @@ export function Garage3D(props: Garage3DProps) {
     const cam = new THREE.PerspectiveCamera(34, 1.6, 0.1, 140);
 
     // ---------- lighting: key with shadows, cool fill, rim and hemisphere ----------
-    scene.add(new THREE.HemisphereLight(0xbfd6f2, 0x27313f, 0.5));
+    const hemi=new THREE.HemisphereLight(0xbfd6f2, 0x27313f, 0.5);scene.add(hemi);
     const key = new THREE.DirectionalLight(0xffffff, 2.5);
     key.position.set(7, 12, 8);
     key.castShadow = true;
@@ -222,6 +227,7 @@ export function Garage3D(props: Garage3DProps) {
     // ---------- drone model ----------
     const handle: DroneHandle = buildDrone();
     scene.add(handle.root);
+    const environment=createFlightEnvironment(scene,handle.root,floor);
     propsRef.current.onComponents?.(handle.components);
     const outline = new THREE.BoxHelper(handle.root, 0xbca7ff);
     outline.material.depthTest = false;
@@ -296,8 +302,19 @@ export function Garage3D(props: Garage3DProps) {
       const fit = clamp(1.5 / Math.max(0.55, aspect), 1, 2.3);
       const dist = (13.2 * fit) / clamp(c.zoom, 0.45, 2.6);
       const s=sim.getState();
-      const pose=flightPresentation(s.xM,s.zM,s.altitudeM);
-      const cx=p.flightBound?pose.cameraX:0,cz=p.flightBound?pose.cameraZ:0;
+      const pose=flightWorldPosition(s.xM,s.zM,s.altitudeM);
+      const outdoor=!!(p.flightBound&&p.flightControls);
+      const dark=outdoor&&skySettings.current.night;
+      const cx=0,cz=0;
+      (scene.background as THREE.Color).set(outdoor?(dark?0x101b30:0xbad9ef):0x16212f);
+      const fog=scene.fog as THREE.Fog;fog.color.copy(scene.background as THREE.Color);fog.near=outdoor?30:22;fog.far=outdoor?100:48;
+      floor.scale.setScalar(outdoor?2:1);grid.visible=!outdoor;
+      home.position.x=p.flightBound?-pose.worldX:0;home.position.z=p.flightBound?-pose.worldZ:0;
+      home.visible=Math.hypot(home.position.x,home.position.z)<40;
+      key.intensity=dark?.45:2.5;key.color.set(dark?0xa8c3ff:0xffffff);
+      hemi.intensity=dark?.38:.5;fill.intensity=dark?.26:.65;rim.intensity=dark?.37:.8;
+      scene.environmentIntensity=dark?.22:.5;
+      environment.update(outdoor,dark,skySettings.current.lights,pose.worldX,pose.worldZ,pose.cameraY,s.simTimeSec);
       const ty = -0.08+(p.flightBound?pose.cameraY:0);
       cam.position.set(
         cx+Math.cos(c.pitch) * Math.sin(c.yaw) * dist,
@@ -353,7 +370,7 @@ export function Garage3D(props: Garage3DProps) {
       let altitudeM = 0;
       if (p.flightBound) {
         altitudeM = s.altitudeM;
-        handle.root.position.set(pose.x,pose.y,pose.z);
+        handle.root.position.set(0,pose.y,0);
         handle.root.rotation.set(s.pitchDeg * DEG, -s.headingDeg * DEG, s.rollDeg * DEG, 'YXZ');
       } else {
         handle.root.position.set(0, 0, 0);
@@ -410,6 +427,7 @@ export function Garage3D(props: Garage3DProps) {
       io.disconnect();
       canvas.removeEventListener('wheel', onWheel);
       pickRef.current = null;
+      environment.dispose();
       handle.dispose();
       outline.geometry.dispose();
       (outline.material as THREE.Material).dispose();
@@ -429,7 +447,7 @@ export function Garage3D(props: Garage3DProps) {
   // Redraw at once when a view prop changes (mode, explode, camera, drawers, selection, flight pose).
   const viewKey = JSON.stringify([props.viewMode, props.cutaway, props.explode, props.section ?? -1, props.wireframe, props.isolate, props.hidden, props.parts ? 1 : 0, props.drawers ?? null, props.access??null, props.compartments ?? null, props.flightBound ?? false]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { redrawRef.current?.(); }, [viewKey, props.camera.yaw, props.camera.pitch, props.camera.zoom, props.selected,props.selectedDetail,props.parts,props.visualEdits]);
+  useEffect(() => { redrawRef.current?.(); }, [viewKey, props.camera.yaw, props.camera.pitch, props.camera.zoom, props.selected,props.selectedDetail,props.parts,props.visualEdits,night,lightOverride]);
 
   // ---------- pointer / touch / keyboard handlers ----------
   const onPointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
@@ -481,6 +499,7 @@ export function Garage3D(props: Garage3DProps) {
     if (drag.current?.id === e.pointerId) drag.current = null;
   };
   const onKeyDown = (e: KeyboardEvent<HTMLCanvasElement>) => {
+    if(propsRef.current.flightBound&&propsRef.current.flightControls&&e.key.startsWith('Arrow'))return;
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '+', '=', '-', '0'].includes(e.key)) return;
     e.preventDefault();
     propsRef.current.setCamera((c) => {
@@ -537,7 +556,9 @@ export function Garage3D(props: Garage3DProps) {
         <span>{expanded?'Exit fullscreen':'Fullscreen'}</span>
       </button>
       </div>
-      {props.flightControls&&<section className="garage-flight-dock" aria-label="Flight controller">{props.flightControls}</section>}
+      {props.flightControls&&<section className="garage-flight-dock" aria-label="Flight controller">{props.flightControls}
+      {props.flightBound&&<div className="garage-sky-controls" aria-label="Flight environment"><span>Environment</span><button type="button" aria-pressed={!night} onClick={()=>{setNight(false);setLightOverride(null)}}>Day</button><button type="button" aria-pressed={night} onClick={()=>{setNight(true);setLightOverride(null)}}>Night</button><button type="button" aria-pressed={lightsOn(night,lightOverride)} onClick={()=>setLightOverride(!lightsOn(night,lightOverride))}>Exterior lights {lightsOn(night,lightOverride)?'on':'off'}</button></div>}
+      </section>}
     </div>
   );
 }

@@ -50,6 +50,7 @@ export interface FlightConfig {
   maxTiltDeg: number;
   maxAltitudeM: number;
   positionLimitM: number;
+  unlimitedEndurance: boolean;
   horizontalAccelMS2: number;
   verticalAccelMS2: number;
   attitudeTauSec: number;
@@ -85,7 +86,8 @@ export const DEFAULT_FLIGHT_CONFIG: FlightConfig = {
   maxYawRateDegS: 90,
   maxTiltDeg: 16,
   maxAltitudeM: 60,
-  positionLimitM: 60,
+  positionLimitM: Infinity,
+  unlimitedEndurance: false,
   horizontalAccelMS2: 3.5,
   verticalAccelMS2: 2.2,
   attitudeTauSec: 0.3,
@@ -334,6 +336,7 @@ export class FlightSim {
   hover(): boolean {
     const s = this.state;
     if (s.phase !== 'FLYING') return false;
+    this.releaseInputs();
     s.autoTakeoff = false; s.autoLand = false; s.assistForward = 0;
     s.altHoldM = s.altitudeM;
     this.say(`Hover hold at ${s.altitudeM.toFixed(1)} m (simulated).`);
@@ -495,9 +498,10 @@ export class FlightSim {
       const h = (s.headingDeg * Math.PI) / 180;
       const ef = s.assistForward !== 0 ? s.assistForward : s.inputs.forward;
       const es = s.inputs.strafe;
+      const directionScale = Math.max(1, Math.hypot(ef, es));
       // Heading 0 points to -Z. Forward = (sin h, -cos h); right = (cos h, sin h).
-      desiredVx = (Math.sin(h) * ef + Math.cos(h) * es) * c.maxSpeedMS;
-      desiredVzWorld = (-Math.cos(h) * ef + Math.sin(h) * es) * c.maxSpeedMS;
+      desiredVx = (Math.sin(h) * ef + Math.cos(h) * es) * c.maxSpeedMS / directionScale;
+      desiredVzWorld = (-Math.cos(h) * ef + Math.sin(h) * es) * c.maxSpeedMS / directionScale;
       s.vx = approach(s.vx, desiredVx, c.horizontalAccelMS2 * dt);
       s.vz = approach(s.vz, desiredVzWorld, c.horizontalAccelMS2 * dt);
       if (s.manualMotors) {
@@ -517,7 +521,7 @@ export class FlightSim {
       s.xM += s.vx * dt;
       s.zM += s.vz * dt;
       const radial = Math.hypot(s.xM, s.zM);
-      if (radial > c.positionLimitM) {
+      if (Number.isFinite(c.positionLimitM) && c.positionLimitM > 0 && radial > c.positionLimitM) {
         const k = c.positionLimitM / radial;
         s.xM *= k; s.zM *= k;
         const nx = s.xM / c.positionLimitM, nz = s.zM / c.positionLimitM;
@@ -604,9 +608,9 @@ export class FlightSim {
     const drain = flying || s.phase === 'LANDING' || s.phase === 'EMERGENCY'
       ? c.batteryDrainFlightPctPerMin
       : s.phase === 'STARTING' || s.phase === 'READY' || s.phase === 'STOPPING' ? c.batteryDrainIdlePctPerMin : 0;
-    if (drain > 0 && s.batteryPct > 0) {
+    if (!c.unlimitedEndurance && drain > 0 && s.batteryPct > 0) {
       s.batteryPct = Math.max(0, s.batteryPct - (drain * dt) / 60);
-      if (s.batteryPct <= 0 && (flying || s.phase === 'LANDING' || s.phase === 'EMERGENCY')) {
+      if (s.batteryPct <= 0 && (flying || s.phase === 'LANDING')) {
         this.emergencyShutdown('Simulated battery depleted');
       }
     }
