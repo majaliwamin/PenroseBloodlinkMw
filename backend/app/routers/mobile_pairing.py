@@ -8,6 +8,7 @@ import hashlib
 import secrets
 import time
 from threading import RLock
+from typing import Literal
 
 import qrcode
 from qrcode.image.svg import SvgPathImage
@@ -35,6 +36,10 @@ def _purge() -> None:
         item = _SESSIONS[key]
         if (item["device_expires_at"] <= now if item.get("device_expires_at") else item["expires_at"] <= now):
             _SESSIONS.pop(key, None)
+
+
+class CreateIn(BaseModel):
+    purpose: Literal["field", "flight"] = "field"
 
 
 class ConnectIn(BaseModel):
@@ -70,7 +75,7 @@ def _session(pair_id: str) -> dict:
 
 
 @router.post("/create")
-def create_pairing(request: Request, _user: m.User = Depends(get_current_user)):
+def create_pairing(request: Request, body: CreateIn = CreateIn(), _user: m.User = Depends(get_current_user)):
     with _LOCK:
         _purge()
         pair_id = secrets.token_urlsafe(12)
@@ -80,9 +85,12 @@ def create_pairing(request: Request, _user: m.User = Depends(get_current_user)):
             "pair_hash": _digest(code), "expires_at": now + _PAIR_TTL,
             "device_hash": None, "device_expires_at": None, "device_label": None,
             "latest": None, "samples": [], "connected_at": None,
+            "purpose": body.purpose, "owner": str(_user.id), "control": None,
         }
     # The pairing secret is placed in the URL fragment, which browsers do not send to the server.
     connect_url = f"{str(request.base_url).rstrip('/')}/mobile-connect#code={code}"
+    if body.purpose == "flight":
+        connect_url += "&mode=flight"
     qr = qrcode.QRCode(box_size=7, border=3)
     qr.add_data(connect_url)
     qr.make(fit=True)
@@ -109,7 +117,7 @@ def connect_phone(body: ConnectIn):
         item["device_label"] = body.device_label[:80]
         item["connected_at"] = time.time()
         item["pair_hash"] = ""
-        return {"pair_id": pair_id, "device_token": device_token, "expires_in_seconds": _DEVICE_TTL}
+        return {"pair_id": pair_id, "device_token": device_token, "expires_in_seconds": _DEVICE_TTL, "purpose": item["purpose"]}
 
 
 def _device_session(authorization: str | None) -> tuple[str, dict]:
@@ -131,12 +139,26 @@ class ControlIn(BaseModel):
     engine_started: bool = False
     throttle_pct: float = Field(default=0, ge=0, le=100)
     captured_at_ms: int = Field(ge=0)
+    yaw: float = Field(default=0, ge=-1, le=1)
+    sequence: int = Field(default=0, ge=0, le=9007199254740991)
+    command_id: int = Field(default=0, ge=0, le=9007199254740991)
+    command: Literal["none", "start", "stop", "takeoff", "land", "emergency"] = "none"
 
 
 @router.post("/control")
 def submit_control(body: ControlIn, authorization: str | None = Header(default=None)):
     """Accept remote-control inputs independently of GPS availability."""
     pair_id, item = _device_session(authorization)
+    if item["purpose"] == "flight":
+        with _LOCK:
+            current = _SESSIONS.get(pair_id)
+            if current is None:
+                raise HTTPException(status_code=401, detail="Pairing session expired.")
+            previous = current["control"]
+            if previous and (body.sequence <= previous["sequence"] or body.command_id < previous["command_id"]):
+                return {"accepted": False}
+            current["control"] = {**body.model_dump(), "received_at_ms": int(time.time() * 1000)}
+            return {"accepted": True}
     record = {
         **(item.get("latest") or {}),
         "pitch_deg": body.pitch * 30,
@@ -159,6 +181,8 @@ def submit_control(body: ControlIn, authorization: str | None = Header(default=N
 @router.post("/telemetry")
 def submit_telemetry(body: TelemetryIn, authorization: str | None = Header(default=None)):
     pair_id, item = _device_session(authorization)
+    if item["purpose"] == "flight":
+        raise HTTPException(status_code=400, detail="Flight controller does not collect telemetry.")
     record = body.model_dump()
     record["received_at_ms"] = int(time.time() * 1000)
     with _LOCK:
@@ -176,6 +200,13 @@ def pairing_status(pair_id: str, _user: m.User = Depends(get_current_user)):
     with _LOCK:
         _purge()
         item = _session(pair_id)
+        if item["purpose"] == "flight":
+            if item["owner"] != str(_user.id):
+                raise HTTPException(status_code=404, detail="Pairing session not found.")
+            control = item["control"]
+            return {"pair_id": pair_id, "connected": item["device_hash"] is not None,
+                    "device_label": item["device_label"], "control": control,
+                    "control_age_ms": max(0, int(time.time() * 1000) - control["received_at_ms"]) if control else None}
         return {"pair_id": pair_id, "connected": item["device_hash"] is not None,
                 "device_label": item["device_label"], "connected_at": item["connected_at"],
                 "latest": item["latest"], "sample_count": len(item["samples"]),
@@ -185,5 +216,9 @@ def pairing_status(pair_id: str, _user: m.User = Depends(get_current_user)):
 @router.delete("/{pair_id}")
 def revoke_pairing(pair_id: str, _user: m.User = Depends(get_current_user)):
     with _LOCK:
+        item = _SESSIONS.get(pair_id)
+        if item and item["purpose"] == "flight" and item["owner"] != str(_user.id):
+            raise HTTPException(status_code=404, detail="Pairing session not found.")
         _SESSIONS.pop(pair_id, None)
     return {"revoked": True}
+

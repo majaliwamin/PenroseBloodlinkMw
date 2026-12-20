@@ -1,10 +1,11 @@
 import './MobileConnect.css';
+import {PhoneTransmitter} from './PhoneTransmitter';
 import { useEffect, useRef, useState } from 'react';
 
 type PairReply = { pair_id: string; device_token: string; expires_in_seconds: number };
 type Orientation = { alpha: number | null; beta: number | null; gamma: number | null };
 
-export function MobileConnectPage() {
+function FieldConnectPage() {
   const [status, setStatus] = useState('Reading secure pairing code…');
   const [error, setError] = useState('');
   const [connected, setConnected] = useState(false);
@@ -133,4 +134,10 @@ export function MobileConnectPage() {
       {!connected && !error && <p className="mobile-connect-help">This one-time pairing code expires shortly and can only be used once.</p>}
     </div>
   </main>;
+}
+
+
+export function MobileConnectPage(){
+  const [flightMode]=useState(()=>new URLSearchParams(location.hash.slice(1)).get("mode")==="flight");
+  return flightMode?<PhoneTransmitter/>:<FieldConnectPage/>;
 }
