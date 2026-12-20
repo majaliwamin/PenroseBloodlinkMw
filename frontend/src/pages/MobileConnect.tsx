@@ -18,6 +18,7 @@ function FieldConnectPage() {
   const motion = useRef<{ x: number | null; y: number | null; z: number | null }>({ x: null, y: null, z: null });
   const lastSent = useRef(0);
   const telemetrySequence = useRef(0);
+  const controlSequence = useRef(0);
   const lastPosition = useRef<GeolocationPosition | null>(null);
   const heartbeat = useRef<number | null>(null);
 
@@ -90,6 +91,7 @@ function FieldConnectPage() {
               engine_started: controlRef.current.engineStarted,
               throttle_pct: controlRef.current.throttlePct,
               captured_at_ms: Date.now(),
+              sequence: controlSequence.current++,
             }),
           }).then((response) => {
             if (!response.ok) throw new Error('Phone remote session expired. Generate a new QR code.');
