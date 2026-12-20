@@ -1,0 +1,16 @@
+# Penrose BloodlinkMw — modern component reference study
+Reviewed 20 December 2026. This is a design-reference audit, not a selected BOM.
+
+## Findings and decisions
+- Previous 3D propeller: fixed outline extrusion with a linear arbitrary twist, broad pale tips and no nominal diameter relationship to the dimensional model. Replaced by an original closed radial loft, varying chord, thickness, sweep and helical twist. No manufacturer CAD was copied.
+- Current industrial reference: T-MOTOR HEP-L 22×7.2 carbon-fibre multirotor rotor. 22 in converts to 558.8 mm; the current product listing reports 562.2 mm, so the manufacturer drawing must be confirmed before any physical selection. The nominal visual representation is not the manufacturer product.
+- Default dimensional model: frame width 300 mm, arm extension 500 mm, center-to-motor 650 mm. Adjacent centers of a regular hexagon are 650 mm apart. Nominal disk gap at 22 in = 650 − 558.8 = 91.2 mm; at 24 in = 40.4 mm; at 26 in = −10.4 mm. No minimum safety clearance established. The visual model is not the dimensional CAD model.
+- Pitch reference 7.2 in = 182.88 mm. Illustrative local geometric helix angle atan(pitch/(2πr)), with root cap for the mounting region. No computed thrust, efficiency, strength or airfoil certification follows from this geometry.
+- Six original two-blade rotors have alternate handedness, original visual part identifiers, and independently editable details. Separating visual blades is for inspection only; actual one-piece propellers must be replaced as matched complete assemblies as specified by their supplier.
+- Compact GNSS antenna radome uses an 80×20 mm reference envelope; extra IMU packages and secondary barometer illustrate a modern redundant architecture, not hardware redundancy. Other serviceable assemblies remain provisional, retaining enclosed wiring and independent payload drawers. Existing visual motor, battery, mounting and avionics envelopes have not been certified.
+- Every PartId is covered by a source-linked catalogue in the Garage, including mechanical structure, power, propulsion, avionics, navigation, landing, carrier, RBC, platelets, sensors and agitation. Each entry includes design treatment and open verification items. Model inspector references are filtered by selected assembly; full catalogue is below the viewport.
+- Product dimensions are references only. In particular, modern integrated propulsion round-arm brackets cannot be assumed compatible with square aluminium stock, and clinical transport equipment is not qualified by resemblance to a commercial container.
+- No physical hardware was selected, no simulation performance constants were upgraded, and the physical propeller diameter remains unset by default.
+
+## Sources and validation
+See the versioned source registry in frontend/src/garage/modernParts.ts for 20 component references, manufacturer/guidance URLs and specific verification requirements. Modernity means current industrial catalogue references and architecture, not a claim all models were released this year. Before procurement, obtain actual dimensional drawings and the selected vendor's system compatibility data; perform electrical, structural, dynamic, thermal and medical transport qualification independently.

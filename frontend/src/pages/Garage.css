@@ -155,3 +155,17 @@
 .gw-page .ac-mobile-nav{display:none}
 @media(max-width:760px){.gw-page .ac-mobile-nav{display:flex;justify-content:space-between;width:100%}.gw-page .ac-nav:not(.ac-nav-open){display:none}.gw-page .ac-nav.ac-nav-open{display:grid}}
 .visual-component-editor{display:grid;gap:7px;min-width:0}.visual-component-editor .field{display:grid;gap:4px;min-width:0}.visual-component-editor select,.visual-component-editor input[type=search]{min-width:0;width:100%;max-width:100%}.visual-component-editor strong{display:block;overflow-wrap:anywhere}.visual-component-editor .btn-row{margin:7px 0}.visual-component-editor output{font-variant-numeric:tabular-nums}
+
+.modern-references{margin:12px 0}
+.modern-references summary{cursor:pointer;font-weight:650}
+.modern-reference-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px}
+.modern-reference-list article{border:1px solid var(--border,#d7dde5);border-radius:8px;padding:12px;min-width:0}
+.modern-reference-list h4,.modern-sizing h4{margin:4px 0 8px;font-size:14px}
+.modern-reference-list a{font-weight:600;overflow-wrap:anywhere}
+.modern-reference-list p,.modern-reference-list dl,.modern-sizing p{font-size:12px;line-height:1.55;margin:8px 0}
+.modern-reference-list dt{font-weight:650;margin-top:6px}
+.modern-reference-list dd{margin:0}
+.modern-system{font-size:11px;opacity:.75}
+.modern-size-table{overflow-x:auto}
+.modern-size-table table{width:100%;border-collapse:collapse;font-size:12px}
+.modern-size-table :is(th,td){padding:7px 9px;text-align:left;border-bottom:1px solid var(--border,#d7dde5)}
