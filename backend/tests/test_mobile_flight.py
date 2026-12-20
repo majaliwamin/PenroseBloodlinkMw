@@ -109,3 +109,23 @@ def test_pairing_session_is_persisted_without_plaintext_tokens(client):
     assert status.status_code == 200 and status.json()["connected"] is True
     assert client.delete(root + "/" + created["pair_id"], headers=owner).json()["revoked"] is True
 
+
+
+def test_field_remote_control_rejects_stale_future_and_replayed_frames(client):
+    root = "/api/mobile-pairing"
+    owner = auth(client, "admin")
+    created = client.post(root + "/create", headers=owner, json={}).json()
+    code = parse_qs(urlsplit(created["connect_url"]).fragment)["code"][0]
+    connected = client.post(root + "/connect", json={"pairing_code": code}).json()
+    phone = {"Authorization": "Bearer " + connected["device_token"]}
+    base = {"pitch": 0.2, "roll": 0, "climb": 0, "captured_at_ms": int(time.time() * 1000), "sequence": 1}
+    assert client.post(root + "/control", headers=phone, json={**base, "captured_at_ms": base["captured_at_ms"] - 180_000}).status_code == 422
+    assert client.post(root + "/control", headers=phone, json={**base, "captured_at_ms": int(time.time() * 1000) + 60_000}).status_code == 422
+    accepted = client.post(root + "/control", headers=phone, json=base)
+    assert accepted.status_code == 200 and accepted.json()["accepted"] is True
+    replay = client.post(root + "/control", headers=phone, json={**base, "pitch": -0.9})
+    assert replay.status_code == 200 and replay.json()["accepted"] is False
+    status = client.get(root + "/" + created["pair_id"], headers=owner).json()
+    assert status["latest"]["pitch_deg"] == 6
+    assert status["latest"]["field_control_sequence"] == 1
+    client.delete(root + "/" + created["pair_id"], headers=owner)
