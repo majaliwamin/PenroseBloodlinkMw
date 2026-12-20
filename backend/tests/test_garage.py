@@ -91,3 +91,27 @@ def test_advanced_cad_revision_roundtrip(client):
     del cad["steps"]["unknown"]
     cad["boltDiameter"] = -1
     assert client.post(api, headers=headers, json=body).status_code == 422
+
+
+def test_precision_revision_inspection_validation(client):
+    api = "/api/garage"
+    headers = auth(client, "admin")
+    part = dict(installed=True, scale=1, x=0, y=0, z=0, angle=0, color="#123456", mass=20)
+    inspection = dict(x=.1, y=-.2, u=.01, datum="A B C", instrument="CAL-01",
+                      reference="measured", signature="draft-1")
+    precision = dict(mount=1, hole=2, motion="cylindrical", travel=20,
+                     inspection={"mount-1:hole-2": inspection})
+    body = dict(title="Precision joint", aircraft="PB001", base=0,
+                design=dict(parts={k: part for k in PARTS}, reviews={},
+                            scenario=dict(capacity=100, draw=50, duration=20, payload=200),
+                            physical=dict(dimensions={}, records={}, precision=precision)))
+    saved = client.post(api, headers=headers, json=body)
+    assert saved.status_code == 200, saved.text
+    actual = client.get(f"{api}/{saved.json()['project']}/1", headers=headers).json()["physical"]["precision"]
+    assert actual["inspection"]["mount-1:hole-2"] == inspection
+    assert actual["motion"] == "cylindrical" and actual["torque"] == 0
+    precision["inspection"]["mount-6:hole-0"] = inspection
+    assert client.post(api, headers=headers, json=body).status_code == 422
+    del precision["inspection"]["mount-6:hole-0"]
+    inspection["datum"] = " "
+    assert client.post(api, headers=headers, json=body).status_code == 422
