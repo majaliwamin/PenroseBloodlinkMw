@@ -342,7 +342,60 @@ class ContactPlan(Strict):
     records: list[ContactLoadRecord] = Field(default_factory=list, max_length=30)
 
 
+class DynamicsCalibrationRecord(Strict):
+    specimen: str = Field(min_length=1, max_length=200)
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    instrument: str = Field(min_length=1, max_length=200)
+    evidence: str = Field(min_length=1, max_length=200)
+    role: Literal["calibration", "verification"]
+    measuredHz: float = Field(gt=0, le=1000000)
+    uncertaintyHz: float = Field(gt=0, le=1000000)
+    predictedHz: float = Field(gt=0, le=1000000000000)
+    measuredMm: float = Field(ge=-1000, le=1000)
+    uncertaintyMm: float = Field(ge=0, le=1000)
+    predictedMm: float = Field(ge=-1000000, le=1000000)
+    signature: str = Field(min_length=1, max_length=2000)
+
+    @model_validator(mode="after")
+    def evidence_check(self):
+        from datetime import date
+        date.fromisoformat(self.date)
+        if not all(v.strip() for v in (self.specimen, self.instrument, self.evidence, self.signature)):
+            raise ValueError("Calibration evidence cannot be blank")
+        return self
+
+
+class DynamicsPlan(Strict):
+    upperE: float = Field(default=70000, ge=100, le=300000)
+    upperNu: float = Field(default=.33, ge=.01, le=.49)
+    upperYield: float = Field(default=240, ge=.01, le=2000)
+    upperHardening: float = Field(default=1000, ge=0, le=100000)
+    upperDensity: float = Field(default=2700, ge=100, le=20000)
+    lowerE: float = Field(default=70000, ge=100, le=300000)
+    lowerNu: float = Field(default=.33, ge=.01, le=.49)
+    lowerYield: float = Field(default=240, ge=.01, le=2000)
+    lowerHardening: float = Field(default=1000, ge=0, le=100000)
+    lowerDensity: float = Field(default=2700, ge=100, le=20000)
+    lowerThickness: float = Field(default=5, ge=.5, le=100)
+    preload: float = Field(default=100, ge=0, le=50000)
+    normalLoad: float = Field(default=40, ge=-50000, le=50000)
+    shearLoad: float = Field(default=20, ge=-50000, le=50000)
+    penalty: float = Field(default=10000, ge=1, le=1000000)
+    boltAxialK: float = Field(default=40000, ge=1, le=1000000)
+    boltLateralK: float = Field(default=1000, ge=1, le=1000000)
+    mesh: int = Field(default=1, ge=1, le=2)
+    steps: int = Field(default=5, ge=2, le=12)
+    massScale: float = Field(default=1, ge=.01, le=100)
+    addedMass: float = Field(default=0, ge=0, le=100)
+    damping: float = Field(default=.03, ge=.001, le=1)
+    excitationHz: float = Field(default=100, ge=0, le=100000)
+    forceAmplitude: float = Field(default=10, ge=0, le=50000)
+    duration: float = Field(default=.005, ge=.00001, le=10)
+    records: list[DynamicsCalibrationRecord] = Field(default_factory=list, max_length=30)
+
+
 class PhysicalPlan(Strict):
+    dynamics3d: DynamicsPlan | None = None
     contact: ContactPlan | None = None
     precision: PrecisionPlan | None = None
     cad: CadPlan | None = None
