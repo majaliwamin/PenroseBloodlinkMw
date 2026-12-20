@@ -19,6 +19,7 @@ import {flight,PHASE_LABEL} from '../garage/flight';
 import type {CompartmentDisplay} from '../garage/drone3d';
 import {PARTS,clamp,type PartId} from '../garage/model';
 import './Garage.css';
+import {PropulsionStudy} from '../garage/PropulsionStudy';
 import {ModernReferences} from '../garage/ModernReferences';
 import {VisualEditor} from '../garage/VisualEditor';
 import type {VisualComponent} from '../garage/visualEdits';
@@ -229,7 +230,7 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
             <button className="btn btn-sm" aria-pressed={wireframe} onClick={()=>setWireframe(v=>!v)}>Wireframe</button>
           </div>
         </div>
-        <ModernReferences dimensions={lab.physical.dimensions}/>
+        <PropulsionStudy dimensions={lab.physical.dimensions}/><ModernReferences dimensions={lab.physical.dimensions}/>
         {mode==='maintenance'&&<p className="garage-mode-note"><strong>Maintenance view.</strong> Removable components pulse in amber: battery pack, BMS, six ESC units, six propellers, C1 and C2 containers and lids, temperature probes, sensor pods and rubber foot pads. Service access points: rear access panel, top electronics bay, battery isolator, drawer latches.</p>}
         {mode==='component'&&<p className="garage-mode-note"><strong>Component view.</strong> Only the selected assembly is shown. Select a part in the model or in the list.</p>}
         {mode==='internal'&&<p className="garage-mode-note"><strong>Internal view.</strong> The outer composite shells become transparent so the avionics, power system, wiring and cargo containers stay visible.</p>}

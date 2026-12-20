@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { PARTS, clamp, type Assembly, type PartId } from './model';
 import {modernBladeGeometry,BLADE_ROOT_MM} from './modernBlade';
+import {ARM_VISUAL,PROPULSION} from './propulsionStudy';
 import {ROTOR_REFERENCE} from './modernParts';
 import {visualDefault,type VisualEdits,type VisualComponent} from './visualEdits';
 
@@ -419,27 +420,30 @@ export function buildDrone(): DroneHandle {
     const alu = mat('arms', 'aluminium');
     const steel = mat('arms', 'steel');
     // root bracket, arm tube, top stiffener
-    add(unit, 'arms', rboxGeo(0.60, 0.23, 0.32, 0.05), metal, ux * 0.99, 0.345, uz * 0.99, { y: -a }, `arm-${i}-root-bracket`);
-    for (const s of [-0.09, 0.09]) {
-      add(unit, 'arms', cylGeo(0.034, 0.034, 0.05, 8), steel, ux * .99 + (-uz) * s, 0.49, uz * .99 + ux * s, undefined, `arm-${i}-root-bolt`);
+    add(unit, 'arms', rboxGeo(0.60, 0.19, 0.24, 0.035), metal, ux * 0.99, 0.345, uz * 0.99, { y: -a }, `arm-${i}-root-bracket`);
+    for (const s of [-0.07, 0.07]) {
+      add(unit, 'arms', cylGeo(0.034, 0.034, 0.05, 8), steel, ux * .99 + (-uz) * s, 0.454, uz * .99 + ux * s, undefined, `arm-${i}-root-bolt`);
     }
-    // Hollow rectangular aluminium extrusion; separate wall meshes for inspection.
-    add(unit,'arms',rboxGeo(1.46,.028,.17,.008),alu,ux*1.95,.199,uz*1.95,{y:-a},`arm-${i}-tube`);
-    add(unit,'arms',rboxGeo(1.46,.028,.17,.008),alu,ux*1.95,.321,uz*1.95,{y:-a},`arm-${i}-tube-top-wall`);
-    for(const side of [-1,1])add(unit,'arms',rboxGeo(1.46,.122,.027,.007),alu,ux*1.95-uz*side*.0715,.26,uz*1.95+ux*side*.0715,{y:-a},`arm-${i}-tube-side-${side}`);
-    add(unit, 'arms', rboxGeo(0.95, 0.03, 0.06, 0.012), alu, ux * 1.98, ARM_Y + 0.165, uz * 1.98, { y: -a }, `arm-${i}-stiffener`);
-    add(unit, 'arms', rboxGeo(0.2, 0.18, 0.34, 0.04), metal, ux * 2.5, ARM_Y + 0.04, uz * 2.5, { y: -a }, `arm-${i}-tip-bracket`);
+    // Default 30 × 30 × 2 mm structural envelope at reference scene scale.
+    const sceneScale=ROTOR_RADIUS/ROTOR_REFERENCE.defaultRadiusMm;
+    const tube=ARM_VISUAL.tubeMm*sceneScale,wall=ARM_VISUAL.wallMm*sceneScale,cy=.26;
+    // Separate walls remain inspectable; no unvalidated reduction of the physical stock.
+    add(unit,'arms',rboxGeo(1.46,wall,tube,.003),alu,ux*1.95,cy-tube/2+wall/2,uz*1.95,{y:-a},`arm-${i}-tube`);
+    add(unit,'arms',rboxGeo(1.46,wall,tube,.003),alu,ux*1.95,cy+tube/2-wall/2,uz*1.95,{y:-a},`arm-${i}-tube-top-wall`);
+    for(const side of [-1,1])add(unit,'arms',rboxGeo(1.46,tube-2*wall,wall,.003),alu,ux*1.95-uz*side*(tube-wall)/2,cy,uz*1.95+ux*side*(tube-wall)/2,{y:-a},`arm-${i}-tube-side-${side}`);
+    add(unit, 'arms', rboxGeo(0.95, 0.014, 0.055, 0.005), alu, ux * 1.98, ARM_Y + 0.15, uz * 1.98, { y: -a }, `arm-${i}-stiffener`);
+    add(unit, 'arms', rboxGeo(0.22, 0.16, 0.23, 0.025), metal, ux * 2.5, ARM_Y + 0.04, uz * 2.5, { y: -a }, `arm-${i}-tip-bracket`);
     // motor mount disc with fasteners
-    add(unit, 'arms', cylGeo(0.30, 0.34, 0.085, 24), alu, ux * ROTOR_RADIUS, 0.255, uz * ROTOR_RADIUS, undefined, `arm-${i}-motor-mount`);
+    add(unit, 'arms', cylGeo(0.17, 0.18, 0.085, 32), alu, ux * ROTOR_RADIUS, 0.255, uz * ROTOR_RADIUS, undefined, `arm-${i}-motor-mount`);
     for (let b = 0; b < 4; b += 1) {
       const ba = a + Math.PI / 4 + b * Math.PI / 2;
-      add(unit, 'arms', cylGeo(0.034, 0.034, 0.05, 8), steel, ux * ROTOR_RADIUS + 0.24 * Math.cos(ba), 0.3, uz * ROTOR_RADIUS + 0.24 * Math.sin(ba), undefined, `arm-${i}-mount-bolt-${b}`);
+      add(unit, 'arms', cylGeo(0.034, 0.034, 0.05, 8), steel, ux * ROTOR_RADIUS + 0.135 * Math.cos(ba), 0.3, uz * ROTOR_RADIUS + 0.135 * Math.sin(ba), undefined, `arm-${i}-mount-bolt-${b}`);
     }
     // Continuous covered wiring raceway: two sidewalls, floor and removable lid.
     const race=mat('arms','serviceCover');
-    for(const side of [-1,1]) add(unit,'arms',rboxGeo(1.91,.16,.035,.008),metal,ux*1.66-uz*side*.14,.36,uz*1.66+ux*side*.14,{y:-a},`arm-${i}-raceway-wall-${side}`);
-    add(unit,'arms',rboxGeo(1.91,.035,.30,.008),metal,ux*1.66,.28,uz*1.66,{y:-a},`arm-${i}-raceway-floor`);
-    add(unit,'arms',rboxGeo(1.91,.045,.32,.012),race,ux*1.66,.45,uz*1.66,{y:-a},`arm-${i}-raceway-lid`);
+    for(const side of [-1,1]) add(unit,'arms',rboxGeo(1.91,.092,.014,.006),metal,ux*1.66-uz*side*.083,.365,uz*1.66+ux*side*.083,{y:-a},`arm-${i}-raceway-wall-${side}`);
+    add(unit,'arms',rboxGeo(1.91,.014,.166,.005),metal,ux*1.66,.312,uz*1.66,{y:-a},`arm-${i}-raceway-floor`);
+    add(unit,'arms',rboxGeo(1.91,.012,ARM_VISUAL.racewayScene,.005),race,ux*1.66,.417,uz*1.66,{y:-a},`arm-${i}-raceway-lid`);
     // Rebase geometry onto the individual arm pivot so station edits do not orbit the aircraft centre.
     for(const child of unit.children) child.position.sub(unit.userData.base);
   }
@@ -471,6 +475,7 @@ export function buildDrone(): DroneHandle {
     add(unit,'esc',rboxGeo(.34,.055,.20,.008),mat('esc','aluDark'),.04,.162,0,undefined,`esc-${i+1}-thermal-interface`);
     add(unit,'esc',rboxGeo(.66,.04,.36,.012),ec,0,.21,0,undefined,`esc-${i+1}-case-lid`);
     for(let f=0;f<6;f++)add(unit,'esc',rboxGeo(.53,.03,.022,.006),mat('esc','heatsink'),0,.235,-.13+f*.052,undefined,`esc-${i+1}-external-fin-${f}`);
+    for(const o of unit.children){o.position.x*=.52;o.position.z*=.40;o.position.y*=.47;o.scale.set(.52,.47,.40);}
     void a;
   }
 
@@ -504,6 +509,9 @@ export function buildDrone(): DroneHandle {
     }
     add(unit, 'motors', cylGeo(0.036, 0.036, 0.25, 12), steel, 0, 0.63, 0, undefined, `motor-${i + 1}-shaft`);
     add(unit, 'motors', cylGeo(0.075, 0.075, 0.045, 14), steel, 0, 0.315, 0, undefined, `motor-${i + 1}-bearing`);
+    const motorRadial=PROPULSION.motor.diameterMm*ROTOR_RADIUS/ROTOR_REFERENCE.defaultRadiusMm/.54;
+    for(const o of unit.children){o.position.x*=motorRadial;o.position.z*=motorRadial;o.position.y=.405+(o.position.y-.27)*.60;o.scale.set(motorRadial,.60,motorRadial);}
+    add(unit,'motors',cylGeo(.115,.15,.108,28),dark,0,.351,0,undefined,`motor-${i+1}-adapter-pedestal`);
   }
 
   // ---- propellers (spinning bell, hub, blade grips, twisted blades) ----
@@ -521,10 +529,10 @@ export function buildDrone(): DroneHandle {
     unit.userData.explode = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).multiplyScalar(SUB_EXPLODE.propellers.radial).add(new THREE.Vector3(0, SUB_EXPLODE.propellers.y, 0));
     partGroups.propellers.add(unit);
     rotorUnits.push(unit);
-    add(unit, 'propellers', cylGeo(0.27, 0.27, 0.115, 28), mat('propellers', 'motorBell'), 0, 0.568, 0, undefined, `prop-${i + 1}-bell`);
+    add(unit, 'propellers', cylGeo(PROPULSION.motor.diameterMm*ROTOR_RADIUS/ROTOR_REFERENCE.defaultRadiusMm/2, PROPULSION.motor.diameterMm*ROTOR_RADIUS/ROTOR_REFERENCE.defaultRadiusMm/2, 0.115, 32), mat('propellers', 'motorBell'), 0, 0.568, 0, undefined, `prop-${i + 1}-bell`);
     for (let s = 0; s < 8; s += 1) {
       const sa = s * Math.PI / 4;
-      add(unit, 'propellers', cylGeo(0.028, 0.028, 0.06, 8).clone().rotateZ(Math.PI / 2), mat('propellers', 'chip'), 0.262 * Math.cos(sa), 0.568, 0.262 * Math.sin(sa), { y: -sa }, `prop-${i + 1}-bell-hole-${s}`);
+      add(unit, 'propellers', cylGeo(0.015, 0.015, 0.025, 8).clone().rotateZ(Math.PI / 2), mat('propellers', 'chip'), 0.140 * Math.cos(sa), 0.568, 0.140 * Math.sin(sa), { y: -sa }, `prop-${i + 1}-bell-hole-${s}`);
     }
     add(unit, 'propellers', cylGeo(0.125, 0.145, 0.12, 20), mat('propellers', 'propHub'), 0, 0.665, 0, undefined, `prop-${i + 1}-hub`);
     add(unit, 'propellers', cylGeo(0.075, 0.125, 0.055, 20), mat('propellers', 'propHub'), 0, 0.75, 0, undefined, `prop-${i + 1}-spinner`);
@@ -558,12 +566,12 @@ export function buildDrone(): DroneHandle {
     add(g, 'battery', rboxGeo(0.88, 0.09, 0.04, 0.015), enclosure, 0.42, 0.47, 0.56, undefined, 'battery-enclosure-front-lip');
     add(g,'battery',rboxGeo(.88,.36,.045,.012),enclosure,.42,.65,.56,undefined,'battery-enclosure-front');
     add(g,'battery',rboxGeo(.92,.045,1.16,.012),mat('battery','serviceCover'),.42,.97,0,undefined,'battery-enclosure-lid');
-    // Battery pack: wrapped module with cell rows, terminals and straps
+    // Abstract wrapped 12S module; the supplier pack has not been fitted to this enclosure.
     add(g, 'battery', rboxGeo(0.78, 0.36, 1.02, 0.05), mat('battery', 'batteryPack'), 0.42, 0.635, 0, undefined, 'battery-pack');
-    for (let c = 0; c < 6; c += 1) add(g, 'battery', rboxGeo(0.64, 0.035, 0.11, 0.012), mat('battery', 'batteryCell'), 0.42, 0.828, -0.39 + c * 0.156, undefined, `battery-cell-${c + 1}`);
+    for (let c = 0; c < 12; c += 1) add(g, 'battery', rboxGeo(0.30, 0.035, 0.11, 0.012), mat('battery', 'batteryCell'), c<6?.25:.59, 0.828, -0.39 + (c%6) * 0.156, undefined, `battery-cell-${c + 1}`);
     for (const z of [-0.28, 0.28]) add(g, 'battery', rboxGeo(0.8, 0.38, 0.04, 0.012), mat('battery', 'polymerDark'), 0.42, 0.635, z, undefined, 'battery-strap');
     for (const x of [0.18, 0.66]) add(g, 'battery', rboxGeo(0.05, 0.018, 0.9, 0.006), mat('battery', 'copper'), x, 0.846, 0.02, undefined, 'battery-busbar');
-    // BMS with processor chips and balance connector
+    // Illustrative balance/monitoring board, not an assertion that the classic pack includes a BMS.
     add(g, 'battery', rboxGeo(0.5, 0.035, 0.25, 0.02), mat('battery', 'bmsBoard'), 0.26, 0.878, -0.38, undefined, 'battery-bms');
     add(g, 'battery', rboxGeo(0.11, 0.03, 0.09, 0.01), mat('battery', 'chip'), 0.14, 0.905, -0.4, undefined, 'battery-bms-chip-1');
     add(g, 'battery', rboxGeo(0.08, 0.028, 0.07, 0.01), mat('battery', 'chip'), 0.28, 0.905, -0.34, undefined, 'battery-bms-chip-2');
@@ -1015,17 +1023,17 @@ export function buildDrone(): DroneHandle {
       const z=(j-1)*.072;
       const from=port('esc-'+n+'-board','esc-'+n+'-phase-port-'+j,.27,.04,z);
       const to=port('motor-'+n+'-can','motor-'+n+'-visual-port-'+j,-.235,-.065,z);
-      link('phase-link-'+n+'-'+j,from,to,['wireGrey','wireYellow','wireWhite'][j],.014);
+      link('phase-link-'+n+'-'+j,from,to,['wireGrey','wireYellow','wireWhite'][j],.0065);
     }
     for(let j=0;j<2;j++){
       const from=port('battery-pdb','pdb-branch-'+n+'-'+j,-.27+i*.105,.036,j===0?-.09:.09);
       const to=port('esc-'+n+'-board','esc-'+n+'-supply-port-'+j,-.27,.04,j===0?-.08:.08);
-      link('power-link-'+n+'-'+j,from,to,j===0?'wireRed':'wireBlack',.019);
+      link('power-link-'+n+'-'+j,from,to,j===0?'wireRed':'wireBlack',.009);
     }
     const from=port('controller-fc-board','controller-visual-output-'+n,-.25+i*.095,.035,.30);
     const to=port('esc-'+n+'-board','esc-'+n+'-command-port',-.27,.04,0);
-    link('command-link-'+n,from,to,'wireWhite',.011);
-    link('signal-return-'+n,port('controller-fc-board','controller-visual-return-'+n,-.25+i*.095,.035,.235),port('esc-'+n+'-board','esc-'+n+'-return-port',-.23,.04,.025),'wireBlack',.010);
+    link('command-link-'+n,from,to,'wireWhite',.005);
+    link('signal-return-'+n,port('controller-fc-board','controller-visual-return-'+n,-.25+i*.095,.035,.235),port('esc-'+n+'-board','esc-'+n+'-return-port',-.23,.04,.025),'wireBlack',.005);
   }
   // Illustrative internal interconnects; no actual pin numbering or electrical specifications.
   const connectHosts=(id:string,a:string,ap:[number,number,number],b:string,bp:[number,number,number],color:string,r=.015)=>{
@@ -1158,12 +1166,14 @@ export function buildDrone(): DroneHandle {
       const radialId=c.id.match(/^(phase|power|command)-link-(\d+)|^(signal)-return-(\d+)/);
       if(radialId&&Number(radialId[2]??radialId[4])>=1&&Number(radialId[2]??radialId[4])<=6){
         const {ux,uz}=station(Number(radialId[2]??radialId[4])-1);
-        if((radialId[1]??radialId[3])!=='phase')route=[a,new THREE.Vector3(ux*.68,.40,uz*.68),new THREE.Vector3(ux*1.02,.36,uz*1.02),b];
-        else route=[a,a.clone().lerp(b,.25).setY(.38),a.clone().lerp(b,.75).setY(.38),b];
+        const kind=radialId[1]??radialId[3],lane=kind==='phase'?(Number(c.id.split('-').at(-1))-1)*.031:kind==='power'?(c.id.endsWith('-0')?-.039:.039):kind==='signal'?-.013:.013;
+        const guide=(r:number)=>new THREE.Vector3(ux*r-uz*lane,.365,uz*r+ux*lane);
+        if(kind!=='phase')route=[a,guide(.78),guide(1.25),b];
+        else route=[a,guide(1.99),guide(2.43),b];
       }
       const curve=new THREE.CatmullRomCurve3(route);
       c.mesh.geometry.dispose();c.mesh.geometry=tubeGeo(c.mesh.userData.radius,curve,24,6);
-      sleeve.geometry.dispose();sleeve.geometry=tubeGeo(c.mesh.userData.radius+.017,curve,24,8);
+      sleeve.geometry.dispose();sleeve.geometry=tubeGeo(c.mesh.userData.radius+(external?.005:.017),curve,24,8);
       c.mesh.userData.endpoints=[a.toArray(),b.toArray()];c.mesh.userData.route=route.map(p=>p.toArray());
     }
   };
