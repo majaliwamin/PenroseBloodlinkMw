@@ -187,10 +187,10 @@ def connect_phone(body: ConnectIn, db: Session = Depends(get_db)):
 def submit_control(body: ControlIn, authorization: str | None = Header(default=None),
                    db: Session = Depends(get_db)):
     pair_id, purpose = _device_session(db, authorization)
+    now_ms = int(time.time() * 1000)
+    if body.captured_at_ms < now_ms - 120_000 or body.captured_at_ms > now_ms + 30_000:
+        raise HTTPException(status_code=422, detail="Control input timestamp is outside the accepted time window.")
     if purpose == "flight":
-        now_ms = int(time.time() * 1000)
-        if body.captured_at_ms < now_ms - 120_000 or body.captured_at_ms > now_ms + 30_000:
-            raise HTTPException(status_code=422, detail="Control input timestamp is outside the accepted time window.")
         item = _row(db, pair_id, lock=True)
         previous = item["control"]
         if previous and (body.sequence <= previous["sequence"] or body.command_id < previous["command_id"]):
@@ -202,11 +202,16 @@ def submit_control(body: ControlIn, authorization: str | None = Header(default=N
         db.commit()
         return {"accepted": True, "received_at_ms": now_ms}
     item = _row(db, pair_id, lock=True)
+    previous_sequence = (item["latest"] or {}).get("field_control_sequence", -1)
+    if body.sequence <= previous_sequence:
+        db.rollback()
+        return {"accepted": False}
     record = {
         **(item["latest"] or {}), "pitch_deg": body.pitch * 30, "roll_deg": body.roll * 30,
         "acceleration_z_mps2": body.climb * 3, "engine_started": body.engine_started,
         "throttle_pct": body.throttle_pct, "control_captured_at_ms": body.captured_at_ms,
-        "control_received_at_ms": int(time.time() * 1000), "control_source": "PHONE_REMOTE",
+        "control_received_at_ms": now_ms, "control_source": "PHONE_REMOTE",
+        "field_control_sequence": body.sequence,
     }
     db.execute(text("UPDATE mobile_pairing_sessions SET latest_json=:latest WHERE pair_id=:id"),
                {"latest": json.dumps(record, separators=(",", ":")), "id": pair_id})
