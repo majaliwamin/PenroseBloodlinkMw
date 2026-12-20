@@ -17,6 +17,7 @@ function FieldConnectPage() {
   const orientation = useRef<Orientation>({ alpha: null, beta: null, gamma: null });
   const motion = useRef<{ x: number | null; y: number | null; z: number | null }>({ x: null, y: null, z: null });
   const lastSent = useRef(0);
+  const telemetrySequence = useRef(0);
   const lastPosition = useRef<GeolocationPosition | null>(null);
   const heartbeat = useRef<number | null>(null);
 
@@ -57,7 +58,7 @@ function FieldConnectPage() {
             device_heading_deg: o.alpha, pitch_deg: controlRef.current.pitch !== 0 ? controlRef.current.pitch * 30 : o.beta, roll_deg: controlRef.current.roll !== 0 ? controlRef.current.roll * 30 : o.gamma,
             acceleration_x_mps2: a.x, acceleration_y_mps2: a.y, acceleration_z_mps2: controlRef.current.throttle !== 0 ? controlRef.current.throttle * 3 : a.z,
             engine_started: controlRef.current.engineStarted, throttle_pct: controlRef.current.throttlePct,
-            captured_at_ms: Date.now(), source: 'PHONE_BROWSER_GPS',
+            captured_at_ms: Date.now(), sequence: telemetrySequence.current++, source: 'PHONE_BROWSER_GPS',
           };
           setLatest({ latitude: c.latitude, longitude: c.longitude, altitude: c.altitude });
           lastSent.current = Date.now();
