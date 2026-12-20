@@ -1,0 +1,56 @@
+import {describe,it,expect} from 'vitest';
+import * as THREE from 'three';
+import {buildDrone} from './drone3d';
+import {standard} from './model';
+import {cleanVisualEdits,patchVisual,visualDefault} from './visualEdits';
+const near=(a:THREE.Vector3,b:THREE.Vector3)=>expect(a.distanceTo(b)).toBeLessThan(1e-5);
+const visible=(o:THREE.Object3D)=>{for(let p:THREE.Object3D|null=o;p;p=p.parent)if(!p.visible)return false;return true};
+describe('Shared 3D concept assembly integrity',()=>{
+ it('aligns six ESCs with their arm axes and keeps mount positions radially spaced',()=>{
+  const h=buildDrone();
+  for(let i=0;i<6;i++){const esc=h.detailTarget('esc:station-'+(i+1))!,motor=h.detailTarget('motors:station-'+(i+1))!;
+   const radial=motor.position.clone().setY(0).normalize();
+   near(new THREE.Vector3(1,0,0).applyQuaternion(esc.quaternion),radial);
+   expect(esc.position.clone().setY(0).length()).toBeCloseTo(1.62);
+   expect(motor.position.clone().setY(0).length()).toBeCloseTo(2.72);
+  }h.dispose();
+ });
+ it('all schematic links terminate at host-owned anchors, including six ESC sets',()=>{
+  const h=buildDrone();expect(h.connections.filter(c=>c.id.startsWith('phase-link'))).toHaveLength(18);expect(h.connections.filter(c=>c.id.startsWith('power-link'))).toHaveLength(12);expect(h.connections.filter(c=>c.id.startsWith('command-link'))).toHaveLength(6);
+  for(const c of h.connections){expect(c.mesh.visible).toBe(true);expect(c.from.parent).toBeTruthy();expect(c.to.parent).toBeTruthy();const [a,b]=c.mesh.userData.endpoints as number[][];const parent=c.mesh.parent!;near(parent.localToWorld(new THREE.Vector3(...a)),c.from.getWorldPosition(new THREE.Vector3()));near(parent.localToWorld(new THREE.Vector3(...b)),c.to.getWorldPosition(new THREE.Vector3()));expect(c.mesh.geometry.attributes.position.count).toBeGreaterThan(0)}
+  h.dispose();
+ });
+ it('tracks independent movement, hides a removed endpoint and restores the connection',()=>{
+  const h=buildDrone();const c=h.connections.find(x=>x.id==='phase-link-1-0')!;const before=c.to.getWorldPosition(new THREE.Vector3());
+  const other=h.detailTarget('motors:station-2')!.position.clone();
+  h.setVisualEdits({'motors:station-1':{...visualDefault(),x:.4,angle:20}});
+  expect(c.to.getWorldPosition(new THREE.Vector3()).distanceTo(before)).toBeGreaterThan(.2);near(h.detailTarget('motors:station-2')!.position,other);
+  near(c.mesh.parent!.localToWorld(new THREE.Vector3(...c.mesh.userData.endpoints[1])),c.to.getWorldPosition(new THREE.Vector3()));
+  h.setVisualEdits({'motors:station-1':{...visualDefault(),installed:false}});expect(c.mesh.visible).toBe(false);expect(visible(h.detailTarget('motors:station-2')!)).toBe(true);
+  h.setVisualEdits({});expect(c.mesh.visible).toBe(true);
+  h.setVisualEdits({[c.mesh.userData.component]:{...visualDefault(),installed:false}});expect(c.mesh.visible).toBe(false);h.setVisualEdits({});expect(c.mesh.visible).toBe(true);
+  h.setExplode(1);expect(h.connections.every(x=>!x.mesh.visible)).toBe(true);h.setExplode(0);expect(c.mesh.visible).toBe(true);
+  h.dispose();
+ });
+ it('allows single mesh selection and reversible finish/transform without altering its neighbours',()=>{
+  const h=buildDrone();const a=h.components.find(c=>c.label==='motor 1 shaft')!,m=h.detailTarget(a.id) as THREE.Mesh;
+  const pos=m.position.clone();const material=m.material;
+  h.setVisualEdits({[a.id]:{...visualDefault(),x:.2,scale:1.2,color:'#ff0000',installed:false}});
+  expect(m.visible).toBe(false);expect(m.position.x).toBeCloseTo(pos.x+.2);expect((m.material as THREE.MeshStandardMaterial).color.getHexString()).toBe('ff0000');
+  h.setVisualEdits({});near(m.position,pos);expect(m.visible).toBe(true);expect(m.material).toBe(material);h.dispose();
+ });
+ it('isolates cargo independently of carrier and tracks drawer probe travel and sensor edits',()=>{
+  const h=buildDrone();h.setVisibility([],'rbc');expect(visible(h.partGroups.rbc)).toBe(true);expect(h.partGroups.carrier.visible).toBe(false);
+  h.setVisibility([],null);const c=h.connections.find(x=>x.id==='temperature-probe-link-0')!;const before=c.from.getWorldPosition(new THREE.Vector3());
+  h.setDrawers({C1:true,C2:false});for(let i=0;i<120;i++)h.update(.05);expect(c.from.getWorldPosition(new THREE.Vector3()).distanceTo(before)).toBeGreaterThan(.5);
+  near(c.mesh.parent!.localToWorld(new THREE.Vector3(...c.mesh.userData.endpoints[0])),c.from.getWorldPosition(new THREE.Vector3()));
+  const beforeEdit=c.from.getWorldPosition(new THREE.Vector3());const parts=standard();parts.sensors.x=.2;h.setParts(parts);expect(c.from.getWorldPosition(new THREE.Vector3()).x).toBeCloseTo(beforeEdit.x+.2);
+  parts.carrier.installed=false;h.setParts(parts);expect(visible(h.partGroups.rbc)).toBe(true);expect(c.mesh.visible).toBe(false);h.dispose();
+ });
+ it('provides stable identifiers for all modeled pieces and validates visual overrides',()=>{
+  const a=buildDrone(),b=buildDrone();expect(a.components.length).toBeGreaterThan(350);expect(new Set(a.components.map(c=>c.id)).size).toBe(a.components.length);expect(a.components.map(c=>c.id)).toEqual(b.components.map(c=>c.id));expect(a.components.filter(c=>c.kind==='assembly')).toHaveLength(24);
+  const valid=patchVisual({},'motors:station-3',{installed:false});expect(cleanVisualEdits(JSON.parse(JSON.stringify(valid)))).toEqual(valid);
+  expect(cleanVisualEdits({'bad key':visualDefault(), 'motors:station-4':{...visualDefault(),scale:NaN}})).toEqual({});
+  expect(patchVisual(valid,'motors:station-3',{installed:true})).toEqual({});a.dispose();b.dispose();
+ });
+});

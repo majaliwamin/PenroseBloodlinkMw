@@ -18,6 +18,8 @@ import {flight,PHASE_LABEL} from '../garage/flight';
 import type {CompartmentDisplay} from '../garage/drone3d';
 import {PARTS,clamp,type PartId} from '../garage/model';
 import './Garage.css';
+import {VisualEditor} from '../garage/VisualEditor';
+import type {VisualComponent} from '../garage/visualEdits';
 import {studioGroups,studios,studioFromParams,studioParams,type StudioId} from '../garage/workspace';
 
 interface FleetAircraft {
@@ -74,6 +76,8 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
   const [drawers,setDrawers]=useState({C1:false,C2:false});
   const [wireframe,setWireframe]=useState(false);
   const [selected,setSelected]=useState<PartId>('frame');
+  const [visualComponents,setVisualComponents]=useState<readonly VisualComponent[]>([]);
+  const [selectedDetail,setSelectedDetail]=useState<string|null>(null);
   const [hidden,setHidden]=useState<PartId[]>([]);
   const [query,setQuery]=useState('');
   const [reviews,setReviews]=useState<Record<string,Review>>(loadDrafts);
@@ -93,7 +97,7 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
   const isolate=mode==='component'?selected:null;
   const snap=flight.snapshot();
   const choose=(id:PartId)=>{
-    setSelected(id);setHidden(old=>old.filter(p=>p!==id));
+    setSelectedDetail(null);setSelected(id);setHidden(old=>old.filter(p=>p!==id));
     if(mode==='standard'&&['controller','battery','rbc','platelets','sensors','agitation','navigation'].includes(id))setMode('section');
   };
   const pickMode=(next:ViewMode)=>{
@@ -102,7 +106,7 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
     if(next!=='exploded'&&next!=='standard')setExplode(0);
     if(next==='standard')setExplode(0);
   };
-  const reset=()=>{setCamera({...HOME_CAMERA});setExplode(0);setMode('standard');setSection(0.35);setDrawers({C1:false,C2:false});setWireframe(false);setHidden([])};
+  const reset=()=>{setSelectedDetail(null);setCamera({...HOME_CAMERA});setExplode(0);setMode('standard');setSection(0.35);setDrawers({C1:false,C2:false});setWireframe(false);setHidden([])};
   const progress=PARTS.filter(p=>(reviews[reviewKey(p.id)]??EMPTY).disposition!=='Not reviewed').length;
   const filtered=PARTS.filter(p=>[p.name,p.system,p.id].join(' ').toLowerCase().includes(query.toLowerCase()));
   const compartment=aircraft?.compartments.find(c=>c.code===(selected==='rbc'?'C1':selected==='platelets'?'C2':''));
@@ -207,7 +211,7 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
             <button className="btn btn-sm" onClick={reset}><Icon name="refresh" size={14}/> Reset</button>
           </div>
         </div>
-        <Garage3D parts={lab.parts} camera={camera} setCamera={setCamera} selected={selected} onSelect={choose} explode={explode/100} cutaway={mode==='section'} isolate={isolate} hidden={hidden} wireframe={wireframe} viewMode={mode} section={section} drawers={drawers} compartments={{C1:compartmentDisplay('C1'),C2:compartmentDisplay('C2')}}/>
+        <Garage3D parts={lab.parts} visualEdits={lab.visualEdits} onComponents={setVisualComponents} selectedDetail={selectedDetail} onSelectDetail={(id,part)=>{choose(part);setSelectedDetail(id);setInspector(true)}} camera={camera} setCamera={setCamera} selected={selected} onSelect={choose} explode={explode/100} cutaway={mode==='section'} isolate={isolate} hidden={hidden} wireframe={wireframe} viewMode={mode} section={section} drawers={drawers} compartments={{C1:compartmentDisplay('C1'),C2:compartmentDisplay('C2')}}/>
         <div className="garage-controls">
           <label className="garage-explode"><span>Exploded separation <strong>{explode}%</strong></span><input aria-label="Exploded separation" type="range" min={0} max={100} value={explode} onChange={e=>{const v=+e.target.value;setExplode(v);setMode(v>0?'exploded':'standard')}}/></label>
           {mode==='section'&&<label className="garage-explode"><span>Section depth <strong>{Math.round(section*100)}%</strong></span><input aria-label="Section depth" type="range" min={10} max={95} value={Math.round(section*100)} onChange={e=>{setSection(+e.target.value/100);setMode('section')}}/></label>}
@@ -227,7 +231,7 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
         <div className="garage-panel-head"><h3>Inspector</h3><span>{part.system}</span></div>
         <div className="garage-detail">
           <div className="garage-selected"><span className="garage-part-color" style={{background:part.color}}/><div><h3>{part.name}</h3><span>{part.quantity} in concept model</span></div></div>
-          <Tools lab={lab} id={selected}/><p className="garage-description">{part.description}</p>
+          <VisualEditor components={visualComponents.filter(c=>c.part===selected)} selected={selectedDetail} select={setSelectedDetail} edits={lab.visualEdits} setEdits={lab.setVisualEdits}/><Tools lab={lab} id={selected}/><p className="garage-description">{part.description}</p>
           {part.function&&<dl className="garage-eng">
             <dt>Function</dt><dd>{part.function}</dd>
             <dt>Physical location</dt><dd>{part.location}</dd>

@@ -170,3 +170,24 @@ def test_dynamics_calibration_revision(client):
     record["role"] = "verification"
     dynamics["mesh"] = 3
     assert client.post(api, headers=headers, json=body).status_code == 422
+
+
+
+def test_visual_component_overrides_roundtrip(client):
+    api = '/api/garage'
+    headers = auth(client, 'admin')
+    part = dict(installed=True, scale=1, x=0, y=0, z=0, angle=0, color='#123456', mass=20)
+    visual = dict(installed=False, scale=1.2, x=.1, y=0, z=0, angle=15, color='')
+    design = dict(parts={k: part for k in PARTS}, reviews={}, scenario=dict(capacity=100, draw=50, duration=20, payload=200), visualEdits={'motors:station-3': visual})
+    body = dict(title='Visual component revision', aircraft='PB001', base=0, design=design)
+    saved = client.post(api, headers=headers, json=body)
+    assert saved.status_code == 200, saved.text
+    snapshot = client.get(f"{api}/{saved.json()['project']}/1", headers=headers).json()
+    assert snapshot['visualEdits']['motors:station-3'] == visual
+    assert snapshot['parts']['motors']['installed'] is True
+    visual['scale'] = 2
+    assert client.post(api, headers=headers, json=body).status_code == 422
+    visual['scale'] = 1
+    design['visualEdits'] = {'invalid component key': visual}
+    assert client.post(api, headers=headers, json=body).status_code == 422
+

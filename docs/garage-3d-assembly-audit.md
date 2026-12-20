@@ -1,0 +1,18 @@
+# MediLift X2 shared concept model audit
+
+## Scope and evidence
+The supplied screenshot shows Virtual Flight, not the separately dimensioned aluminium design. Both Virtual Flight and the Garage use `buildDrone()` in `frontend/src/garage/drone3d.ts`; the legacy calculation geometry in `model.ts` and CAD/manufacturing geometry are independent. This is a visual engineering model in arbitrary scene units, not a real harness, part specification or validated flight article. Analysis below is based on source inspection and the supplied screenshot, not a physical inspection.
+
+| Finding | Source evidence and consequences | Repair criterion |
+|---|---|---|
+| ESC orientation | Stations were translated to radial positions but lacked radial yaw; all local phase wires pointed along +X. Only one direction could roughly align with a motor. | All six boards follow their own arm axes. |
+| Dangling harness | ESC phase leads ended at local x=1.1; power leads ended x=-0.52 and signal x=-0.56 with no terminal mesh. PDB and controller leads had similar hard-coded ends. | Every connection has explicit named source and destination attachment points on component geometry. Rendered ends track edits, and disconnected links do not float. |
+| Internal wiring | Battery, navigation, sensor and drawer cables were largely static, even where their partners were in another independently movable group. | Model only schematic connections with rendered terminal anchors; distinguish antennas (intentional insulated free end). A removed endpoint breaks the link. Exploded view intentionally disconnects harness. |
+| Rotor geometry | Tip markings were independent wide rectangular blocks, rather than fitted surfaces; shaft protruded past spinner. | Fit markings to blade geometry; hub/shaft stack meets visually; opposite animation direction unchanged. |
+| Console / shell | Screen plane used the same Euler angle as its box, despite different surface normals. Elliptically scaled housing faces used constant widths and unscaled tangent directions; root brackets were outside the shorter depth of the hull. | Console face follows its supporting surface; housing faces derive from shared octagonal points; root connection reaches chassis. |
+| Cargo and sensor ownership | C1, C2 and agitation are children of the carrier/drawer; hiding carrier also hides unrelated cargo during isolation. Probes are tagged sensor meshes within the drawer, not transformed with the sensor group. | Separate hierarchy/visibility from logical group ownership; probes follow both drawer travel and sensor edits. |
+| Edit granularity | Existing editor operates on 14 group records; all six motors/ESCs etc are modified together. No stable individual identifiers or saved overrides. | Preserve group editing and add individual station/mesh identifiers, reversible install/transform/color edits, bounded validation and save/reload. Flight view reads the same visual overrides. |
+| Modeling limits | No measured harness, motor, battery, connector/pinout or joint data supplied. Legacy analysis meshes are not this visual model. | Label visual detail edits as visual-only; do not silently imply updated mass, electrical connectivity, real flight performance, or manufacturing validation. |
+
+## Verification strategy
+Automated Three.js scene-graph tests without WebGL: verify station yaw, link geometry endpoints under movement, removal and exploded views; isolation and drawer movements; individual edits and reset; stable IDs; bounded persisted overrides and legacy revisions. Type-check and production build; independent CI and deployment verification. Actual harness continuity, electrical compatibility, physical clearance, structural integrity and flight authorization remain outside this audit.
