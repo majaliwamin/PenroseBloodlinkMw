@@ -34,7 +34,9 @@ const ARM_Y = 0.18;
 const CARRIER_Y = -0.62;
 const CARRIER_TOP = -0.12;
 const CARRIER_BOTTOM = -1.12;
-const DRAWER_TRAVEL = 0.62;
+const DRAWER_TRAVEL = 1.30;
+export type ServiceAccess={avionics:boolean;battery:boolean;esc:boolean;C1Lid:boolean;C2Lid:boolean};
+export const closedAccess=():ServiceAccess=>({avionics:false,battery:false,esc:false,C1Lid:false,C2Lid:false});
 export const GROUND_Y = -1.478;
 
 interface Preset {
@@ -60,7 +62,9 @@ const PRESETS: Record<string, Preset> = {
   polymerDark: { p: { color: 0x2e343c, roughness: 0.7, metalness: 0.05 } },
   rubber: { p: { color: 0x14161a, roughness: 0.95, metalness: 0 } },
   seal: { p: { color: 0x1a1c20, roughness: 0.9, metalness: 0 } },
-  cableChannel: { p: { color: 0x1d2025, roughness: 0.8, metalness: 0.05 } },
+  cableChannel: { p: { color: 0x1d2025, roughness: 0.8, metalness: 0.05 }, shell:true },
+  serviceCover: { p: {color:0x303b4a,roughness:.48,metalness:.38,side:THREE.DoubleSide},shell:true,maint:true },
+  sealedHousing: { p: {color:0xc7d1dc,roughness:.48,metalness:.18,side:THREE.DoubleSide},shell:true,maint:true },
   feetPad: { p: { color: 0x17191c, roughness: 0.95, metalness: 0 }, maint: true },
   // Electronics
   pcbGreen: { p: { color: 0x15552f, roughness: 0.45, metalness: 0.15 } },
@@ -71,7 +75,7 @@ const PRESETS: Record<string, Preset> = {
   ledGreen: { p: { color: 0x143526, roughness: 0.4, emissive: 0x2fd67f, emissiveIntensity: 0.9 } },
   ledBlue: { p: { color: 0x102a44, roughness: 0.4, emissive: 0x3d8bfd, emissiveIntensity: 0.9 } },
   // Power
-  batteryEnclosure: { p: { color: 0x3a4149, roughness: 0.6, metalness: 0.2 } },
+  batteryEnclosure: { p: { color: 0x3a4149, roughness: 0.6, metalness: 0.2 },shell:true },
   batteryPack: { p: { color: 0x2f4a6b, roughness: 0.55, metalness: 0.1 }, maint: true, tint: true },
   batteryCell: { p: { color: 0x8a949f, roughness: 0.4, metalness: 0.7 } },
   bmsBoard: { p: { color: 0x1b5a37, roughness: 0.45, metalness: 0.15 }, maint: true },
@@ -95,8 +99,8 @@ const PRESETS: Record<string, Preset> = {
   insulation: { p: { color: 0xe6d9b4, roughness: 0.92, metalness: 0 } },
   c1Accent: { p: { color: 0x2f6fe0, roughness: 0.5, metalness: 0.1 } },
   c2Accent: { p: { color: 0xd98a1f, roughness: 0.5, metalness: 0.1 } },
-  containerShell: { p: { color: 0xf2f5f8, roughness: 0.4, metalness: 0.03 }, tint: true, maint: true },
-  containerLid: { p: { color: 0xdfe5ec, roughness: 0.45, metalness: 0.05 }, tint: true, maint: true },
+  containerShell: { p: { color: 0xf2f5f8, roughness: 0.4, metalness: 0.03 }, tint: true, maint: true, shell:true },
+  containerLid: { p: { color: 0xdfe5ec, roughness: 0.45, metalness: 0.05 }, tint: true, maint: true, shell:true },
   agitationUnit: { p: { color: 0x6f5bc4, roughness: 0.5, metalness: 0.2 } },
   probeSteel: { p: { color: 0xc2c8cf, roughness: 0.25, metalness: 0.95 }, maint: true },
   sensorPod: { p: { color: 0x262b32, roughness: 0.6, metalness: 0.15 }, maint: true },
@@ -135,6 +139,8 @@ export interface DroneHandle {
   setExplode(e: number): void;
   setWireframe(on: boolean): void;
   setViewMode(mode: ViewMode, section: number): void;
+  setAccess(target:ServiceAccess):void;
+  isServiceClosed():boolean;
   setDrawers(target: { C1: boolean; C2: boolean }): void;
   setCompartmentDisplay(code: 'C1' | 'C2', value: CompartmentDisplay): void;
   setDisplayLines(lines: string[]): void;
@@ -338,14 +344,14 @@ export function buildDrone(): DroneHandle {
       const rear = k === 4;
       const front = k === 0;
       if (side) {
-        add(g, 'frame', rboxGeo(width-.02, 0.40, 0.045, 0.025), panelMat, cx, 0.60, cz, { y: yaw }, `frame-vent-bezel-${k}`);
+        add(g, 'frame', rboxGeo(width+.015, 0.43, 0.045, 0.025), panelMat, cx, 0.60, cz, { y: yaw }, `frame-vent-bezel-${k}`);
         for (let s = 0; s < 5; s += 1) {
           const yy = 0.47 + s * 0.065;
           add(g, 'frame', rboxGeo(width*.82, 0.032, 0.035, 0.01), metal, cx + normal.x * 0.024, yy, cz + normal.z * 0.024, { y: yaw, x: 0.35 }, `frame-vent-slat-${k}-${s}`);
         }
         continue;
       }
-      const panel = add(g, 'frame', rboxGeo(width-.025, 0.41, 0.05, 0.03), panelMat, cx, 0.60, cz, { y: yaw }, `frame-panel-${k}`);
+      const panel = add(g, 'frame', rboxGeo(width+.015, 0.43, 0.05, 0.03), panelMat, cx, 0.60, cz, { y: yaw }, `frame-panel-${k}`);
       if (rear) {
         add(g, 'frame', rboxGeo(0.30, 0.045, 0.03, 0.012), metal, cx + normal.x * 0.03, 0.46, cz + normal.z * 0.03, { y: yaw }, 'frame-access-handle');
         add(g, 'frame', rboxGeo(width*.74, 0.30, 0.012, 0.01), metal, cx + normal.x * 0.026, 0.615, cz + normal.z * 0.026, { y: yaw }, 'frame-access-hatch');
@@ -365,12 +371,18 @@ export function buildDrone(): DroneHandle {
       add(g, 'frame', rboxGeo(0.075, 0.45, 0.075, 0.025), metal, vx, 0.60, vz, { y: tv }, `frame-corner-rib-${k}`);
     }
     // Chamfer band, top cap and weather seal
-    const chamfer = add(g, 'frame', cylGeo(0.78, BODY_R * 0.985, 0.075, 8, true, Math.PI / 8), panelMat, 0, 0.84, 0, undefined, 'frame-top-chamfer');
+    const chamfer = add(g, 'frame', cylGeo(BODY_R*.98, BODY_R * 1.035, 0.075, 8, true, Math.PI / 8), panelMat, 0, 0.84, 0, undefined, 'frame-top-chamfer');
     chamfer.scale.z = BODY_Z;
-    const cap = add(g, 'frame', cylGeo(0.78, 0.78, 0.035, 8, false, Math.PI / 8), panelMat, 0, 0.893, 0, undefined, 'frame-top-cap');
+    const cap = add(g, 'frame', cylGeo(BODY_R*.99, BODY_R*.99, 0.035, 8, false, Math.PI / 8), panelMat, 0, 0.893, 0, undefined, 'frame-top-cap');
     cap.scale.z = BODY_Z;
-    const seal = add(g, 'frame', new THREE.TorusGeometry(BODY_R * 0.97, 0.03, 8, 28), mat('frame', 'seal'), 0, 0.383, 0, { x: Math.PI / 2 }, 'frame-weather-seal');
-    seal.scale.z = 0.74;
+    for(let k=0;k<8;k++){const {center}=faceGeometry(k*45*DEG);add(g,'frame',cylGeo(.026,.026,.022,8),steel,center.x*.91,.922,center.z*.91,undefined,'frame-roof-fastener-'+k);}
+    for(let k=0;k<8;k++){
+      const {center,width,normal,yaw}=faceGeometry(k*45*DEG);
+      add(g,'frame',rboxGeo(width+.025,.035,.055,.009),mat('frame','seal'),center.x+normal.x*.012,.805,center.z+normal.z*.012,{y:yaw},'frame-roof-gasket-'+k);
+      add(g,'frame',rboxGeo(width+.025,.035,.055,.009),mat('frame','seal'),center.x+normal.x*.012,.385,center.z+normal.z*.012,{y:yaw},'frame-base-gasket-'+k);
+    }
+    const base=add(g,'frame',cylGeo(BODY_R*1.01,BODY_R*1.01,.04,8,false,Math.PI/8),metal,0,.385,0,undefined,'frame-sealed-bay-floor');base.scale.z=BODY_Z;
+    const bottom=add(g,'frame',cylGeo(.95,.95,.045,8,false,Math.PI/8),mat('frame','serviceCover'),0,-.137,0,undefined,'frame-lower-service-floor');bottom.scale.z=BODY_Z;
     // Front identification decal
     const decal = canvasTexture(640, 200, (ctx) => {
       ctx.clearRect(0, 0, 640, 200);
@@ -434,7 +446,6 @@ export function buildDrone(): DroneHandle {
     unit.userData.explode = new THREE.Vector3(ux, 0, uz).multiplyScalar(SUB_EXPLODE.arms.radial);
     g.add(unit);
     armUnits.push(unit);
-    const carbon = mat('arms', 'carbon');
     const metal = mat('arms', 'frameMetal');
     const alu = mat('arms', 'aluminium');
     const steel = mat('arms', 'steel');
@@ -443,7 +454,10 @@ export function buildDrone(): DroneHandle {
     for (const s of [-0.09, 0.09]) {
       add(unit, 'arms', cylGeo(0.034, 0.034, 0.05, 8), steel, ux * .99 + (-uz) * s, 0.49, uz * .99 + ux * s, undefined, `arm-${i}-root-bolt`);
     }
-    add(unit, 'arms', rboxGeo(1.46, 0.15, 0.17, 0.05), carbon, ux * 1.95, ARM_Y + 0.08, uz * 1.95, { y: -a }, `arm-${i}-tube`);
+    // Hollow rectangular aluminium extrusion; separate wall meshes for inspection.
+    add(unit,'arms',rboxGeo(1.46,.028,.17,.008),alu,ux*1.95,.199,uz*1.95,{y:-a},`arm-${i}-tube`);
+    add(unit,'arms',rboxGeo(1.46,.028,.17,.008),alu,ux*1.95,.321,uz*1.95,{y:-a},`arm-${i}-tube-top-wall`);
+    for(const side of [-1,1])add(unit,'arms',rboxGeo(1.46,.122,.027,.007),alu,ux*1.95-uz*side*.0715,.26,uz*1.95+ux*side*.0715,{y:-a},`arm-${i}-tube-side-${side}`);
     add(unit, 'arms', rboxGeo(0.95, 0.03, 0.06, 0.012), alu, ux * 1.98, ARM_Y + 0.165, uz * 1.98, { y: -a }, `arm-${i}-stiffener`);
     add(unit, 'arms', rboxGeo(0.2, 0.18, 0.34, 0.04), metal, ux * 2.5, ARM_Y + 0.04, uz * 2.5, { y: -a }, `arm-${i}-tip-bracket`);
     // motor mount disc with fasteners
@@ -452,6 +466,11 @@ export function buildDrone(): DroneHandle {
       const ba = a + Math.PI / 4 + b * Math.PI / 2;
       add(unit, 'arms', cylGeo(0.034, 0.034, 0.05, 8), steel, ux * ROTOR_RADIUS + 0.24 * Math.cos(ba), 0.3, uz * ROTOR_RADIUS + 0.24 * Math.sin(ba), undefined, `arm-${i}-mount-bolt-${b}`);
     }
+    // Continuous covered wiring raceway: two sidewalls, floor and removable lid.
+    const race=mat('arms','serviceCover');
+    for(const side of [-1,1]) add(unit,'arms',rboxGeo(1.91,.16,.035,.008),metal,ux*1.66-uz*side*.14,.36,uz*1.66+ux*side*.14,{y:-a},`arm-${i}-raceway-wall-${side}`);
+    add(unit,'arms',rboxGeo(1.91,.035,.30,.008),metal,ux*1.66,.28,uz*1.66,{y:-a},`arm-${i}-raceway-floor`);
+    add(unit,'arms',rboxGeo(1.91,.045,.32,.012),race,ux*1.66,.45,uz*1.66,{y:-a},`arm-${i}-raceway-lid`);
     // Rebase geometry onto the individual arm pivot so station edits do not orbit the aircraft centre.
     for(const child of unit.children) child.position.sub(unit.userData.base);
   }
@@ -472,6 +491,17 @@ export function buildDrone(): DroneHandle {
     for (let f = 0; f < 5; f += 1) add(unit, 'esc', rboxGeo(0.32, 0.05, 0.018, 0.006), mat('esc', 'heatsink'), 0.04, 0.105, -0.08 + f * 0.04, undefined, `esc-${i + 1}-fin-${f}`);
     add(unit, 'esc', cylGeo(0.055, 0.055, 0.16, 12), mat('esc', 'chip'), -0.19, 0.11, 0.06, undefined, `esc-${i + 1}-capacitor`);
     add(unit, 'esc', rboxGeo(0.09, 0.06, 0.07, 0.015), mat('esc', 'connectorYellow'), -0.24, 0.06, -0.08, undefined, `esc-${i + 1}-signal-plug`);
+    // ESC casing uses real separate side, end, floor and heat-transfer cover pieces.
+    const ec=mat('esc','serviceCover'),metal=mat('esc','frameMetal');
+    add(unit,'esc',rboxGeo(.66,.035,.36,.01),metal,0,-.05,0,undefined,`esc-${i+1}-case-floor`);
+    for(const z of [-.175,.175])add(unit,'esc',rboxGeo(.66,.21,.035,.01),ec,0,.085,z,undefined,`esc-${i+1}-case-side`);
+    for(const x of [-.315,.315]){
+      add(unit,'esc',rboxGeo(.035,.21,.36,.01),ec,x,.085,0,undefined,`esc-${i+1}-case-end`);
+      add(unit,'esc',rboxGeo(.09,.10,.25,.018),mat('esc','rubber'),Math.sign(x)*.35,.055,0,undefined,`esc-${i+1}-cable-gland`);
+    }
+    add(unit,'esc',rboxGeo(.34,.055,.20,.008),mat('esc','aluDark'),.04,.162,0,undefined,`esc-${i+1}-thermal-interface`);
+    add(unit,'esc',rboxGeo(.66,.04,.36,.012),ec,0,.21,0,undefined,`esc-${i+1}-case-lid`);
+    for(let f=0;f<6;f++)add(unit,'esc',rboxGeo(.53,.03,.022,.006),mat('esc','heatsink'),0,.235,-.13+f*.052,undefined,`esc-${i+1}-external-fin-${f}`);
     void a;
   }
 
@@ -496,6 +526,7 @@ export function buildDrone(): DroneHandle {
       const sa = s * Math.PI / 4;
       add(unit, 'motors', rboxGeo(0.06, 0.15, 0.02, 0.008), mat('motors', 'chip'), 0.248 * Math.cos(sa), 0.42, 0.248 * Math.sin(sa), { y: -sa + Math.PI / 2 }, `motor-${i + 1}-cooling-slot-${s}`);
     }
+    add(unit,'motors',rboxGeo(.18,.16,.26,.025),mat('motors','serviceCover'),-.28,.355,0,undefined,`motor-${i+1}-terminal-shroud`);
     add(unit, 'motors', cylGeo(0.2, 0.2, 0.05, 20), copper, 0, 0.5, 0, undefined, `motor-${i + 1}-windings`);
     add(unit, 'motors', cylGeo(0.23, 0.23, 0.04, 20), mat('motors', 'aluDark'), 0, 0.545, 0, undefined, `motor-${i + 1}-bearing-plate`);
     for (let s = 0; s < 6; s += 1) {
@@ -557,6 +588,8 @@ export function buildDrone(): DroneHandle {
     add(g, 'battery', rboxGeo(0.04, 0.4, 1.12, 0.015), enclosure, 0.86, 0.63, 0, undefined, 'battery-enclosure-right');
     add(g, 'battery', rboxGeo(0.88, 0.4, 0.04, 0.015), enclosure, 0.42, 0.63, -0.56, undefined, 'battery-enclosure-back');
     add(g, 'battery', rboxGeo(0.88, 0.09, 0.04, 0.015), enclosure, 0.42, 0.47, 0.56, undefined, 'battery-enclosure-front-lip');
+    add(g,'battery',rboxGeo(.88,.36,.045,.012),enclosure,.42,.65,.56,undefined,'battery-enclosure-front');
+    add(g,'battery',rboxGeo(.92,.045,1.16,.012),mat('battery','serviceCover'),.42,.97,0,undefined,'battery-enclosure-lid');
     // Battery pack: wrapped module with cell rows, terminals and straps
     add(g, 'battery', rboxGeo(0.78, 0.36, 1.02, 0.05), mat('battery', 'batteryPack'), 0.42, 0.635, 0, undefined, 'battery-pack');
     for (let c = 0; c < 6; c += 1) add(g, 'battery', rboxGeo(0.64, 0.035, 0.11, 0.012), mat('battery', 'batteryCell'), 0.42, 0.828, -0.39 + c * 0.156, undefined, `battery-cell-${c + 1}`);
@@ -569,9 +602,9 @@ export function buildDrone(): DroneHandle {
     add(g, 'battery', rboxGeo(0.08, 0.035, 0.05, 0.01), mat('battery', 'connectorYellow'), 0.47, 0.9, -0.38, undefined, 'battery-balance-plug');
     // Main connector, isolator switch on the front lip
     add(g, 'battery', rboxGeo(0.18, 0.12, 0.12, 0.025), mat('battery', 'connectorYellow'), 0.78, 0.63, 0.53, undefined, 'battery-main-connector');
-    add(g, 'battery', cylGeo(0.1, 0.1, 0.045, 18), mat('battery', 'polymerDark'), 0.42, 0.895, 0.5, undefined, 'battery-isolator-base');
-    add(g, 'battery', rboxGeo(0.07, 0.09, 0.22, 0.022), mat('battery', 'red'), 0.47, 0.945, 0.53, { y: 0.65 }, 'battery-isolator-lever');
-    add(g, 'battery', rboxGeo(0.3, 0.05, 0.14, 0.012), mat('battery', 'polymer'), 0.2, 0.878, 0.47, undefined, 'battery-isolator-plate');
+    add(g, 'battery', cylGeo(0.1, 0.1, 0.045, 18), mat('battery', 'polymerDark'), 0.42, 0.84, 0.5, undefined, 'battery-isolator-base');
+    add(g, 'battery', rboxGeo(0.07, 0.09, 0.22, 0.022), mat('battery', 'red'), 0.47, 0.895, 0.53, { y: 0.65 }, 'battery-isolator-lever');
+    add(g, 'battery', rboxGeo(0.3, 0.05, 0.14, 0.012), mat('battery', 'polymer'), 0.2, 0.82, 0.47, undefined, 'battery-isolator-plate');
     // Power distribution board with copper buses and connectors
     add(g, 'battery', rboxGeo(0.72, 0.04, 0.28, 0.02), mat('battery', 'pcbDark'), 0.05, 0.445, 0.62, undefined, 'battery-pdb');
     add(g, 'battery', rboxGeo(0.6, 0.018, 0.05, 0.006), mat('battery', 'copper'), 0.05, 0.475, 0.57, undefined, 'battery-pdb-bus-pos');
@@ -583,6 +616,9 @@ export function buildDrone(): DroneHandle {
       add(g, 'battery', rboxGeo(0.1, 0.09, 0.1, 0.015), mat('battery', 'heatsink'), x, 0.545, 0.62, undefined, 'battery-regulator-heatsink');
     }
   }
+
+  // Fit the provisional battery/power assembly beneath the continuous roof.
+  for(const o of partGroups.battery.children){o.position.set(o.position.x*.73,.40+(o.position.y-.40)*.69,o.position.z*.73);o.scale.multiplyScalar(.73);}
 
   // =====================================================================
   // FLIGHT CONTROL SYSTEM (PartId 'controller')
@@ -602,6 +638,7 @@ export function buildDrone(): DroneHandle {
       add(g, 'controller', rboxGeo(0.02, 0.012, 0.16, 0.004), mat('controller', 'gold'), fcx - 0.13 + s * 0.085, 0.527, fcz - 0.12, undefined, 'controller-cpu-pins');
     }
     add(g, 'controller', rboxGeo(0.1, 0.03, 0.1, 0.01), mat('controller', 'chip'), fcx + 0.07, 0.535, fcz - 0.12, undefined, 'controller-companion-mcu');
+    add(g,'controller',rboxGeo(.20,.025,.20,.01),mat('controller','pcbDark'),fcx-.10,.53,fcz+.14,undefined,'controller-imu-board');
     add(g, 'controller', rboxGeo(0.15, 0.06, 0.15, 0.02), mat('controller', 'silverCan'), fcx - 0.1, 0.548, fcz + 0.14, undefined, 'controller-imu');
     add(g, 'controller', cylGeo(0.012, 0.012, 0.012, 8), mat('controller', 'red'), fcx - 0.1, 0.581, fcz + 0.18, undefined, 'controller-imu-axis-dot');
     add(g, 'controller', cylGeo(0.045, 0.045, 0.055, 14), mat('controller', 'silverCan'), fcx + 0.16, 0.545, fcz + 0.1, undefined, 'controller-barometer');
@@ -670,6 +707,21 @@ export function buildDrone(): DroneHandle {
     add(g, 'navigation', rboxGeo(0.06, 0.02, 0.06, 0.008), mat('navigation', 'chip'), 0.76, 1.057, -0.42, undefined, 'navigation-compass-chip');
   }
 
+  // The radio/receiver PCBs and their shields belong inside the avionics bay.
+  for(const o of partGroups.navigation.children){
+    if(/navigation-(gnss-receiver|gnss-shield|gnss-ufl|telemetry-module|telemetry-label|radio-mount|rc-receiver|rc-chip)$/.test(o.name)){
+      o.position.x*=.72;o.position.z*=.73;o.position.y-=.20;
+    }
+  }
+  // Seal the external compass package and antenna cable feed in a removable radome.
+  const radome=mat('navigation','sealedHousing');
+  add(partGroups.navigation,'navigation',rboxGeo(.23,.025,.23,.012),radome,.76,1.125,-.42,undefined,'navigation-compass-radome');
+  add(partGroups.navigation,'navigation',rboxGeo(.23,.022,.23,.008),radome,.76,1.005,-.42,undefined,'navigation-compass-baseplate');
+  for(const sign of [-1,1]){
+    add(partGroups.navigation,'navigation',rboxGeo(.022,.11,.23,.008),radome,.76+sign*.104,1.065,-.42,undefined,'navigation-compass-case-side');
+    add(partGroups.navigation,'navigation',rboxGeo(.19,.11,.022,.008),radome,.76,1.065,-.42+sign*.104,undefined,'navigation-compass-case-end');
+  }
+  add(partGroups.navigation,'navigation',rboxGeo(.12,.055,.12,.015),mat('navigation','rubber'),.76,.913,-.42,undefined,'navigation-compass-gland');
   // =====================================================================
   // SENSOR SYSTEM (PartId 'sensors'): obstacle pods, downward sensors, camera, environment, probes
   // =====================================================================
@@ -692,7 +744,7 @@ export function buildDrone(): DroneHandle {
       }
     }
     // camera gimbal under the nose
-    add(g, 'sensors', rboxGeo(0.18, 0.12, 0.12, 0.03), mat('sensors', 'frameMetal'), 0, 0.06, 0.8, undefined, 'sensors-camera-mount');
+    add(g, 'sensors', rboxGeo(0.49, 0.12, 0.16, 0.03), mat('sensors', 'frameMetal'), 0, 0.06, 0.84, undefined, 'sensors-camera-mount');
     for (const sx of [-0.21, 0.21]) {
       add(g, 'sensors', rboxGeo(0.05, 0.28, 0.08, 0.02), mat('sensors', 'aluDark'), sx, -0.04, 0.9, undefined, 'sensors-gimbal-arm');
       add(g, 'sensors', cylGeo(0.055, 0.055, 0.05, 14).clone().rotateZ(Math.PI / 2), mat('sensors', 'frameMetal'), sx, -0.04, 0.9, undefined, 'sensors-gimbal-motor');
@@ -775,6 +827,7 @@ export function buildDrone(): DroneHandle {
   // MEDICAL CARGO SYSTEM (PartId 'carrier' + nested rbc, platelets, agitation)
   // =====================================================================
   let carrierMotion:THREE.Group;
+  const slideExtensions:{code:'C1'|'C2';mesh:THREE.Mesh}[]=[];
   const drawerC1 = new THREE.Group(); drawerC1.name = 'Compartment 1 drawer';
   const drawerC2 = new THREE.Group(); drawerC2.name = 'Compartment 2 drawer';
   const displayLabels: Record<'C1' | 'C2', { ctx: CanvasRenderingContext2D | null; tex: THREE.CanvasTexture; value: CompartmentDisplay }> = {
@@ -839,9 +892,13 @@ export function buildDrone(): DroneHandle {
     carrierMotion=slidingRoot;
 
     const buildDrawer = (code: 'C1' | 'C2', drawer: THREE.Group, x: number, accentKey: 'c1Accent' | 'c2Accent') => {
+      for(const sign of [-1,1]){
+        const rail=add(g,'carrier',rboxGeo(.038,.055,1,.008),steel,x+sign*.41,-.875,.05,undefined,`carrier-drawer-${code}-telescopic-rail`);
+        slideExtensions.push({code,mesh:rail});
+      }
       const accent = mat(code === 'C1' ? 'carrier' : 'carrier', accentKey);
       // front door panel (outer shell material: removed by the section plane)
-      add(drawer, 'carrier', rboxGeo(0.9, 0.7, 0.075, 0.055), shell, x, CARRIER_Y, 0.7, undefined, `carrier-drawer-${code}-front`);
+      add(drawer, 'carrier', rboxGeo(.93,.79,.075,.028), shell, x, CARRIER_Y, 0.7, undefined, `carrier-drawer-${code}-front`);
       // compartment ID band with printed label
       add(drawer, 'carrier', rboxGeo(0.64, 0.115, 0.025, 0.02), accent, x, CARRIER_Y + 0.21, 0.75, undefined, `carrier-drawer-${code}-id-band`);
       const label = canvasTexture(512, 92, (ctx) => {
@@ -872,8 +929,10 @@ export function buildDrone(): DroneHandle {
       add(drawer, 'carrier', cylGeo(0.055, 0.055, 0.05, 16).clone().rotateX(Math.PI / 2), steel, x + 0.34, CARRIER_Y + 0.27, 0.75, undefined, `carrier-drawer-${code}-lock`);
       add(drawer, 'carrier', rboxGeo(0.02, 0.06, 0.02, 0.005), mat('carrier', 'polymerDark'), x + 0.34, CARRIER_Y + 0.27, 0.78, undefined, `carrier-drawer-${code}-key-slot`);
       add(drawer, 'carrier', rboxGeo(0.085, 0.13, 0.022, 0.008), mat('carrier', 'red'), x + 0.23, CARRIER_Y + 0.27, 0.75, undefined, `carrier-drawer-${code}-tamper-seal`);
-      // hinges along the bottom edge
-      for (const s of [-0.33, 0.33]) add(drawer, 'carrier', cylGeo(0.035, 0.035, 0.16, 12).clone().rotateZ(Math.PI / 2), steel, x + s, CARRIER_Y - 0.35, 0.735, undefined, `carrier-drawer-${code}-hinge`);
+      // Compression gasket and two latch keepers, not fictitious hinges on a sliding drawer.
+      for(const sx of [-.43,.43])add(drawer,'carrier',rboxGeo(.035,.73,.04,.008),mat('carrier','seal'),x+sx,CARRIER_Y,.655,undefined,`carrier-drawer-${code}-seal-side`);
+      for(const sy of [-.35,.35])add(drawer,'carrier',rboxGeo(.86,.035,.04,.008),mat('carrier','seal'),x,CARRIER_Y+sy,.655,undefined,`carrier-drawer-${code}-seal-edge`);
+      for(const sx of [-.33,.33])add(drawer,'carrier',rboxGeo(.10,.04,.07,.008),steel,x+sx,CARRIER_Y-.34,.735,undefined,`carrier-drawer-${code}-latch-keeper`);
       // inner tray, moving carriage rails, pulling the removable container out
       add(drawer, 'carrier', rboxGeo(0.8, 0.045, 1.0, 0.02), alu, x, -0.955, -0.03, undefined, `carrier-drawer-${code}-tray`);
       for (const s of [-0.4, 0.4]) {
@@ -887,14 +946,33 @@ export function buildDrone(): DroneHandle {
     buildDrawer('C1', drawerC1, -0.48, 'c1Accent');
     buildDrawer('C2', drawerC2, 0.48, 'c2Accent');
 
+    const hollowContainer=(g:THREE.Group,part:'rbc'|'platelets',x:number,y:number)=>{
+      const shell=mat(part,'containerShell'),liner=mat(part,'medicalLiner');
+      const h=.48;
+      add(g,part,rboxGeo(.76,.05,.92,.018),shell,x,y-h/2+.025,-.03,undefined,part+'-container');
+      for(const side of [-1,1]){
+        add(g,part,rboxGeo(.028,h,.92,.009),shell,x+side*.364,y,-.03,undefined,part+'-side-wall');
+        add(g,part,rboxGeo(.020,h-.055,.81,.006),liner,x+side*.304,y+.02,-.03,undefined,part+'-side-liner');
+        add(g,part,rboxGeo(.041,h-.03,.86,.008),mat(part,'insulation'),x+side*.329,y,-.03,undefined,part+'-side-insulation');
+        add(g,part,rboxGeo(.67,h,.028,.009),shell,x,y,-.03+side*.446,undefined,part+'-end-wall');
+        add(g,part,rboxGeo(.59,h-.055,.020,.006),liner,x,y+.02,-.03+side*.383,undefined,part+'-end-liner');
+        add(g,part,rboxGeo(.62,h-.03,.042,.008),mat(part,'insulation'),x,y,-.03+side*.416,undefined,part+'-end-insulation');
+      }
+      add(g,part,rboxGeo(.63,.035,.80,.008),mat(part,'insulation'),x,y-h/2+.065,-.03,undefined,part+'-bottom-insulation');
+      add(g,part,rboxGeo(.60,.02,.76,.008),liner,x,y-h/2+.09,-.03,undefined,part+'-inner-floor');
+      for(const side of [-1,1]){
+        add(g,part,rboxGeo(.035,.022,.90,.006),mat(part,'seal'),x+side*.355,y+h/2,-.03,undefined,part+'-lid-gasket-side');
+        add(g,part,rboxGeo(.70,.022,.035,.006),mat(part,'seal'),x,y+h/2,-.03+side*.437,undefined,part+'-lid-gasket-end');
+      }
+    };
     // ---- C1 removable insulated container (PartId 'rbc') ----
     const c1 = partGroups.rbc;
     drawerC1.add(c1);
-    add(c1, 'rbc', rboxGeo(0.76, 0.5, 0.92, 0.055), mat('rbc', 'containerShell'), -0.48, -0.66, -0.03, undefined, 'rbc-container');
+    hollowContainer(c1,'rbc',-.48,-.66);
     add(c1, 'rbc', rboxGeo(0.8, 0.07, 0.96, 0.03), mat('rbc', 'containerLid'), -0.48, -0.385, -0.03, undefined, 'rbc-lid');
     add(c1, 'rbc', rboxGeo(0.3, 0.05, 0.05, 0.02), mat('rbc', 'polymerDark'), -0.48, -0.34, -0.28, undefined, 'rbc-lid-handle');
     for (const s of [-0.2, 0.2]) add(c1, 'rbc', rboxGeo(0.09, 0.085, 0.03, 0.012), mat('rbc', 'aluDark'), -0.48 + s, -0.4, 0.435, undefined, 'rbc-lid-latch');
-    add(c1, 'rbc', rboxGeo(0.7, 0.06, 0.86, 0.02), mat('rbc', 'c1Accent'), -0.48, -0.895, -0.03, undefined, 'rbc-cold-pack');
+    add(c1, 'rbc', rboxGeo(0.7, 0.06, 0.86, 0.02), mat('rbc', 'c1Accent'), -0.48, -0.77, -0.03, undefined, 'rbc-cold-pack');
     const c1label = canvasTexture(256, 84, (ctx) => {
       ctx.clearRect(0, 0, 256, 84);
       ctx.fillStyle = '#2f6fe0'; ctx.fillRect(0, 0, 256, 84);
@@ -912,7 +990,7 @@ export function buildDrone(): DroneHandle {
     add(ag, 'agitation', rboxGeo(0.72, 0.06, 0.88, 0.025), mat('agitation', 'agitationUnit'), 0.48, -0.922, -0.03, undefined, 'agitation-platform');
     add(ag, 'agitation', cylGeo(0.07, 0.07, 0.08, 16), mat('agitation', 'frameMetal'), 0.2, -0.9, -0.36, undefined, 'agitation-motor');
     add(ag, 'agitation', cylGeo(0.055, 0.055, 0.05, 14), mat('agitation', 'steel'), 0.2, -0.86, -0.36, { z: Math.PI / 2 }, 'agitation-weight');
-    add(c2, 'platelets', rboxGeo(0.76, 0.44, 0.92, 0.055), mat('platelets', 'containerShell'), 0.48, -0.66, -0.03, undefined, 'platelets-container');
+    hollowContainer(c2,'platelets',.48,-.68);
     add(c2, 'platelets', rboxGeo(0.8, 0.07, 0.96, 0.03), mat('platelets', 'containerLid'), 0.48, -0.405, -0.03, undefined, 'platelets-lid');
     add(c2, 'platelets', rboxGeo(0.3, 0.05, 0.05, 0.02), mat('platelets', 'polymerDark'), 0.48, -0.36, -0.28, undefined, 'platelets-lid-handle');
     for (const s of [-0.2, 0.2]) add(c2, 'platelets', rboxGeo(0.09, 0.085, 0.03, 0.012), mat('platelets', 'aluDark'), 0.48 + s, -0.42, 0.435, undefined, 'platelets-lid-latch');
@@ -947,12 +1025,15 @@ export function buildDrone(): DroneHandle {
   const findMesh=(name:string)=>{const m=root.getObjectByName(name);if(!m)throw new Error('Missing visual anchor host '+name);return m};
   const port=(hostName:string,id:string,x:number,y:number,z:number)=>{
     const host=findMesh(hostName),part=host.userData.part as PartId;
-    return add(host,part,rboxGeo(.055,.045,.048,.008),mat(part,'connectorYellow'),x,y,z,undefined,id);
+    const external=/navigation-(console-base|gnss-mast|telemetry-base|compass)$/.test(hostName);
+    return add(host,part,rboxGeo(.055,.045,.048,.008),mat(part,external?'rubber':'connectorYellow'),x,y,z,undefined,id);
   };
   const link=(id:string,from:THREE.Object3D,to:THREE.Object3D,preset:string,radius=.016)=>{
     const part=from.userData.part as PartId;
     const mesh=add(wiringRoot,part,new THREE.BufferGeometry(),mat(part,preset),0,0,0,undefined,id);mesh.userData.connection=true;mesh.userData.radius=radius;
     mesh.castShadow=false;connections.push({id,from,to,mesh});
+    const sleeve=add(wiringRoot,part,new THREE.BufferGeometry(),mat(part,'cableChannel'),0,0,0,undefined,id+'-protective-sleeve');
+    sleeve.userData.sleeveFor=id;sleeve.castShadow=false;mesh.userData.sleeve=sleeve;
   };
   for(let i=0;i<6;i++){
     const n=i+1;
@@ -971,6 +1052,7 @@ export function buildDrone(): DroneHandle {
     const from=port('controller-fc-board','controller-visual-output-'+n,-.25+i*.095,.035,.30);
     const to=port('esc-'+n+'-board','esc-'+n+'-command-port',-.27,.04,0);
     link('command-link-'+n,from,to,'wireWhite',.011);
+    link('signal-return-'+n,port('controller-fc-board','controller-visual-return-'+n,-.25+i*.095,.035,.235),port('esc-'+n+'-board','esc-'+n+'-return-port',-.23,.04,.025),'wireBlack',.010);
   }
   // Illustrative internal interconnects; no actual pin numbering or electrical specifications.
   const connectHosts=(id:string,a:string,ap:[number,number,number],b:string,bp:[number,number,number],color:string,r=.015)=>{
@@ -978,7 +1060,9 @@ export function buildDrone(): DroneHandle {
   };
   connectHosts('pack-to-pdb-positive','battery-main-connector',[0,0,.04],'battery-pdb',[.30,.035,-.06],'wireRed',.023);
   connectHosts('pack-to-pdb-negative','battery-main-connector',[0,0,-.04],'battery-pdb',[.30,.035,.06],'wireBlack',.023);
-  connectHosts('pdb-to-controller','battery-pdb',[-.30,.03,0],'controller-fc-board',[.26,.035,.29],'wireGrey');
+  connectHosts('pdb-to-controller','battery-pdb',[-.30,.03,0],'controller-fc-board',[.26,.035,.29],'wireRed');
+  connectHosts('pdb-to-controller-return','battery-pdb',[-.30,.03,.07],'controller-fc-board',[.26,.035,.23],'wireBlack');
+  connectHosts('imu-to-motherboard','controller-imu-board',[.075,.015,0],'controller-fc-board',[-.20,.035,.19],'wireGrey',.008);
   connectHosts('controller-to-telemetry','controller-fc-board',[-.28,.035,-.25],'navigation-telemetry-module',[0,0,.12],'wireBlack');
   connectHosts('controller-to-gnss','controller-fc-board',[.1,.035,-.29],'navigation-gnss-receiver',[0,.025,.12],'wireGrey');
   connectHosts('controller-to-receiver','controller-fc-board',[.26,.035,.12],'navigation-rc-receiver',[-.1,.025,0],'wireWhite');
@@ -1003,6 +1087,46 @@ export function buildDrone(): DroneHandle {
     link('temperature-probe-link-'+i,feed,receiver,'wireWhite',.012);
   }
   connectHosts('sensor-channel-link','carrier-cable-channel',[0,0,-.02],'controller-fc-board',[-.12,.035,.29],'wireGrey');
+  connectHosts('camera-data-power-loom','controller-fc-board',[-.26,.03,.20],'sensors-camera-housing',[0,.11,-.10],'wireGrey',.020);
+  connectHosts('environment-sensor-loom','controller-fc-board',[-.19,.03,-.25],'sensors-environment',[0,0,.021],'wireGrey',.012);
+  const sensorPods=partGroups.sensors.children.filter(o=>o.name==='sensors-forward-pod'||o.name==='sensors-down-pod');
+  sensorPods.forEach((pod,i)=>{
+    const feed=add(pod,'sensors',rboxGeo(.065,.045,.04,.009),mat('sensors','rubber'),0,0,pod.name==='sensors-forward-pod'?-.035:0,undefined,'sensor-bulkhead-plug-'+i);
+    const upstream=port('controller-fc-board','controller-sensor-bus-'+i,-.21+i*.12,.035,-.26);
+    link('sensor-pod-loom-'+i,upstream,feed,'wireGrey',.014);
+  });
+  // Removable service assemblies with stable IDs and individual subcomponents.
+  const serviceGroups:{id:string;part:PartId;group:THREE.Group;label:string;motion?:keyof ServiceAccess;lift?:number}[]=[];
+  const module=(parent:THREE.Group,part:PartId,id:string,label:string,match:(o:THREE.Object3D)=>boolean,motion?:keyof ServiceAccess,lift=0)=>{
+    const group=new THREE.Group();group.name=label;
+    const items=parent.children.filter(match);
+    if(items.length){for(const o of items)group.position.add(o.position);group.position.multiplyScalar(1/items.length);}
+    parent.add(group);for(const o of items){o.position.sub(group.position);group.add(o);}
+    serviceGroups.push({id:part+':module-'+id,part,group,label,motion,lift});return group;
+  };
+  module(partGroups.frame,'frame','roof','Avionics roof and weather skirt',o=>/^frame-top-(cap|chamfer)$|^frame-roof-fastener-/.test(o.name),'avionics',.82);
+  const roofEquipment=module(partGroups.navigation,'navigation','roof-equipment','Roof-mounted display and antennas',o=>!/^navigation-(gnss-receiver|gnss-shield|gnss-ufl|telemetry-module|telemetry-label|radio-mount|rc-receiver|rc-chip)$/.test(o.name),'avionics',.82);
+  module(roofEquipment,'navigation','gnss-mast','GNSS antenna and mast',o=>/^navigation-gnss-(mast|collar|antenna|patch)$/.test(o.name));
+  module(roofEquipment,'navigation','compass','Compass and sealed radome',o=>/^navigation-compass/.test(o.name));
+  module(roofEquipment,'navigation','whip','Telemetry antenna and bulkhead',o=>/^navigation-telemetry-(base|coil|whip)$/.test(o.name));
+  module(partGroups.navigation,'navigation','radio','Telemetry radio and mounting bracket',o=>/^navigation-(telemetry-module|telemetry-label|radio-mount)$/.test(o.name));
+  module(partGroups.navigation,'navigation','gnss-receiver','GNSS receiver module',o=>/^navigation-gnss-(receiver|shield|ufl)$/.test(o.name));
+  module(partGroups.navigation,'navigation','rc','RC receiver module',o=>/^navigation-rc-/.test(o.name));
+  module(drawerC1,'carrier','C1-drawer','C1 removable drawer carriage',o=>o.userData.part==='carrier');
+  module(drawerC2,'carrier','C2-drawer','C2 removable drawer carriage',o=>o.userData.part==='carrier');
+  module(partGroups.battery,'battery','cassette-cover','Battery cassette cover',o=>o.name==='battery-enclosure-lid','battery',.34);
+  module(partGroups.battery,'battery','pack','Provisional battery pack and retention',o=>/^battery-(pack|cell-|strap|busbar)/.test(o.name));
+  module(partGroups.battery,'battery','bms','Battery management module',o=>/^battery-(bms|balance-plug)/.test(o.name));
+  module(partGroups.battery,'battery','pdb','Distribution board and terminals',o=>/^battery-pdb/.test(o.name));
+  const mainboard=module(partGroups.controller,'controller','motherboard','Flight controller motherboard',o=>!/^controller-(standoff|damping-ball|imu)/.test(o.name));
+  const imu=module(partGroups.controller,'controller','imu','IMU module (inertial measurement unit)',o=>/^controller-imu/.test(o.name));
+  imu.position.sub(mainboard.position);mainboard.add(imu);
+  module(partGroups.rbc,'rbc','lid','C1 insulated removable lid',o=>/^rbc-lid(?!-gasket)/.test(o.name),'C1Lid',.46);
+  module(partGroups.platelets,'platelets','lid','C2 insulated removable lid',o=>/^platelets-lid(?!-gasket)/.test(o.name),'C2Lid',.46);
+  for(let i=0;i<6;i++){
+    module(escUnits[i],'esc','cover-'+(i+1),'ESC '+(i+1)+' heatsink cover',o=>/case-lid|external-fin/.test(o.name),'esc',.35);
+    module(armUnits[i],'arms','raceway-'+(i+1),'Arm '+(i+1)+' wiring raceway lid',o=>/raceway-lid/.test(o.name),'esc',.27);
+  }
   // The drawers share the carrier pose but are not hidden by its group.
   for(const drawer of [drawerC1,drawerC2]) drawer.traverse(o=>{if(o.userData.part==='carrier')tagged.get('carrier')!.add(o)});
   const components:VisualComponent[]=[];
@@ -1016,13 +1140,26 @@ export function buildDrone(): DroneHandle {
   };
   const stationGroups=[['arms',armUnits],['esc',escUnits],['motors',motorUnits],['propellers',rotorUnits]] as const;
   for(const [part,units] of stationGroups)units.forEach((unit,i)=>register(part+':station-'+(i+1),part,unit.name,'assembly',unit,i+1));
+  for(const item of serviceGroups)register(item.id,item.part,item.label,'assembly',item.group);
   root.traverse(object=>{
     if(!(object instanceof THREE.Mesh))return;
     const part=object.userData.part as PartId;if(!part)return;
     const name=object.name.replace(/[^a-zA-Z0-9_.:-]/g,'-');
     const base=part+':'+name;const n=(counts.get(base)??0)+1;counts.set(base,n);
-    register(base+':'+n,part,object.name.replace(/-/g,' ')+(n>1?' #'+n:''),object.userData.connection?'connection':'detail',object);
+    register(base+':'+n,part,object.name.replace(/-/g,' ')+(n>1?' #'+n:''),object.userData.connection||object.userData.sleeveFor?'connection':'detail',object);
   });
+  // Production handoff metadata: identify mechanical parents and schematic connector endpoints.
+  const connectionByMesh=new Map(connections.map(c=>[c.mesh,c]));
+  const connectionById=new Map(connections.map(c=>[c.id,c]));
+  for(const c of components){
+    const obj=detailObjects.get(c.id)!;
+    for(let parent=obj.parent;parent;parent=parent.parent){if(parent.userData.component){c.parentId=parent.userData.component;break;}}
+    if(obj instanceof THREE.Mesh){const m=obj.material as THREE.Material;c.material=m.name||'identification/display surface';}
+    const link=connectionByMesh.get(obj as THREE.Mesh);
+    if(link){c.fromId=link.from.userData.component;c.toId=link.to.userData.component;}
+    const protectedLink=connectionById.get(obj.userData.sleeveFor);
+    if(protectedLink){c.protects=protectedLink.mesh.userData.component;c.fromId=protectedLink.from.userData.component;c.toId=protectedLink.to.userData.component;}
+  }
   let visualEdits:VisualEdits={};
   const editedMaterials=new Map<string,THREE.MeshStandardMaterial>();
   const isVisible=(o:THREE.Object3D)=>{for(let p:THREE.Object3D|null=o;p;p=p.parent)if(!p.visible)return false;return true};
@@ -1032,7 +1169,10 @@ export function buildDrone(): DroneHandle {
     const inverse=wiringRoot.matrixWorld.clone().invert();
     for(const c of connections){
       c.mesh.visible=explodeValue===0&&visualEdits[c.mesh.userData.component]?.installed!==false&&isVisible(c.from)&&isVisible(c.to);
-      if(!c.mesh.visible)continue;
+      const sleeve=c.mesh.userData.sleeve as THREE.Mesh;
+      const external=/^(phase-link|power-link|command-link|signal-return)/.test(c.id);
+      sleeve.visible=c.mesh.visible&&visualEdits[sleeve.userData.component]?.installed!==false&&viewMode==='standard'&&!(external&&accessSlide.esc>.1)&&!(!external&&accessSlide.avionics>.1);
+      if(!c.mesh.visible){sleeve.visible=false;continue;}
       const a=c.from.getWorldPosition(new THREE.Vector3()).applyMatrix4(inverse),b=c.to.getWorldPosition(new THREE.Vector3()).applyMatrix4(inverse);
       const signature=[...a.toArray(),...b.toArray()].map(v=>v.toFixed(5)).join(',');
       if(routeCache.get(c.id)===signature)continue;
@@ -1041,15 +1181,25 @@ export function buildDrone(): DroneHandle {
       const mid1=a.clone().addScaledVector(delta,.28),mid2=a.clone().addScaledVector(delta,.75);
       // Modest curved service bend, bounded by length; visual routing only.
       const lift=Math.min(.07,delta.length()*.12);mid1.y+=lift;mid2.y+=lift;
-      const curve=new THREE.CatmullRomCurve3([a,mid1,mid2,b]);
+      let route=[a,mid1,mid2,b];
+      const radialId=c.id.match(/^(phase|power|command)-link-(\d+)|^(signal)-return-(\d+)/);
+      if(radialId&&Number(radialId[2]??radialId[4])>=1&&Number(radialId[2]??radialId[4])<=6){
+        const {ux,uz}=station(Number(radialId[2]??radialId[4])-1);
+        if((radialId[1]??radialId[3])!=='phase')route=[a,new THREE.Vector3(ux*.68,.40,uz*.68),new THREE.Vector3(ux*1.02,.36,uz*1.02),b];
+        else route=[a,a.clone().lerp(b,.25).setY(.38),a.clone().lerp(b,.75).setY(.38),b];
+      }
+      const curve=new THREE.CatmullRomCurve3(route);
       c.mesh.geometry.dispose();c.mesh.geometry=tubeGeo(c.mesh.userData.radius,curve,24,6);
-      c.mesh.userData.endpoints=[a.toArray(),b.toArray()];
+      sleeve.geometry.dispose();sleeve.geometry=tubeGeo(c.mesh.userData.radius+.017,curve,24,8);
+      c.mesh.userData.endpoints=[a.toArray(),b.toArray()];c.mesh.userData.route=route.map(p=>p.toArray());
     }
   };
   const applyDetails=()=>{
     for(const component of components){
       const obj=detailObjects.get(component.id)!,base=detailBase.get(component.id)!,edit=visualEdits[component.id]??visualDefault();
       if(component.kind==='assembly'){
+        const service=serviceGroups.find(s=>s.id===component.id);
+        if(service){obj.position.copy(base.position);obj.quaternion.copy(base.quaternion);obj.scale.copy(base.scale);if(service.motion)obj.position.y+=(service.lift??0)*accessSlide[service.motion];}
         obj.position.add(new THREE.Vector3(edit.x,edit.y,edit.z));obj.rotation.y+=edit.angle*DEG;obj.scale.multiplyScalar(edit.scale);
       }else if(component.kind!=='connection'){
         obj.position.copy(base.position).add(new THREE.Vector3(edit.x,edit.y,edit.z));obj.quaternion.copy(base.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),edit.angle*DEG));obj.scale.copy(base.scale).multiplyScalar(edit.scale);
@@ -1066,6 +1216,7 @@ export function buildDrone(): DroneHandle {
         }else obj.material=base.material;
       }
     }
+    for(const {code,mesh} of slideExtensions){const travel=drawerSlide[code]*DRAWER_TRAVEL;mesh.position.z+=travel/2;mesh.scale.z*=1+travel;}
     refreshWires();
   };
 
@@ -1078,6 +1229,8 @@ export function buildDrone(): DroneHandle {
   let viewMode: ViewMode = 'standard';
   let sectionValue = 0.35;
   const sectionPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0.4);
+  let accessTarget=closedAccess();
+  let accessSlide:Record<keyof ServiceAccess,number>={avionics:0,battery:0,esc:0,C1Lid:0,C2Lid:0};
   let drawerTarget = { C1: 0, C2: 0 };
   let drawerSlide = { C1: 0, C2: 0 };
   const rotorAngles = new Array<number>(6).fill(0);
@@ -1228,6 +1381,8 @@ export function buildDrone(): DroneHandle {
         sectionPlane.constant = 0.95 - sectionValue * 1.6;
       }
     },
+    setAccess(target){accessTarget={...target};},
+    isServiceClosed(){return !Object.values(accessTarget).some(Boolean)&&!drawerTarget.C1&&!drawerTarget.C2&&Object.values(accessSlide).every(v=>v<.002)&&drawerSlide.C1<.002&&drawerSlide.C2<.002;},
     setDrawers(target) {
       drawerTarget = { C1: target.C1 ? 1 : 0, C2: target.C2 ? 1 : 0 };
     },
@@ -1253,9 +1408,16 @@ export function buildDrone(): DroneHandle {
     update(dt) {
       clock += dt;
       const k = Math.min(1, dt * 6.5);
-      const n1 = drawerSlide.C1 + (drawerTarget.C1 - drawerSlide.C1) * k;
-      const n2 = drawerSlide.C2 + (drawerTarget.C2 - drawerSlide.C2) * k;
-      if (Math.abs(n1 - drawerSlide.C1) > 1e-4 || Math.abs(n2 - drawerSlide.C2) > 1e-4) {
+      let accessChanged=false;
+      for(const key of Object.keys(accessSlide) as (keyof ServiceAccess)[]){
+        const allowed=key==='C1Lid'?drawerTarget.C1===1&&drawerSlide.C1>.98:key==='C2Lid'?drawerTarget.C2===1&&drawerSlide.C2>.98:key==='battery'?accessTarget.avionics&&accessSlide.avionics>.98:true;
+        const target=(key==='avionics'&&accessSlide.battery>.01)||(accessTarget[key]&&allowed)?1:0;
+        const old=accessSlide[key];accessSlide[key]=Math.abs(target-old)<.001?target:old+(target-old)*k;if(accessSlide[key]!==old)accessChanged=true;
+      }
+      const d1=accessSlide.C1Lid>.01?1:drawerTarget.C1,d2=accessSlide.C2Lid>.01?1:drawerTarget.C2;
+      const n1 = drawerSlide.C1 + (d1 - drawerSlide.C1) * k;
+      const n2 = drawerSlide.C2 + (d2 - drawerSlide.C2) * k;
+      if (accessChanged||Math.abs(n1 - drawerSlide.C1) > 1e-4 || Math.abs(n2 - drawerSlide.C2) > 1e-4) {
         drawerSlide = { C1: n1, C2: n2 };
         applyTransforms();
       }

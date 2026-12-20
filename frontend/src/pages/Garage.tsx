@@ -13,6 +13,7 @@ import {Icon} from '../components/Icons';
 import {useApi} from '../lib/useApi';
 import {HOME_CAMERA,VIEWS,type Camera} from '../garage/DroneViewport';
 import {Garage3D} from '../garage/Garage3D';
+import {closedAccess} from '../garage/drone3d';
 import {VIEW_MODE_LABEL,type ViewMode} from '../garage/drone3d';
 import {flight,PHASE_LABEL} from '../garage/flight';
 import type {CompartmentDisplay} from '../garage/drone3d';
@@ -74,6 +75,7 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
   const [mode,setMode]=useState<ViewMode>('standard');
   const [section,setSection]=useState(0.35);
   const [drawers,setDrawers]=useState({C1:false,C2:false});
+  const [access,setAccess]=useState(closedAccess);
   const [wireframe,setWireframe]=useState(false);
   const [selected,setSelected]=useState<PartId>('frame');
   const [visualComponents,setVisualComponents]=useState<readonly VisualComponent[]>([]);
@@ -106,7 +108,7 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
     if(next!=='exploded'&&next!=='standard')setExplode(0);
     if(next==='standard')setExplode(0);
   };
-  const reset=()=>{setSelectedDetail(null);setCamera({...HOME_CAMERA});setExplode(0);setMode('standard');setSection(0.35);setDrawers({C1:false,C2:false});setWireframe(false);setHidden([])};
+  const reset=()=>{setSelectedDetail(null);setCamera({...HOME_CAMERA});setExplode(0);setMode('standard');setSection(0.35);setDrawers({C1:false,C2:false});setAccess(closedAccess());setWireframe(false);setHidden([])};
   const progress=PARTS.filter(p=>(reviews[reviewKey(p.id)]??EMPTY).disposition!=='Not reviewed').length;
   const filtered=PARTS.filter(p=>[p.name,p.system,p.id].join(' ').toLowerCase().includes(query.toLowerCase()));
   const compartment=aircraft?.compartments.find(c=>c.code===(selected==='rbc'?'C1':selected==='platelets'?'C2':''));
@@ -132,6 +134,11 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
       default:return 'Virtual model · all values simulated';
     }
   };
+  function exportServiceManifest(){
+    const design={schema:'penrose-service-assembly-manifest-v1',model:'Penrose BloodlinkMw',scope:'Provisional visual assembly inventory, not dimensioned CAD or approved BOM; no validated pinout, material grade or hardware selection.',aircraft:aircraft?.code??null,components:visualComponents.map(c=>({...c,groupInstalled:lab.parts[c.part].installed,visualOverride:lab.visualEdits[c.id]??null}))};
+    const url=URL.createObjectURL(new Blob([JSON.stringify(design,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='penrose-service-assembly-manifest.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    setNotice('Service assembly inventory exported. Dimensions and electrical specifications remain provisional.');
+  }
   function exportReview(){
     const contents={design:lab.design,schema:'penrose-garage-concept-review-v1',aircraft:aircraft?.code??null,model:'Penrose BloodlinkMw conceptual visualization',scope:'DEMO concept; not to scale; not a maintenance or approval record',exportedAt:new Date().toISOString(),
       components:PARTS.map(p=>({component:p.name,system:p.system,...(reviews[reviewKey(p.id)]??EMPTY)}))};
@@ -211,13 +218,13 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
             <button className="btn btn-sm" onClick={reset}><Icon name="refresh" size={14}/> Reset</button>
           </div>
         </div>
-        <Garage3D parts={lab.parts} visualEdits={lab.visualEdits} onComponents={setVisualComponents} selectedDetail={selectedDetail} onSelectDetail={(id,part)=>{choose(part);setSelectedDetail(id);setInspector(true)}} camera={camera} setCamera={setCamera} selected={selected} onSelect={choose} explode={explode/100} cutaway={mode==='section'} isolate={isolate} hidden={hidden} wireframe={wireframe} viewMode={mode} section={section} drawers={drawers} compartments={{C1:compartmentDisplay('C1'),C2:compartmentDisplay('C2')}}/>
+        <Garage3D parts={lab.parts} visualEdits={lab.visualEdits} onComponents={setVisualComponents} selectedDetail={selectedDetail} onSelectDetail={(id,part)=>{choose(part);setSelectedDetail(id);setInspector(true)}} camera={camera} setCamera={setCamera} selected={selected} onSelect={choose} explode={explode/100} cutaway={mode==='section'} isolate={isolate} hidden={hidden} wireframe={wireframe} viewMode={mode} section={section} drawers={drawers} onDrawersChange={setDrawers} access={access} onAccessChange={setAccess} compartments={{C1:compartmentDisplay('C1'),C2:compartmentDisplay('C2')}}/>
         <div className="garage-controls">
           <label className="garage-explode"><span>Exploded separation <strong>{explode}%</strong></span><input aria-label="Exploded separation" type="range" min={0} max={100} value={explode} onChange={e=>{const v=+e.target.value;setExplode(v);setMode(v>0?'exploded':'standard')}}/></label>
           {mode==='section'&&<label className="garage-explode"><span>Section depth <strong>{Math.round(section*100)}%</strong></span><input aria-label="Section depth" type="range" min={10} max={95} value={Math.round(section*100)} onChange={e=>{setSection(+e.target.value/100);setMode('section')}}/></label>}
           <div className="garage-view-buttons">
-            <button className="btn btn-sm" aria-pressed={drawers.C1} onClick={()=>setDrawers(d=>({...d,C1:!d.C1}))}>C1 · RBC drawer {drawers.C1?'open':'closed'}</button>
-            <button className="btn btn-sm" aria-pressed={drawers.C2} onClick={()=>setDrawers(d=>({...d,C2:!d.C2}))}>C2 · Platelet drawer {drawers.C2?'open':'closed'}</button>
+            <button className="btn btn-sm" aria-pressed={drawers.C1} onClick={()=>{if(drawers.C1)setAccess(a=>({...a,C1Lid:false}));setDrawers(d=>({...d,C1:!d.C1}));}}>C1 · RBC drawer {drawers.C1?'open':'closed'}</button>
+            <button className="btn btn-sm" aria-pressed={drawers.C2} onClick={()=>{if(drawers.C2)setAccess(a=>({...a,C2Lid:false}));setDrawers(d=>({...d,C2:!d.C2}));}}>C2 · Platelet drawer {drawers.C2?'open':'closed'}</button>
             <button className="btn btn-sm" aria-pressed={wireframe} onClick={()=>setWireframe(v=>!v)}>Wireframe</button>
           </div>
         </div>
@@ -259,7 +266,7 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
     {panel('review',<section className="card garage-summary">
       <div><h3>Engineering review</h3><p>{progress} of {PARTS.length} component groups have a review status · {aircraft?.code??'Concept model'}</p><progress aria-label="Reviewed components" value={progress} max={PARTS.length}/></div>
       <div><h3>Safety approvals</h3><p>{aircraft?.approvals?.engineering?'Engineering: '+aircraft.approvals.engineering:'Engineering: not validated'} · no real control</p><Link className="link-btn" to="/aircraft">View official DEMO aircraft records</Link></div>
-      <div className="garage-export"><button className="btn" onClick={()=>{setReviews(prev=>Object.fromEntries(Object.entries(prev).filter(([k])=>!k.startsWith(key+':'))));setNotice('Session review cleared for this aircraft.')}}>Clear draft</button><button className="btn btn-primary" onClick={exportReview}><Icon name="download" size={16}/> Export review</button></div>
+      <div className="garage-export"><button className="btn" disabled={!visualComponents.length} onClick={exportServiceManifest}><Icon name="download" size={16}/> Export service assembly manifest</button><button className="btn" onClick={()=>{setReviews(prev=>Object.fromEntries(Object.entries(prev).filter(([k])=>!k.startsWith(key+':'))));setNotice('Session review cleared for this aircraft.')}}>Clear draft</button><button className="btn btn-primary" onClick={exportReview}><Icon name="download" size={16}/> Export review</button></div>
       {notice&&<p className="garage-notice" role="status">{notice}</p>}
     </section>)}
   </div>

@@ -1,7 +1,7 @@
 /** Detailed model overrides are visual only; they do not alter engineering inputs. */
 export type VisualEdit={installed:boolean;x:number;y:number;z:number;angle:number;scale:number;color:string};
 export type VisualEdits=Record<string,VisualEdit>;
-export type VisualComponent={id:string;part:import('./model').PartId;label:string;kind:'assembly'|'detail'|'connection';station?:number};
+export type VisualComponent={id:string;part:import('./model').PartId;label:string;kind:'assembly'|'detail'|'connection';station?:number;parentId?:string;material?:string;fromId?:string;toId?:string;protects?:string};
 export const visualDefault=():VisualEdit=>({installed:true,x:0,y:0,z:0,angle:0,scale:1,color:''});
 export const visualKey=/^[a-zA-Z0-9:_.,-]{1,120}$/;
 export function cleanVisualEdits(raw:unknown):VisualEdits{
