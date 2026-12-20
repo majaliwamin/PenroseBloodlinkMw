@@ -1,3 +1,4 @@
+import {ContactStudio} from '../garage/ContactStudio';
 import {PrecisionStudio} from '../garage/Precision';
 import {AdvancedCadStudio} from '../garage/AdvancedCad';
 import {ManufacturingStudio} from '../garage/Manufacturing';
@@ -88,7 +89,7 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
       <Link to="/aircraft" className="btn">Aircraft registry <Icon name="arrowRight" size={15}/></Link>
     </section>
     {fleet.error&&<div className="banner banner-warn">Fleet unavailable. You can still inspect the concept model. <button className="link-btn" onClick={fleet.reload}>Retry</button></div>}
-    {lab.bar}<PhysicalPanel value={lab.physical} set={lab.setPhysical}/><ManufacturingStudio value={lab.physical} set={lab.setPhysical}/><AdvancedCadStudio value={lab.physical} set={lab.setPhysical}/><PrecisionStudio value={lab.physical} set={lab.setPhysical}/><div className="garage-workspace">
+    {lab.bar}<PhysicalPanel value={lab.physical} set={lab.setPhysical}/><ManufacturingStudio value={lab.physical} set={lab.setPhysical}/><AdvancedCadStudio value={lab.physical} set={lab.setPhysical}/><PrecisionStudio value={lab.physical} set={lab.setPhysical}/><ContactStudio value={lab.physical} set={lab.setPhysical}/><div className="garage-workspace">
       <aside className="card garage-parts">
         <div className="garage-panel-head"><h3>Components</h3><span>{PARTS.length} assemblies</span></div>
         <div className="garage-search"><Icon name="search" size={16}/><input type="search" placeholder="Find a component" aria-label="Find a component" value={query} onChange={e=>setQuery(e.target.value)}/></div>
