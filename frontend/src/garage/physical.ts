@@ -1,3 +1,4 @@
+import type {DynamicsPlan} from './dynamics3d';
 import type {ContactPlan} from './contact';
 import type {PrecisionPlan} from './precision';
 import type {CadPlan} from './cad';
@@ -14,7 +15,7 @@ export type RecordEntry={status:'Planned'|'In progress'|'Assembled';massG:number
 export const initialEntry:RecordEntry={status:'Planned',massG:null,lengthMm:null,priceMwk:null,notes:''};
 export const physicalDefaults={armLength:500,armWidth:30,armWall:2,frameWidth:300,plateThickness:3.5,mountWidth:65,mountThickness:4.5,landingLength:350,landingHeight:180,landingDiameter:22,landingWall:1.5,trayLength:220,trayWidth:160,trayThickness:2,trayOffset:0,payloadLength:240,payloadWidth:180,payloadHeight:100,payloadWall:2,housingLength:120,housingWidth:100,housingHeight:50,housingWall:2,fastenerMass:10,padWidth:25,padThickness:5,tipForce:40,tolerance:0.5,propDiameter:null as number|null};
 export type Dimensions=typeof physicalDefaults;
-export type Physical={dimensions:Dimensions;records:Record<string,RecordEntry>;manufacturing?:Manufacturing|null;cad?:CadPlan|null;precision?:PrecisionPlan|null;contact?:ContactPlan|null};
+export type Physical={dimensions:Dimensions;records:Record<string,RecordEntry>;manufacturing?:Manufacturing|null;cad?:CadPlan|null;precision?:PrecisionPlan|null;contact?:ContactPlan|null;dynamics3d?:DynamicsPlan|null};
 export const newPhysical=():Physical=>({dimensions:{...physicalDefaults},records:{}});
 type V=[number,number,number];
 export type Item={id:string;name:string;material:Material;size:string;length:number;massG:number;center:V;bounds:V;angle:number};

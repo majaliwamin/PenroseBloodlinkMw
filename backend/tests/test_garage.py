@@ -142,3 +142,31 @@ def test_contact_revision_and_physical_evidence(client):
     record["uncertaintyMm"] = .01
     contact["mesh"] = 4
     assert client.post(api, headers=headers, json=body).status_code == 422
+
+
+def test_dynamics_calibration_revision(client):
+    api = "/api/garage"
+    headers = auth(client, "admin")
+    part = dict(installed=True, scale=1, x=0, y=0, z=0, angle=0, color="#123456", mass=20)
+    record = dict(specimen="joint-A", date="2026-12-20", instrument="CAL-1",
+                  evidence="raw-data", role="verification", measuredHz=90, uncertaintyHz=1,
+                  predictedHz=100, measuredMm=.1, uncertaintyMm=.01, predictedMm=.09,
+                  signature="draft-v1")
+    dynamics = dict(mesh=2, massScale=1.2, records=[record])
+    body = dict(title="3D dynamics", aircraft="PB001", base=0,
+                design=dict(parts={k: part for k in PARTS}, reviews={},
+                            scenario=dict(capacity=100, draw=50, duration=20, payload=200),
+                            physical=dict(dimensions={}, records={}, dynamics3d=dynamics)))
+    saved = client.post(api, headers=headers, json=body)
+    assert saved.status_code == 200, saved.text
+    actual = client.get(f"{api}/{saved.json()['project']}/1", headers=headers).json()["physical"]["dynamics3d"]
+    assert actual["records"] == [record]
+    assert actual["massScale"] == 1.2
+    record["uncertaintyHz"] = 0
+    assert client.post(api, headers=headers, json=body).status_code == 422
+    record["uncertaintyHz"] = 1
+    record["role"] = "invalid"
+    assert client.post(api, headers=headers, json=body).status_code == 422
+    record["role"] = "verification"
+    dynamics["mesh"] = 3
+    assert client.post(api, headers=headers, json=body).status_code == 422
