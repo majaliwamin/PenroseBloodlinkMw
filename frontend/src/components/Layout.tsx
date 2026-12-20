@@ -107,9 +107,11 @@ export function AppLayout() {
   }, []);
 
   useEffect(() => {
-    alertsApi.reload();
+    // Refresh alerts occasionally; avoid refetching on every tab switch.
+    const t = window.setInterval(() => alertsApi.reload(), 60000);
+    return () => window.clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.pathname]);
+  }, []);
 
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
