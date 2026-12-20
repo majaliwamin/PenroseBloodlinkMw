@@ -43,3 +43,31 @@ def test_physical_plan_roundtrip_and_validation(client):
     plan["dimensions"]["armWall"] = 2
     plan["records"]["unknown"] = plan["records"]["arm-0"]
     assert client.post(api, headers=headers, json=body).status_code == 422
+
+
+def test_manufacturing_revision_preserves_inspection_and_rejects_invalid_mount(client):
+    api = "/api/garage"
+    headers = auth(client, "admin")
+    part = dict(installed=True, scale=1, x=0, y=0, z=0, angle=0, color="#123456", mass=20)
+    record = dict(nominal=500, tolerance=.5, actual=500.2, uncertainty=.1, instrument="CAL-01",
+                  calibration="CAL-REF", reference="DRAFT-1", reviewer="Inspector A", date="2026-12-20", notes="")
+    manufacturing = dict(mount=dict(enabled=True, pitchX=25, pitchY=25, diameter=4),
+                         stock=dict(squareLength=6000, kerf=3, trim=5),
+                         inspections={"arm-0:length": record})
+    body = dict(title="Manufacturing", aircraft="PB001", base=0,
+                design=dict(parts={k: part for k in PARTS}, reviews={},
+                            scenario=dict(capacity=100, draw=50, duration=20, payload=200),
+                            physical=dict(dimensions={}, records={}, manufacturing=manufacturing)))
+    saved = client.post(api, headers=headers, json=body)
+    assert saved.status_code == 200, saved.text
+    actual = client.get(f"{api}/{saved.json()['project']}/1", headers=headers).json()["physical"]["manufacturing"]
+    assert actual["inspections"]["arm-0:length"] == record
+    assert actual["stock"]["squareLength"] == 6000
+    manufacturing["mount"]["offsetX"] = 30
+    assert client.post(api, headers=headers, json=body).status_code == 422
+    manufacturing["mount"]["offsetX"] = 0
+    manufacturing["inspections"]["fake:length"] = record
+    assert client.post(api, headers=headers, json=body).status_code == 422
+    del manufacturing["inspections"]["fake:length"]
+    record["date"] = "2026-02-31"
+    assert client.post(api, headers=headers, json=body).status_code == 422

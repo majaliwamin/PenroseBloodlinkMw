@@ -160,7 +160,68 @@ PHYSICAL_IDS = ({"tray", "housing", "payload"} |
                 {f"leg-{i}-{j}" for i in range(2) for j in range(2)})
 
 
+class MotorMountPattern(Strict):
+    enabled: bool = False
+    pitchX: float = Field(default=25, gt=0, le=5000)
+    pitchY: float = Field(default=25, gt=0, le=5000)
+    diameter: float = Field(default=4, gt=0, le=5000)
+    offsetX: float = Field(default=0, ge=-5000, le=5000)
+    offsetY: float = Field(default=0, ge=-5000, le=5000)
+
+
+class CuttingStock(Strict):
+    squareLength: float = Field(default=6000, gt=0, le=100000)
+    roundLength: float = Field(default=6000, gt=0, le=100000)
+    sheetWidth: float = Field(default=1200, gt=0, le=100000)
+    sheetLength: float = Field(default=2400, gt=0, le=100000)
+    kerf: float = Field(default=3, ge=0, le=100000)
+    trim: float = Field(default=5, ge=0, le=100000)
+
+
+class ManufacturingInspection(Strict):
+    nominal: float = Field(gt=0, le=5000)
+    tolerance: float = Field(gt=0, le=5000)
+    actual: float = Field(ge=0, le=100000)
+    uncertainty: float = Field(ge=0, le=100000)
+    instrument: str = Field(min_length=1, max_length=100)
+    calibration: str = Field(min_length=1, max_length=100)
+    reference: str = Field(min_length=1, max_length=100)
+    reviewer: str = Field(min_length=1, max_length=100)
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    notes: str = Field(default="", max_length=500)
+
+    @model_validator(mode="after")
+    def evidence(self):
+        from datetime import date
+        if not all(v.strip() for v in (self.instrument, self.calibration, self.reference, self.reviewer)):
+            raise ValueError("Inspection evidence cannot be blank")
+        date.fromisoformat(self.date)
+        return self
+
+
+class ManufacturingPlan(Strict):
+    mount: MotorMountPattern = Field(default_factory=MotorMountPattern)
+    stock: CuttingStock = Field(default_factory=CuttingStock)
+    inspections: dict[str, ManufacturingInspection] = Field(default_factory=dict, max_length=250)
+
+    @model_validator(mode="after")
+    def known_features(self):
+        for key in self.inspections:
+            component, _, feature = key.partition(":")
+            if component not in PHYSICAL_IDS or component.startswith("fastener-"):
+                raise ValueError("Unknown inspection component")
+            allowed = {"length", "width", "height"}
+            if component.startswith(("arm-", "skid-", "leg-")) or component in {"housing", "payload"}:
+                allowed.add("wall")
+            if component.startswith("mount-"):
+                allowed.update(("pitchX", "pitchY", "diameter"))
+            if feature not in allowed:
+                raise ValueError("Unknown inspection feature")
+        return self
+
+
 class PhysicalPlan(Strict):
+    manufacturing: ManufacturingPlan | None = None
     dimensions: PhysicalDimensions
     records: dict[str, PhysicalRecord] = Field(max_length=len(PHYSICAL_IDS))
 
@@ -168,6 +229,13 @@ class PhysicalPlan(Strict):
     def known_parts(self):
         if not set(self.records) <= PHYSICAL_IDS:
             raise ValueError("Unknown physical component")
+        if self.manufacturing and self.manufacturing.mount.enabled:
+            m = self.manufacturing.mount
+            half = self.dimensions.mountWidth / 2
+            if (m.pitchX <= m.diameter or m.pitchY <= m.diameter or
+                    abs(m.offsetX) + m.pitchX / 2 + m.diameter / 2 >= half or
+                    abs(m.offsetY) + m.pitchY / 2 + m.diameter / 2 >= half):
+                raise ValueError("Provisional mount pattern overlaps or crosses plate edge")
         return self
 
 
