@@ -723,28 +723,48 @@ export function buildDrone(): DroneHandle {
       for (const sz of [-1, 1]) {
         const z = sz * 0.61;
         // frame bracket, upper strut, mechanical joint, lower strut, coil spring, foot
+        add(g, 'landing', rboxGeo(.54,.09,.24,.025), metal, sx*.83,-.085,z,undefined,'landing-chassis-mount');
         add(g, 'landing', rboxGeo(0.3, 0.24, 0.24, 0.045), dark, sx * 1.06, -0.04, z, undefined, 'landing-bracket');
         for (const s of [-1, 1]) add(g, 'landing', cylGeo(0.034, 0.034, 0.05, 8).clone().rotateZ(Math.PI / 2), steel, sx * 1.19, -0.04 + s * 0.06, z, undefined, 'landing-bracket-bolt');
         const A = new THREE.Vector3(sx * 1.09, -0.14, z);
         const B = new THREE.Vector3(sx * 1.33, -0.78, z);
-        const C = new THREE.Vector3(sx * 1.34, -1.27, z);
+        // The rod terminates inside the skid clamp, not above the skid.
+        const C = new THREE.Vector3(sx * 1.34, -1.33, z);
+        const axis = C.clone().sub(B).normalize();
+        const span = B.distanceTo(C);
+        const at = (distance:number)=>B.clone().addScaledVector(axis,distance);
+        const orient = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),axis);
+        const axial = (radius:number,height:number,center:THREE.Vector3,material:THREE.Material,name:string)=>{
+          const m=add(g,'landing',cylGeo(radius,radius,height,24),material,center.x,center.y,center.z,undefined,name);
+          m.quaternion.copy(orient);
+          return m;
+        };
         strut(g, 'landing', A, B, 0.062, alu, 'landing-upper-strut');
-        strut(g, 'landing', B, C, 0.048, dark, 'landing-lower-strut');
+        // Continuous piston rod, partly enclosed by the damper body.
+        strut(g, 'landing', B, C, 0.048, steel, 'landing-lower-strut');
         add(g, 'landing', cylGeo(0.088, 0.088, 0.12, 16), metal, B.x, B.y, B.z, undefined, 'landing-joint-collar');
         add(g, 'landing', cylGeo(0.03, 0.03, 0.22, 10).clone().rotateX(Math.PI / 2), steel, B.x, B.y, B.z, undefined, 'landing-joint-pin');
-        // coil spring around the lower strut
+        axial(.066,.23,at(.115),dark,'landing-damper-body');
+        // Spring ends seat against real modeled discs on the same axis.
+        const seatThickness=.046, upper=.065, lower=span-.090;
+        axial(.116,seatThickness,at(upper),metal,'landing-upper-spring-seat');
+        axial(.116,seatThickness,at(lower),metal,'landing-lower-spring-seat');
+        const first=upper+seatThickness/2-.004;
+        const last=lower-seatThickness/2+.004;
+        const middle=(first+last)/2;
         const springPts: THREE.Vector3[] = [];
-        for (let t = 0; t <= 46; t += 1) {
-          const u = t / 46;
-          const ang = u * Math.PI * 2 * 4;
-          const p = new THREE.Vector3().lerpVectors(B, C, 0.22 + u * 0.56);
-          p.x += Math.cos(ang) * 0.085;
-          p.z += Math.sin(ang) * 0.085;
-          springPts.push(p);
+        for (let t=0;t<=96;t++) {
+          const u=t/96,ang=u*Math.PI*2*5;
+          // Local geometry centered on the component, not on the aircraft origin.
+          springPts.push(new THREE.Vector3(.087*Math.cos(ang),first+(last-first)*u-middle,.087*Math.sin(ang)));
         }
-        const spring = add(g, 'landing', tubeGeo(0.016, new THREE.CatmullRomCurve3(springPts), 70, 6), steel, 0, 0, 0, undefined, 'landing-spring');
-        spring.castShadow = false;
-        add(g, 'landing', rboxGeo(0.2, 0.12, 0.12, 0.03), metal, C.x, -1.33, z, undefined, 'landing-skid-clamp');
+        const center=at(middle);
+        const spring=add(g,'landing',tubeGeo(.016,new THREE.CatmullRomCurve3(springPts),96,8),steel,center.x,center.y,center.z,undefined,'landing-spring');
+        spring.quaternion.copy(orient);
+        // Lower seat rests on a collar that extends into the clamp around the skid.
+        const mountStart=lower+seatThickness/2-.008;
+        axial(.075,span-mountStart,at((mountStart+span)/2),dark,'landing-lower-seat-mount');
+        add(g, 'landing', rboxGeo(0.2, 0.16, 0.16, 0.03), metal, C.x, C.y, z, undefined, 'landing-skid-clamp');
         add(g, 'landing', cylGeo(0.125, 0.15, 0.075, 20), pad, C.x, -1.435, z, undefined, 'landing-foot-pad');
         add(g, 'landing', cylGeo(0.1, 0.1, 0.035, 18), steel, C.x, -1.39, z, undefined, 'landing-foot-shock-collar');
       }
