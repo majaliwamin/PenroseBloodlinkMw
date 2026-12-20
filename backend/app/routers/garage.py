@@ -1,5 +1,6 @@
 """Append-only concept designs. No operational aircraft writes."""
 import json
+import re
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -417,13 +418,31 @@ class PhysicalPlan(Strict):
         return self
 
 
+class VisualEdit(Strict):
+    """Visual-only model override; does not modify the engineering solver inputs."""
+    installed: bool
+    scale: float = Field(ge=.4, le=1.6)
+    x: float = Field(ge=-2, le=2)
+    y: float = Field(ge=-2, le=2)
+    z: float = Field(ge=-2, le=2)
+    angle: float = Field(ge=-180, le=180)
+    color: str = Field(pattern=r"^(?:#[0-9a-fA-F]{6})?$")
+
+
 class Design(Strict):
+    visualEdits: dict[str, VisualEdit] = Field(default_factory=dict, max_length=1500)
     physical: PhysicalPlan | None = None
     config: SolverSettings | None = None
     study: Study | None = None
     parts: dict[str, Component]
     scenario: Scenario
     reviews: dict[str, Review]
+
+    @model_validator(mode="after")
+    def valid_visual_ids(self):
+        if any(not re.fullmatch(r"[a-zA-Z0-9:_.,-]{1,120}", key) for key in self.visualEdits):
+            raise ValueError("Invalid visual component identifier")
+        return self
 
 
 class Save(Strict):
@@ -479,3 +498,4 @@ def save(body: Save, db: Session = Depends(get_db), user=Depends(editor)):
         db.rollback()
         raise HTTPException(409, "Concurrent save. Reload history or save a copy.")
     return row
+

@@ -10,9 +10,14 @@ import { buildDrone, GROUND_Y, type CompartmentDisplay, type DroneHandle, type V
 import { clamp, type Assembly, type ModelOptions, type PartId } from './model';
 import { acquireFlightTicker, flight, PHASE_LABEL } from './flight';
 import { HOME_CAMERA, type Camera } from './DroneViewport';
+import type {VisualComponent,VisualEdits} from './visualEdits';
 
 export interface Garage3DProps extends ModelOptions {
   parts?: Assembly;
+  visualEdits?:VisualEdits;
+  onComponents?:(items:readonly VisualComponent[])=>void;
+  selectedDetail?:string|null;
+  onSelectDetail?:(id:string,part:PartId)=>void;
   camera: Camera;
   setCamera: (c: Camera | ((c: Camera) => Camera)) => void;
   selected: PartId | null;
@@ -145,6 +150,7 @@ export function Garage3D(props: Garage3DProps) {
     // ---------- drone model ----------
     const handle: DroneHandle = buildDrone();
     scene.add(handle.root);
+    propsRef.current.onComponents?.(handle.components);
     const outline = new THREE.BoxHelper(handle.root, 0xbca7ff);
     outline.material.depthTest = false;
     outline.material.transparent = true;
@@ -178,10 +184,14 @@ export function Garage3D(props: Garage3DProps) {
       const hits = raycaster.intersectObject(handle.root, true);
       for (const hit of hits) {
         if (!visibleChain(hit.object)) continue;
+        if(hit.object instanceof THREE.Mesh){
+          const materials=Array.isArray(hit.object.material)?hit.object.material:[hit.object.material];
+          if(materials.every((m:THREE.Material)=>m.opacity<.2||m.clippingPlanes?.some(plane=>plane.distanceToPoint(hit.point)<0)))continue;
+        }
         let o: THREE.Object3D | null = hit.object;
         while (o && !o.userData.part) o = o.parent;
         const part = o?.userData.part as PartId | undefined;
-        if (part) { propsRef.current.onSelect(part); return; }
+        if (part) { const detail=o?.userData.component;if(detail&&propsRef.current.onSelectDetail)propsRef.current.onSelectDetail(detail,part);else propsRef.current.onSelect(part);return; }
       }
     };
     pickRef.current = pick;
@@ -198,7 +208,7 @@ export function Garage3D(props: Garage3DProps) {
     const io = new IntersectionObserver((entries) => { inView = entries.some((e) => e.isIntersecting); }, { threshold: 0.01 });
     io.observe(canvas);
     const releaseTicker = acquireFlightTicker(flight);
-    const applied: { mode: string; section: number; explode: number; wireframe: boolean; hidden: string; isolate: string | null; parts: Assembly | undefined; drawers: string; compC1: string; compC2: string; displayAt: number } = { mode: '', section: -1, explode: -1, wireframe: false, hidden: '', isolate: '', parts: undefined, drawers: '', compC1: '', compC2: '', displayAt: -1 };
+    const applied: { mode: string; section: number; explode: number; wireframe: boolean; hidden: string; isolate: string | null; parts: Assembly | undefined; visualEdits:VisualEdits|undefined; drawers: string; compC1: string; compC2: string; displayAt: number } = { mode: '', section: -1, explode: -1, wireframe: false, hidden: '', isolate: '', parts: undefined, visualEdits:undefined, drawers: '', compC1: '', compC2: '', displayAt: -1 };
     const rotors = new Array<number>(6).fill(0);
     const dirs = [1, -1, 1, -1, 1, -1];
     const tmpBox = new THREE.Box3();
@@ -236,6 +246,7 @@ export function Garage3D(props: Garage3DProps) {
         handle.setParts(p.parts);
         applied.parts = p.parts;
       }
+      if(applied.visualEdits!==p.visualEdits){handle.setVisualEdits(p.visualEdits??{});applied.visualEdits=p.visualEdits}
       if (applied.explode !== p.explode) {
         handle.setExplode(p.explode);
         applied.explode = p.explode;
@@ -285,7 +296,7 @@ export function Garage3D(props: Garage3DProps) {
       }
 
       // selection outline
-      const target = p.selected ? handle.partTarget(p.selected) : null;
+      const target = p.selectedDetail?handle.detailTarget(p.selectedDetail):p.selected ? handle.partTarget(p.selected) : null;
       if (target && visibleChain(target) && !p.wireframe) {
         tmpBox.setFromObject(target);
         if (!tmpBox.isEmpty()) {
@@ -423,3 +434,4 @@ export function Garage3D(props: Garage3DProps) {
     </div>
   );
 }
+
