@@ -86,6 +86,7 @@ def test_pairing_session_is_persisted_without_plaintext_tokens(client):
     root = "/api/mobile-pairing"
     owner = auth(client, "admin")
     created = client.post(root + "/create", headers=owner, json={}).json()
+    owner_id = client.get("/api/auth/me", headers=owner).json()["id"]
     code = parse_qs(urlsplit(created["connect_url"]).fragment)["code"][0]
     connected = client.post(root + "/connect", json={"pairing_code": code})
     assert connected.status_code == 200
@@ -97,7 +98,7 @@ def test_pairing_session_is_persisted_without_plaintext_tokens(client):
             SELECT owner_id, purpose, pair_hash, device_hash, device_expires_at
             FROM mobile_pairing_sessions WHERE pair_id = :pair_id
         """), {"pair_id": created["pair_id"]}).mappings().one()
-        assert row["owner_id"] == "user-admin"
+        assert row["owner_id"] == owner_id
         assert row["purpose"] == "field"
         assert row["pair_hash"] is None
         assert row["device_hash"] != token
