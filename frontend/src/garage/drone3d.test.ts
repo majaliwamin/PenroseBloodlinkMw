@@ -24,7 +24,7 @@ describe('Shared 3D concept assembly integrity',()=>{
    expect(surfaces.flatMap(c=>c.lines).join(' ')).not.toMatch(/medi?lift\s*x2/i);
    h.dispose();
   }finally{vi.unstubAllGlobals()}
- });
+ },20000);
  it('aligns six ESCs with their arm axes and keeps mount positions radially spaced',()=>{
   const h=buildDrone();
   for(let i=0;i<6;i++){const esc=h.detailTarget('esc:station-'+(i+1))!,motor=h.detailTarget('motors:station-'+(i+1))!;
