@@ -11,8 +11,8 @@ CREATE TABLE IF NOT EXISTS mobile_pairing_sessions (
   connected_at REAL,
   latest_json TEXT,
   samples_json TEXT NOT NULL DEFAULT '[]',
-  last_telemetry_sequence INTEGER NOT NULL DEFAULT -1,
-  last_captured_at_ms INTEGER,
+  last_telemetry_sequence BIGINT NOT NULL DEFAULT -1,
+  last_captured_at_ms BIGINT,
   control_json TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_mobile_pairing_owner ON mobile_pairing_sessions(owner_id);
