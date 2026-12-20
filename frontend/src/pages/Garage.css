@@ -88,3 +88,15 @@
 .lab-sim progress {width:100%;accent-color:#14876d}
 .lab-sim input[type=range]{flex:1;min-width:110px}
 @media(min-width:1001px){.garage-inspector {max-height:680px;overflow:auto}.garage-inspector .garage-panel-head{position:sticky;top:0;background:white}}
+.physical-panel {padding:16px;gap:12px;min-width:0}
+.physical-panel .garage-panel-head {flex-wrap:wrap;padding:0}
+.physical-panel h4 {margin:8px 0}
+.physical-metrics,.physical-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px}
+.physical-metrics>div {border:1px solid #829ab355;border-radius:9px;padding:12px;display:flex;flex-direction:column;gap:5px}
+.physical-metrics strong {font-size:19px}
+.physical-layout {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+.physical-table {overflow:auto;max-height:390px}
+.physical-table table {width:100%;border-collapse:collapse;font-size:12px}
+.physical-table th,.physical-table td {text-align:left;padding:9px;border-bottom:1px solid #829ab355}
+.physical-record {border:1px solid #829ab355;border-radius:9px;padding:12px}
+@media(max-width:800px){.physical-layout{grid-template-columns:minmax(0,1fr)}}

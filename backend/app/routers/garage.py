@@ -2,7 +2,7 @@
 import json
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -104,7 +104,75 @@ class SolverSettings(Strict):
     uncertainty: float = Field(ge=0, le=100000)
 
 
+class PhysicalDimensions(Strict):
+    armLength: float = Field(default=500, gt=0, le=5000)
+    armWidth: float = Field(default=30, gt=0, le=5000)
+    armWall: float = Field(default=2, gt=0, le=5000)
+    frameWidth: float = Field(default=300, gt=0, le=5000)
+    plateThickness: float = Field(default=3.5, gt=0, le=5000)
+    mountWidth: float = Field(default=65, gt=0, le=5000)
+    mountThickness: float = Field(default=4.5, gt=0, le=5000)
+    landingLength: float = Field(default=350, gt=0, le=5000)
+    landingHeight: float = Field(default=180, gt=0, le=5000)
+    landingDiameter: float = Field(default=22, gt=0, le=5000)
+    landingWall: float = Field(default=1.5, gt=0, le=5000)
+    trayLength: float = Field(default=220, gt=0, le=5000)
+    trayWidth: float = Field(default=160, gt=0, le=5000)
+    trayThickness: float = Field(default=2, gt=0, le=5000)
+    trayOffset: float = Field(default=0, ge=-5000, le=5000)
+    payloadLength: float = Field(default=240, gt=0, le=5000)
+    payloadWidth: float = Field(default=180, gt=0, le=5000)
+    payloadHeight: float = Field(default=100, gt=0, le=5000)
+    payloadWall: float = Field(default=2, gt=0, le=5000)
+    housingLength: float = Field(default=120, gt=0, le=5000)
+    housingWidth: float = Field(default=100, gt=0, le=5000)
+    housingHeight: float = Field(default=50, gt=0, le=5000)
+    housingWall: float = Field(default=2, gt=0, le=5000)
+    fastenerMass: float = Field(default=10, gt=0, le=5000)
+    padWidth: float = Field(default=25, gt=0, le=5000)
+    padThickness: float = Field(default=5, gt=0, le=5000)
+    tipForce: float = Field(default=40, gt=0, le=5000)
+    tolerance: float = Field(default=0.5, gt=0, le=5000)
+    propDiameter: float | None = Field(default=None, gt=0, le=5000)
+
+    @model_validator(mode="after")
+    def sections(self):
+        if (2 * self.armWall >= self.armWidth or
+                2 * self.landingWall >= self.landingDiameter or
+                2 * self.housingWall >= min(self.housingLength, self.housingWidth, self.housingHeight) or
+                2 * self.payloadWall >= min(self.payloadLength, self.payloadWidth, self.payloadHeight) or
+                self.mountWidth < self.armWidth):
+            raise ValueError("Invalid physical section geometry")
+        return self
+
+
+class PhysicalRecord(Strict):
+    status: Literal["Planned", "In progress", "Assembled"]
+    massG: float | None = Field(default=None, ge=0, le=1000000000)
+    lengthMm: float | None = Field(default=None, ge=0, le=1000000000)
+    priceMwk: float | None = Field(default=None, ge=0, le=1000000000)
+    notes: str = Field(default="", max_length=500)
+
+
+PHYSICAL_IDS = ({"tray", "housing", "payload"} |
+                {f"{kind}-{i}" for kind in ("arm", "mount", "pad", "fastener") for i in range(6)} |
+                {f"{kind}-{i}" for kind in ("plate", "skid") for i in range(2)} |
+                {f"leg-{i}-{j}" for i in range(2) for j in range(2)})
+
+
+class PhysicalPlan(Strict):
+    dimensions: PhysicalDimensions
+    records: dict[str, PhysicalRecord] = Field(max_length=len(PHYSICAL_IDS))
+
+    @model_validator(mode="after")
+    def known_parts(self):
+        if not set(self.records) <= PHYSICAL_IDS:
+            raise ValueError("Unknown physical component")
+        return self
+
+
 class Design(Strict):
+    physical: PhysicalPlan | None = None
     config: SolverSettings | None = None
     study: Study | None = None
     parts: dict[str, Component]

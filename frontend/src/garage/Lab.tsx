@@ -1,3 +1,4 @@
+import {newPhysical,type Physical} from './physical';
 import {options} from './Studies';
 import {defaults,type Study} from './engineering';
 import {useEffect,useState} from 'react';
@@ -7,7 +8,7 @@ import {useAuth} from '../lib/auth';
 import {standard,example,simulate,PARTS,type Assembly,type PartId,type Edit} from './model';
 
 type Review={checks:string[];notes:string;disposition:'Not reviewed'|'Review noted'|'Question raised'};
-type Design={config?:typeof options;study?:Study;parts:Assembly;scenario:typeof example;reviews:Record<string,Review>};
+type Design={physical?:Physical|null;config?:typeof options;study?:Study;parts:Assembly;scenario:typeof example;reviews:Record<string,Review>};
 type Revision={project:string;revision:number;author:string;saved:string;title:string};
 export function useLaboratory(id:string, reviews:Design['reviews'], replace:(r:Design['reviews'])=>void){
   const {user}=useAuth();
@@ -22,6 +23,7 @@ export function useLaboratory(id:string, reviews:Design['reviews'], replace:(r:D
   const [saved,setSaved]=useState('');
   const [study,setStudy]=useState(defaults);
   const [config,configure]=useState(options);
+  const [physical,setPhysical]=useState(newPhysical);
   // Keep the exact Garage assembly available to the Virtual Flight page in this browser session.
   useEffect(()=>{
     try{
@@ -30,7 +32,7 @@ export function useLaboratory(id:string, reviews:Design['reviews'], replace:(r:D
       sessionStorage.setItem('penrose-garage-assembly-v1:'+aircraftKey,JSON.stringify(parts));
     }catch{/* The Garage remains usable when session storage is unavailable. */}
   },[id,parts]);
-  const design={parts,scenario,reviews,study,config};
+  const design={parts,scenario,reviews,study,config,physical};
   const fingerprint=JSON.stringify({title,design});
   const dirty=saved!==fingerprint;
   async function save(copy=false){
@@ -44,10 +46,10 @@ export function useLaboratory(id:string, reviews:Design['reviews'], replace:(r:D
     if(dirty&&!confirm('Replace the current draft? Unsaved edits will be lost.'))return;
     setBusy(true);
     try{
-      const d=row?await apiGet<Design>('/garage/'+row.project+'/'+row.revision):{parts:standard(),scenario:example,reviews:{}};
+      const d:Design=row?await apiGet<Design>('/garage/'+row.project+'/'+row.revision):{parts:standard(),scenario:example,reviews:{}};
       const name=row?.title??'New design';
-      configure({...options,...d.config});setStudy(d.study??defaults);setParts(d.parts);setScenario(d.scenario);replace(d.reviews);setTitle(name);setBase(row??null);
-      setSaved(row?JSON.stringify({title:name,design:{parts:d.parts,scenario:d.scenario,reviews:d.reviews,study:d.study??defaults,config:{...options,...d.config}}}):'');status(row?'Opened revision '+row.revision:'New draft');
+      setPhysical(d.physical??newPhysical());configure({...options,...d.config});setStudy(d.study??defaults);setParts(d.parts);setScenario(d.scenario);replace(d.reviews);setTitle(name);setBase(row??null);
+      setSaved(row?JSON.stringify({title:name,design:{parts:d.parts,scenario:d.scenario,reviews:d.reviews,study:d.study??defaults,config:{...options,...d.config},physical:d.physical??newPhysical()}}):'');status(row?'Opened revision '+row.revision:'New draft');
     }catch(e){status(errorMessage(e))}finally{setBusy(false)}
   }
   const bar=<section className="card lab-bar">
@@ -61,7 +63,7 @@ export function useLaboratory(id:string, reviews:Design['reviews'], replace:(r:D
     <button className="btn" disabled={busy||!title.trim()} onClick={()=>save(true)}>Save copy</button></>:<span>Local sandbox · Database saves require Admin or Dr. Majaliwa and an aircraft record.</span>}
     <span role="status">{history.error||message} {dirty?' · Unsaved draft':' · In database'}</span>
   </section>;
-  return {config,configure,study,setStudy,parts,setParts,scenario,setScenario,bar,design,dirty,busy};
+  return {physical,setPhysical,config,configure,study,setStudy,parts,setParts,scenario,setScenario,bar,design,dirty,busy};
 }
 type Lab=ReturnType<typeof useLaboratory>;
 export function Tools({lab,id}:{lab:Lab;id:PartId}){

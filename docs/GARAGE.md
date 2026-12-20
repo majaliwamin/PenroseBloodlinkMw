@@ -32,3 +32,33 @@ The additional tabs persist their inputs with the project revision. Previous rev
 - Solid FEA excludes propellers and discretizes the connected stationary assembly with six linear tetrahedra per voxel. XY centre sampling and Z coverage may miss or bridge thin features. The frame centre within 1.6 grid spacings is fixed by default. Alternatively the lowest landing nodes use three-axis linear springs. Six times the entered tip force is distributed vertically across connected free motor nodes. Isotropic frame, arm/leg, motor and remaining groups have separate elastic moduli. Shared grid nodes between groups use three-axis linear springs. Spring stiffness is per node and depends on mesh resolution. No fastener preload, slip or pad lift-off. The relative preconditioned residual threshold is 1e-5. Algebraic convergence does not establish mesh convergence. Omitted cells and missing groups must be reviewed.
 - Blade timing bounds a continuous turn by recursive subdivision using midpoint separating axes and maximum vertex travel with alternating rotation and an editable phase. It checks transformed blade prisms against one another and stationary groups. The first possible interval per pair is reported. Unresolved intervals below 1e-5 radians or beyond the search budget require review. Deformation and hub contact are excluded.
 - Inspection record retains drawing, feature, alignment, instrument, calibration, reviewer and external report references. These are unverified text. Export includes sampled position data and an explicit UNCERTIFIED status. No signed release or standards compliance is asserted. Use synthetic records only.
+
+## Aluminium hybrid physical assembly planner
+
+Open the physical assembly planner below the revision toolbar. The millimetre-based
+planning model is intentionally distinct from the original unitless engineering
+scene and numerical studies. Geometry and recorded measurements are included in
+the existing append-only project revisions and JSON export. Older revisions have
+no physical plan and start with the provisional defaults. No operational records
+are changed.
+
+The model estimates stock mass from cross-section and length or solid/hollow box
+volume, with six individually tracked arms, mounts, isolation pads, fastener mass
+allowances, central plates, landing tubes, battery tray and a housing allowance.
+The plan view depicts component envelopes, not joint detail. The estimated centre
+of mass excludes propulsion, payload, electronics and hardware not represented.
+Actual mass and price totals show coverage rather than treating missing values as
+measured or quoted. Enter local supplier quotes in MWK; no market prices are
+assumed. The list is a draft cut schedule, not released drawings; kerf, hole
+patterns, clamps, additional brackets, machining and labour are excluded.
+
+The arm stress screen uses single-tip-load Euler–Bernoulli cantilever formulas
+with square hollow section I = (b^4 - (b-2t)^4)/12, and approximate extrusion
+properties (2700 kg/m3, 70 GPa, 240 MPa reference yield) from
+[6061 extrusion data](https://semetalgroup.com/wp-content/uploads/2025/04/Aluminum-6061-Date-sheet.pdf).
+These are not certified material properties. A nominal adjacent rotor disk gap
+is shown only if a provisional diameter is entered. No fatigue, joint capacity,
+buckling, torsion, dynamic deflection, full-airframe structural qualification,
+airworthiness or released GD&T is asserted. Motor and battery selection remain
+pending. Obtain verified stock, measured mass, interface design and competent
+engineering validation before fabrication or flight.
