@@ -12,8 +12,8 @@ function Layout({rows,dimensions:d}:{rows:Item[];dimensions:Dimensions}){
   {d.propDiameter!==null&&rows.filter(r=>r.id.startsWith('mount-')).map(r=><circle key={r.id} cx={r.center[0]} cy={r.center[1]} r={d.propDiameter!/2} fill="none" stroke="#f8c881" strokeWidth={2} strokeDasharray="8 5"/>)}
  </svg>
 }
-export function PhysicalPanel({value,set}:{value:Physical;set:(v:Physical)=>void}){
- const [expanded,expand]=useState(false);
+export function PhysicalPanel({value,set,initialExpanded=false}:{value:Physical;set:(v:Physical)=>void;initialExpanded?:boolean}){
+ const [expanded,expand]=useState(initialExpanded);
  const [selected,select]=useState('arm-0');
  const s=physicalSummary(value),d=value.dimensions,issues=physicalIssues(d);
  const item=s.rows.find(r=>r.id===selected),record=value.records[selected]??initialEntry;
@@ -46,3 +46,4 @@ export function PhysicalPanel({value,set}:{value:Physical;set:(v:Physical)=>void
   </>}
  </section>
 }
+

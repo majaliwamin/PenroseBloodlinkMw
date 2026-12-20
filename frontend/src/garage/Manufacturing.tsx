@@ -80,8 +80,8 @@ function InspectionEntry({nominal,tolerance,record,save}:{nominal:number;toleran
  <div className="physical-fields"><label className="field">Measured value (mm)<input className="input" type="number" min="0" value={actual} onChange={e=>setActual(e.target.value)}/></label><label className="field">Measurement uncertainty (± mm)<input className="input" min="0" type="number" value={uncertainty} onChange={e=>setU(e.target.value)}/></label>{(['instrument','calibration','reference','reviewer','date','notes'] as const).map(k=><label className="field" key={k}>{({instrument:'Instrument ID',calibration:'Calibration reference',reference:'Drawing / revision reference',reviewer:'Inspector identifier',date:'Inspection date',notes:'Notes'})[k]}<input className="input" type={k==='date'?'date':'text'} maxLength={k==='notes'?500:100} value={meta[k]} onChange={e=>setMeta({...meta,[k]:e.target.value})}/></label>)}</div>
  <button className="btn btn-primary" disabled={!valid} onClick={()=>{if(valid)save({nominal,tolerance,actual:+actual,uncertainty:+uncertainty,...meta})}}>Record inspection</button><p className="hint">Save the project revision to retain the record. A new measurement replaces the current draft entry; prior saved revisions remain immutable.</p></>;
 }
-export function ManufacturingStudio({value,set}:{value:Physical;set:(v:Physical)=>void}){
- const [open,setOpen]=useState(false),[tab,setTab]=useState('Model & drawings'),[selected,select]=useState('arm-0'),[isolated,isolate]=useState(false),[drawingMode,setDrawingMode]=useState('Component');
+export function ManufacturingStudio({value,set,initialExpanded=false}:{value:Physical;set:(v:Physical)=>void;initialExpanded?:boolean}){
+ const [open,setOpen]=useState(initialExpanded),[tab,setTab]=useState('Model & drawings'),[selected,select]=useState('arm-0'),[isolated,isolate]=useState(false),[drawingMode,setDrawingMode]=useState('Component');
  const d=value.dimensions,mfg=shop(value),m=mfg.mount,s=mfg.stock,issues=manufacturingIssues(value);
  const rows=useMemo(()=>items(d).filter(r=>r.bounds.every(v=>v>0)),[d]),row=rows.find(r=>r.id===selected)??rows[0];
  const cut=useMemo(()=>open&&tab==='Cutting'&&!issues.length?cuttingPlan(value):null,[value,open,tab,issues.length]);
@@ -104,3 +104,4 @@ export function ManufacturingStudio({value,set}:{value:Physical;set:(v:Physical)
  <button className="btn" disabled={!!issues.length} onClick={exportPlan}>Export manufacturing draft (JSON)</button><p className="hint">Changes are part of the existing Garage revision. No operational aircraft or clinical records are modified.</p></>}
  </section>;
 }
+
