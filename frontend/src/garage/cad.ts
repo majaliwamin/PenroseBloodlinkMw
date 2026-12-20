@@ -23,7 +23,7 @@ const unit=(a:Vec3):Vec3=>a.map(x=>x/norm(a)) as Vec3;
 const volume=(v:Vec3[],t:Tri[])=>t.reduce((s,[a,b,c])=>s+dot(v[a],cross(v[b],v[c]))/6,0);
 const edgeKey=(a:number,b:number)=>a<b?a+':'+b:b+':'+a;
 function edges(t:Tri[]){const e=new Map<string,{face:number;dir:number}[]>();t.forEach((f,face)=>f.forEach((a,i)=>{const b=f[(i+1)%3],k=edgeKey(a,b);const list=e.get(k)??[];list.push({face,dir:a<b?1:-1});e.set(k,list)}));return e;}
-function solid(row:Item,faces:Face[]):Solid{
+export function solid(row:Item,faces:Face[]):Solid{
  const vertices:Vec3[]=[],triangles:Tri[]=[],ids=new Map<string,number>();
  const index=(v:Vec3)=>{const k=v.map(x=>Math.round(x*1e7)).join(',');let i=ids.get(k);if(i===undefined){i=vertices.length;vertices.push(v);ids.set(k,i)}return i;};
  for(const f of faces){const a=f.map(index);for(let i=1;i<a.length-1;i++)triangles.push([a[0],a[i],a[i+1]]);}
