@@ -71,3 +71,23 @@ def test_manufacturing_revision_preserves_inspection_and_rejects_invalid_mount(c
     del manufacturing["inspections"]["fake:length"]
     record["date"] = "2026-02-31"
     assert client.post(api, headers=headers, json=body).status_code == 422
+
+
+def test_advanced_cad_revision_roundtrip(client):
+    api = "/api/garage"
+    headers = auth(client, "admin")
+    part = dict(installed=True, scale=1, x=0, y=0, z=0, angle=0, color="#123456", mass=20)
+    cad = dict(mountGap=-1, boltDiameter=3, boltLength=10, fitTolerance=.1,
+               offsetX=.1, offsetY=0, steps={"stock": True})
+    plan = dict(dimensions={}, records={}, cad=cad)
+    body = dict(title="CAD draft", aircraft="PB001", base=0,
+                design=dict(parts={k: part for k in PARTS}, reviews={},
+                            scenario=dict(capacity=100, draw=50, duration=20, payload=200), physical=plan))
+    saved = client.post(api, headers=headers, json=body)
+    assert saved.status_code == 200, saved.text
+    assert client.get(f"{api}/{saved.json()['project']}/1", headers=headers).json()["physical"]["cad"] == cad
+    cad["steps"]["unknown"] = True
+    assert client.post(api, headers=headers, json=body).status_code == 422
+    del cad["steps"]["unknown"]
+    cad["boltDiameter"] = -1
+    assert client.post(api, headers=headers, json=body).status_code == 422
