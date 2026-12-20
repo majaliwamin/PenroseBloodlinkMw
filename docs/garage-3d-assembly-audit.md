@@ -1,4 +1,4 @@
-# MediLift X2 shared concept model audit
+# Penrose BloodlinkMw shared concept model audit
 
 ## Scope and evidence
 The supplied screenshot shows Virtual Flight, not the separately dimensioned aluminium design. Both Virtual Flight and the Garage use `buildDrone()` in `frontend/src/garage/drone3d.ts`; the legacy calculation geometry in `model.ts` and CAD/manufacturing geometry are independent. This is a visual engineering model in arbitrary scene units, not a real harness, part specification or validated flight article. Analysis below is based on source inspection and the supplied screenshot, not a physical inspection.

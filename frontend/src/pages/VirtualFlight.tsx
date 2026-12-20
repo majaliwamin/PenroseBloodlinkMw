@@ -112,13 +112,13 @@ export function VirtualFlightPage(){
   const startAction=()=>{if(phase==='OFF'&&missingCore)return;if(phase==='OFF')act(()=>flight.start());else if(phase==='READY'||phase==='FLYING'||phase==='LANDING')act(()=>flight.stop());};
   const startDisabled=(phase==='OFF'&&missingCore)||!(phase==='OFF'||phase==='READY'||phase==='FLYING'||phase==='LANDING');
   return <main className="virtual-flight">
-    <header className="vf-heading"><div><h2>Virtual Flight Control</h2><p>Fly the same 3D MediLift X2 model and shared aircraft state used in the Garage workbench.</p></div><span className="vf-status"><i/> SIMULATION ACTIVE</span></header>
+    <header className="vf-heading"><div><h2>Virtual Flight Control</h2><p>Fly the same 3D Penrose BloodlinkMw model and shared aircraft state used in the Garage workbench.</p></div><span className="vf-status"><i/> SIMULATION ACTIVE</span></header>
     <section className="vf-stage">
-      <div className="vf-stage-top"><span>MEDILIFT X2 · 3D ENGINEERED MODEL</span><span>{garage.linked?'GARAGE ASSEMBLY LINKED':'STANDARD GARAGE ASSEMBLY'} · {snap.phaseLabel.toUpperCase()} · SIMULATION</span></div>
+      <div className="vf-stage-top"><span>Penrose BloodlinkMw · 3D ENGINEERED MODEL</span><span>{garage.linked?'GARAGE ASSEMBLY LINKED':'STANDARD GARAGE ASSEMBLY'} · {snap.phaseLabel.toUpperCase()} · SIMULATION</span></div>
       <div className="vf-model">
         <Garage3D parts={garage.parts} visualEdits={garage.visualEdits} camera={camera} setCamera={setCamera} selected={null} onSelect={(_id:PartId)=>{}} explode={0} cutaway={false} isolate={null} hidden={[]} wireframe={false} flightBound />
       </div>
-      <div className="vf-model-caption"><span>{garage.linked?'Loaded from Garage session assembly':'Using the standard Garage MediLift X2 assembly'} · Rotor animation is slowed for display</span><button onClick={refreshGarage}>Refresh Garage assembly</button></div>
+      <div className="vf-model-caption"><span>{garage.linked?'Loaded from Garage session assembly':'Using the standard Garage Penrose BloodlinkMw assembly'} · Rotor animation is slowed for display</span><button onClick={refreshGarage}>Refresh Garage assembly</button></div>
       <div className="vf-hud"><div><small>ALTITUDE</small><b>{snap.altitudeM.toFixed(1)} <em>m</em></b></div><div><small>GROUND SPEED</small><b>{snap.speedMS.toFixed(1)} <em>m/s</em></b></div><div><small>HEADING</small><b>{snap.headingDeg.toFixed(0)}<em>°</em></b></div><div><small>PITCH / ROLL</small><b>{snap.pitchDeg.toFixed(0)}° / {snap.rollDeg.toFixed(0)}°</b></div><div><small>VERTICAL RATE</small><b>{snap.climbRateMS.toFixed(1)} <em>m/s</em></b></div><div><small>COLLECTIVE</small><b>{snap.manualMotors?'MANUAL':Math.round(snap.inputs.collective*100)}<em>{snap.manualMotors?'':'%'}</em></b></div></div>
     </section>
     <div className="vf-layout">

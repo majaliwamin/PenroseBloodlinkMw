@@ -185,7 +185,7 @@ def seed_demo(db: Session) -> dict:
         return json.dumps({"aviation": "PENDING", "clinical": "PENDING", "engineering": "PENDING", "institutional": "PENDING"})
 
     pb001 = m.Aircraft(
-        id="PB001", code="PB001", name="Drone #PB001", model="MediLift X2 (demo carrier)", manufacturer="Penrose demo airframe",
+        id="PB001", code="PB001", name="Drone #PB001", model="Penrose BloodlinkMw (demo carrier)", manufacturer="Penrose demo airframe",
         status="IN_FLIGHT", battery_pct=78, firmware="sim-1.2.0", adapter="demo", total_flight_minutes=312, cycles=84,
         last_maintenance=ago(days=20), next_maintenance_due=iso(now + timedelta(days=10)), payload_serial="PLD-2C-0001",
         approvals_json=approval_pending(), lat=0, lng=0, altitude_m=82, speed_kmh=46, heading_deg=52,
@@ -193,7 +193,7 @@ def seed_demo(db: Session) -> dict:
         notes="DEMO aircraft. Enclosed carrier with two independent compartments (RBC and Platelets).",
     )
     pb002 = m.Aircraft(
-        id="PB002", code="PB002", name="Drone #PB002", model="MediLift X2 (demo carrier)", manufacturer="Penrose demo airframe",
+        id="PB002", code="PB002", name="Drone #PB002", model="Penrose BloodlinkMw (demo carrier)", manufacturer="Penrose demo airframe",
         status="CHARGING", battery_pct=20, firmware="sim-1.2.0", adapter="demo", total_flight_minutes=246, cycles=61,
         last_maintenance=ago(days=34), next_maintenance_due=iso(now - timedelta(days=4)), payload_serial="PLD-2C-0002",
         approvals_json=approval_pending(), lat=-15.786, lng=35.006, altitude_m=0, speed_kmh=0, heading_deg=0,

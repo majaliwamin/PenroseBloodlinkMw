@@ -74,7 +74,7 @@ def adapters(user: m.User = Depends(get_current_user)):
 class AircraftIn(BaseModel):
     code: str = Field(min_length=2, max_length=16, pattern=r"^[A-Za-z0-9-]+$")
     name: str = Field(default="", max_length=80)
-    model: str = Field(default="Demo carrier", max_length=80)
+    model: str = Field(default="Penrose BloodlinkMw (demo carrier)", max_length=80)
     manufacturer: str = Field(default="Demo manufacturer", max_length=80)
     adapter: str = "demo"
     payload_serial: str = Field(default="PLD-2C-XXXX", max_length=40)

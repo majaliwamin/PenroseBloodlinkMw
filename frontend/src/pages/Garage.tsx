@@ -133,7 +133,7 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
     }
   };
   function exportReview(){
-    const contents={design:lab.design,schema:'penrose-garage-concept-review-v1',aircraft:aircraft?.code??null,model:'MediLift X2 conceptual visualization',scope:'DEMO concept; not to scale; not a maintenance or approval record',exportedAt:new Date().toISOString(),
+    const contents={design:lab.design,schema:'penrose-garage-concept-review-v1',aircraft:aircraft?.code??null,model:'Penrose BloodlinkMw conceptual visualization',scope:'DEMO concept; not to scale; not a maintenance or approval record',exportedAt:new Date().toISOString(),
       components:PARTS.map(p=>({component:p.name,system:p.system,...(reviews[reviewKey(p.id)]??EMPTY)}))};
     const url=URL.createObjectURL(new Blob([JSON.stringify(contents,null,2)],{type:'application/json'}));
     const a=document.createElement('a');a.href=url;a.download='penrose-garage-'+(aircraft?.code??'concept')+'-review.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -179,7 +179,7 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
     {panel('studies',<Engineering config={lab.config} configure={lab.configure} parts={lab.parts} s={lab.study} set={lab.setStudy}/>)}
     {panel('energy',<><Simulation lab={lab}/><section className="card gw-flight-link"><div><h3>Virtual flight trainer</h3><p>Practise simulated aircraft control using the current concept assembly. Leaving this workspace may discard unsaved edits.</p></div><Link className="btn" to="/virtual-flight" onClick={e=>{if(lab.dirty&&!confirm('Leave Garage with unsaved design edits?'))e.preventDefault()}}>Open virtual flight <Icon name="arrowRight" size={15}/></Link></section></>)}
     {panel('academy',<Academy physical={lab.physical} onBack={()=>navigate('assembly')}/>,false)}
-    {panel('assembly',<><div className="gw-model-bar"><div><h3>MediLift X2 <small>Concept model</small></h3><span>3D concept geometry · separate from the aluminium dimensional model</span></div><div className="gw-model-actions"><button className="btn btn-sm" aria-pressed={components} onClick={()=>setComponents(v=>!v)}><Icon name="eye" size={15}/> Components</button><button className="btn btn-sm" aria-pressed={inspector} onClick={()=>setInspector(v=>!v)}><Icon name="clipboard" size={15}/> Inspector</button><button className="btn btn-sm" onClick={()=>navigate('physical')}>Aluminium model <Icon name="arrowRight" size={14}/></button></div></div>
+    {panel('assembly',<><div className="gw-model-bar"><div><h3>Penrose BloodlinkMw <small>Concept model</small></h3><span>3D concept geometry · separate from the aluminium dimensional model</span></div><div className="gw-model-actions"><button className="btn btn-sm" aria-pressed={components} onClick={()=>setComponents(v=>!v)}><Icon name="eye" size={15}/> Components</button><button className="btn btn-sm" aria-pressed={inspector} onClick={()=>setInspector(v=>!v)}><Icon name="clipboard" size={15}/> Inspector</button><button className="btn btn-sm" onClick={()=>navigate('physical')}>Aluminium model <Icon name="arrowRight" size={14}/></button></div></div>
     <div className={'garage-workspace gw-workspace'+(!components?' gw-no-components':'')+(!inspector?' gw-no-inspector':'')}>
       <aside className="card garage-parts" hidden={!components}>
         <div className="garage-panel-head"><h3>Components</h3><span>{PARTS.length} assemblies</span></div>

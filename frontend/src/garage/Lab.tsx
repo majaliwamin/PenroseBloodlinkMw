@@ -18,7 +18,7 @@ export function useLaboratory(id:string, reviews:Design['reviews'], replace:(r:D
   const [parts,setParts]=useState(standard);
   const [visualEdits,setVisualEdits]=useState<VisualEdits>({});
   const [scenario,setScenario]=useState(example);
-  const [title,setTitle]=useState('MediLift X2 study');
+  const [title,setTitle]=useState('Penrose BloodlinkMw study');
   const [base,setBase]=useState<Revision|null>(null);
   const [message,status]=useState('');
   const [busy,setBusy]=useState(false);
