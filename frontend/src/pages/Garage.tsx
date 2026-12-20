@@ -6,7 +6,8 @@ import {PhysicalPanel} from '../garage/Physical';
 import {Engineering} from '../garage/Engineering';
 import {useLaboratory,Tools,Simulation} from '../garage/Lab';
 import {useEffect,useState} from 'react';
-import {Link} from 'react-router-dom';
+import {Link,useSearchParams} from 'react-router-dom';
+import {Academy} from '../garage/Academy';
 import {Icon} from '../components/Icons';
 import {useApi} from '../lib/useApi';
 import {DroneViewport,HOME_CAMERA,VIEWS,type Camera} from '../garage/DroneViewport';
@@ -43,6 +44,9 @@ export function GaragePage(){
 }
 function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:ReturnType<typeof useApi<{aircraft:FleetAircraft[]}>>;setAircraftId:(v:string)=>void}){
   const key=aircraft?.id??'concept';
+  const [params,setParams]=useSearchParams();
+  const academyOpen=params.get('academy')==='1';
+  const toggleAcademy=(open:boolean)=>{const next=new URLSearchParams(params);if(open)next.set('academy','1');else next.delete('academy');setParams(next);};
   const [camera,setCamera]=useState<Camera>(HOME_CAMERA);
   const [explode,setExplode]=useState(0);
   const [cutaway,setCutaway]=useState(false);
@@ -78,7 +82,9 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
     const a=document.createElement('a');a.href=url;a.download='penrose-garage-'+(aircraft?.code??'concept')+'-review.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
     setNotice('Concept review exported. No operational record was changed.');
   }
-  return <div className="page garage-page"><section className="garage-project card">
+  return <div className="page garage-page">
+    {academyOpen?<Academy physical={lab.physical} onBack={()=>toggleAcademy(false)}/>:<section className="card garage-project"><div className="garage-project-title"><h2>Drone Engineering &amp; Piloting Academy</h2><p>12 progressive lessons, virtual assembly and piloting practice.</p></div><button className="btn btn-primary" onClick={()=>toggleAcademy(true)}>Open Academy</button></section>}
+    <div className={academyOpen?"ac-workbench-hidden":"ac-workbench"}><section className="garage-project card">
       <div className="garage-project-icon"><Icon name="wrench" size={26}/></div>
       <div className="garage-project-title"><h2>MediLift X2 engineering workbench</h2><p>Inspect assemblies and record concept-review questions.</p></div>
       <label className="garage-aircraft"><span className="field-label">Aircraft record</span><select aria-label="Aircraft record" value={aircraft?.id??''} onChange={e=>{if(!lab.busy&&(!lab.dirty||confirm("Switch aircraft and discard unsaved design edits?")))setAircraftId(e.target.value);setNotice('')}} disabled={!fleet.data?.aircraft.length}>
@@ -155,6 +161,7 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
       <div><h3>Safety approvals</h3><p>{aircraft?.approvals?.engineering?'Engineering: '+aircraft.approvals.engineering:'Engineering: not validated'} · no real control</p><Link className="link-btn" to="/aircraft">View official DEMO aircraft records</Link></div>
       <div className="garage-export"><button className="btn" onClick={()=>{setReviews(prev=>Object.fromEntries(Object.entries(prev).filter(([k])=>!k.startsWith(key+':'))));setNotice('Session review cleared for this aircraft.')}}>Clear draft</button><button className="btn btn-primary" onClick={exportReview}><Icon name="download" size={16}/> Export review</button></div>
       {notice&&<p className="garage-notice" role="status">{notice}</p>}
-    </section>
+    </section></div>
   </div>
 }
+
