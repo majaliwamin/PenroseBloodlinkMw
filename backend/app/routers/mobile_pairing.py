@@ -1,41 +1,84 @@
-"""Short-lived phone-to-dashboard field simulator pairing.
+"""Durable phone-to-dashboard pairing for the Bloodlink field/flight simulator.
 
-Pairing is process-local and intended for a single backend instance in development.
-It carries sensor estimates only; it cannot command aircraft or change mission state.
+Sessions live in the configured SQL database, so they are shared across workers and
+survive restarts. Phone data remains simulation telemetry only; no aircraft or mission
+actuator is connected to this API.
 """
 import base64
 import hashlib
+import json
 import secrets
 import time
-from threading import RLock
+from io import BytesIO
 from typing import Literal
 
 import qrcode
 from qrcode.image.svg import SvgPathImage
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
-from io import BytesIO
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from .. import models as m
+from ..database import get_db
 from ..security import get_current_user
 
 router = APIRouter(prefix="/api/mobile-pairing", tags=["mobile field simulator"])
-_LOCK = RLock()
-_SESSIONS: dict[str, dict] = {}
 _PAIR_TTL = 180
 _DEVICE_TTL = 8 * 60 * 60
+_MAX_SAMPLES = 1000
 
 
 def _digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
 
-def _purge() -> None:
+def _decode(value):
+    return json.loads(value) if value else None
+
+
+def _purge(db: Session, now: float) -> None:
+    db.execute(text("""
+        DELETE FROM mobile_pairing_sessions
+        WHERE (device_expires_at IS NOT NULL AND device_expires_at <= :now)
+           OR (device_expires_at IS NULL AND expires_at <= :now)
+    """), {"now": now})
+
+
+def _row(db: Session, pair_id: str, *, lock: bool = False):
+    query = "SELECT * FROM mobile_pairing_sessions WHERE pair_id = :pair_id"
+    if lock and db.bind and db.bind.dialect.name == "postgresql":
+        query += " FOR UPDATE"
+    result = db.execute(text(query), {"pair_id": pair_id}).mappings().first()
+    if not result:
+        raise HTTPException(status_code=404, detail="Pairing session expired or not found. Generate a new QR code.")
+    item = dict(result)
+    if (item["device_expires_at"] or item["expires_at"]) <= time.time():
+        db.execute(text("DELETE FROM mobile_pairing_sessions WHERE pair_id = :id"), {"id": pair_id})
+        db.commit()
+        raise HTTPException(status_code=404, detail="Pairing session expired. Generate a new QR code.")
+    item["latest"] = _decode(item.pop("latest_json"))
+    item["samples"] = _decode(item.pop("samples_json")) or []
+    item["control"] = _decode(item.pop("control_json"))
+    return item
+
+
+def _device_session(db: Session, authorization: str | None):
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Phone pairing token required.")
+    token = authorization[7:].strip()
+    if not token or len(token) > 256:
+        raise HTTPException(status_code=401, detail="Phone pairing token expired or revoked.")
     now = time.time()
-    for key in list(_SESSIONS):
-        item = _SESSIONS[key]
-        if (item["device_expires_at"] <= now if item.get("device_expires_at") else item["expires_at"] <= now):
-            _SESSIONS.pop(key, None)
+    _purge(db, now)
+    result = db.execute(text("""
+        SELECT pair_id, purpose FROM mobile_pairing_sessions
+        WHERE device_hash = :digest AND device_expires_at > :now
+    """), {"digest": _digest(token), "now": now}).mappings().first()
+    if not result:
+        db.commit()
+        raise HTTPException(status_code=401, detail="Phone pairing token expired or revoked.")
+    return result["pair_id"], result["purpose"]
 
 
 class CreateIn(BaseModel):
@@ -64,72 +107,8 @@ class TelemetryIn(BaseModel):
     engine_started: bool = False
     throttle_pct: float = Field(default=0, ge=0, le=100)
     captured_at_ms: int = Field(ge=0)
-    source: str = "PHONE_BROWSER_GPS"
-
-
-def _session(pair_id: str) -> dict:
-    item = _SESSIONS.get(pair_id)
-    if not item or (item["device_expires_at"] <= time.time() if item.get("device_expires_at") else item["expires_at"] <= time.time()):
-        raise HTTPException(status_code=404, detail="Pairing session expired. Generate a new QR code.")
-    return item
-
-
-@router.post("/create")
-def create_pairing(request: Request, body: CreateIn = CreateIn(), _user: m.User = Depends(get_current_user)):
-    with _LOCK:
-        _purge()
-        pair_id = secrets.token_urlsafe(12)
-        code = secrets.token_urlsafe(32)
-        now = time.time()
-        _SESSIONS[pair_id] = {
-            "pair_hash": _digest(code), "expires_at": now + _PAIR_TTL,
-            "device_hash": None, "device_expires_at": None, "device_label": None,
-            "latest": None, "samples": [], "connected_at": None,
-            "purpose": body.purpose, "owner": str(_user.id), "control": None,
-        }
-    # The pairing secret is placed in the URL fragment, which browsers do not send to the server.
-    connect_url = f"{str(request.base_url).rstrip('/')}/mobile-connect#code={code}"
-    if body.purpose == "flight":
-        connect_url += "&mode=flight"
-    qr = qrcode.QRCode(box_size=7, border=3)
-    qr.add_data(connect_url)
-    qr.make(fit=True)
-    image = qr.make_image(image_factory=SvgPathImage)
-    buffer = BytesIO()
-    image.save(buffer)
-    qr_svg = base64.b64encode(buffer.getvalue()).decode("ascii")
-    return {"pair_id": pair_id, "expires_in_seconds": _PAIR_TTL,
-            "connect_url": connect_url, "qr_svg_data": f"data:image/svg+xml;base64,{qr_svg}"}
-
-
-@router.post("/connect")
-def connect_phone(body: ConnectIn):
-    with _LOCK:
-        _purge()
-        match = next(((key, value) for key, value in _SESSIONS.items()
-                      if value["device_hash"] is None and secrets.compare_digest(value["pair_hash"], _digest(body.pairing_code))), None)
-        if not match:
-            raise HTTPException(status_code=410, detail="Pairing code is invalid, expired or already used.")
-        pair_id, item = match
-        device_token = secrets.token_urlsafe(40)
-        item["device_hash"] = _digest(device_token)
-        item["device_expires_at"] = time.time() + _DEVICE_TTL
-        item["device_label"] = body.device_label[:80]
-        item["connected_at"] = time.time()
-        item["pair_hash"] = ""
-        return {"pair_id": pair_id, "device_token": device_token, "expires_in_seconds": _DEVICE_TTL, "purpose": item["purpose"]}
-
-
-def _device_session(authorization: str | None) -> tuple[str, dict]:
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Phone pairing token required.")
-    token = authorization[7:]
-    with _LOCK:
-        _purge()
-        for pair_id, item in _SESSIONS.items():
-            if item.get("device_hash") and secrets.compare_digest(item["device_hash"], _digest(token)):
-                return pair_id, item
-    raise HTTPException(status_code=401, detail="Phone pairing token expired or revoked.")
+    source: str = Field(default="PHONE_BROWSER_GPS", max_length=40)
+    sequence: int = Field(default=0, ge=0, le=9007199254740991)
 
 
 class ControlIn(BaseModel):
@@ -145,80 +124,166 @@ class ControlIn(BaseModel):
     command: Literal["none", "start", "stop", "takeoff", "land", "emergency"] = "none"
 
 
+@router.post("/create")
+def create_pairing(request: Request, body: CreateIn = CreateIn(),
+                   user: m.User = Depends(get_current_user), db: Session = Depends(get_db)):
+    now = time.time()
+    _purge(db, now)
+    pair_id, code = secrets.token_urlsafe(12), secrets.token_urlsafe(32)
+    db.execute(text("""
+        INSERT INTO mobile_pairing_sessions
+        (pair_id, owner_id, purpose, pair_hash, expires_at, samples_json, last_telemetry_sequence)
+        VALUES (:id, :owner, :purpose, :pair_hash, :expires, '[]', -1)
+    """), {"id": pair_id, "owner": str(user.id), "purpose": body.purpose,
+          "pair_hash": _digest(code), "expires": now + _PAIR_TTL})
+    db.commit()
+    connect_url = f"{str(request.base_url).rstrip('/')}/mobile-connect#code={code}"
+    if body.purpose == "flight":
+        connect_url += "&mode=flight"
+    qr = qrcode.QRCode(box_size=7, border=3)
+    qr.add_data(connect_url)
+    qr.make(fit=True)
+    image = qr.make_image(image_factory=SvgPathImage)
+    buffer = BytesIO()
+    image.save(buffer)
+    qr_svg = base64.b64encode(buffer.getvalue()).decode("ascii")
+    return {"pair_id": pair_id, "expires_in_seconds": _PAIR_TTL,
+            "connect_url": connect_url, "qr_svg_data": f"data:image/svg+xml;base64,{qr_svg}"}
+
+
+@router.post("/connect")
+def connect_phone(body: ConnectIn, db: Session = Depends(get_db)):
+    now = time.time()
+    _purge(db, now)
+    digest = _digest(body.pairing_code)
+    query = "SELECT pair_id FROM mobile_pairing_sessions WHERE pair_hash = :digest AND device_hash IS NULL AND expires_at > :now"
+    if db.bind and db.bind.dialect.name == "postgresql":
+        query += " FOR UPDATE"
+    found = db.execute(text(query), {"digest": digest, "now": now}).first()
+    if not found:
+        db.commit()
+        raise HTTPException(status_code=410, detail="Pairing code is invalid, expired or already used.")
+    pair_id = found[0]
+    device_token = secrets.token_urlsafe(40)
+    changed = db.execute(text("""
+        UPDATE mobile_pairing_sessions
+        SET pair_hash = NULL, device_hash = :device_hash, device_expires_at = :expires,
+            device_label = :label, connected_at = :connected
+        WHERE pair_id = :id AND pair_hash = :pair_hash AND device_hash IS NULL
+    """), {"device_hash": _digest(device_token), "expires": now + _DEVICE_TTL,
+          "label": body.device_label.strip()[:80] or "Android phone",
+          "connected": now, "id": pair_id, "pair_hash": digest})
+    if changed.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=410, detail="Pairing code is invalid, expired or already used.")
+    purpose = db.execute(text("SELECT purpose FROM mobile_pairing_sessions WHERE pair_id=:id"),
+                         {"id": pair_id}).scalar_one()
+    db.commit()
+    return {"pair_id": pair_id, "device_token": device_token,
+            "expires_in_seconds": _DEVICE_TTL, "purpose": purpose}
+
+
 @router.post("/control")
-def submit_control(body: ControlIn, authorization: str | None = Header(default=None)):
-    """Accept remote-control inputs independently of GPS availability."""
-    pair_id, item = _device_session(authorization)
-    if item["purpose"] == "flight":
-        with _LOCK:
-            current = _SESSIONS.get(pair_id)
-            if current is None:
-                raise HTTPException(status_code=401, detail="Pairing session expired.")
-            previous = current["control"]
-            if previous and (body.sequence <= previous["sequence"] or body.command_id < previous["command_id"]):
-                return {"accepted": False}
-            current["control"] = {**body.model_dump(), "received_at_ms": int(time.time() * 1000)}
-            return {"accepted": True}
+def submit_control(body: ControlIn, authorization: str | None = Header(default=None),
+                   db: Session = Depends(get_db)):
+    pair_id, purpose = _device_session(db, authorization)
+    now_ms = int(time.time() * 1000)
+    if body.captured_at_ms < now_ms - 120_000 or body.captured_at_ms > now_ms + 30_000:
+        raise HTTPException(status_code=422, detail="Control input timestamp is outside the accepted time window.")
+    if purpose == "flight":
+        item = _row(db, pair_id, lock=True)
+        previous = item["control"]
+        if previous and (body.sequence <= previous["sequence"] or body.command_id < previous["command_id"]):
+            db.rollback()
+            return {"accepted": False}
+        control = {**body.model_dump(), "received_at_ms": now_ms}
+        db.execute(text("UPDATE mobile_pairing_sessions SET control_json=:control WHERE pair_id=:id"),
+                   {"control": json.dumps(control, separators=(",", ":")), "id": pair_id})
+        db.commit()
+        return {"accepted": True, "received_at_ms": now_ms}
+    item = _row(db, pair_id, lock=True)
+    previous_sequence = (item["latest"] or {}).get("field_control_sequence", -1)
+    if body.sequence <= previous_sequence:
+        db.rollback()
+        return {"accepted": False}
     record = {
-        **(item.get("latest") or {}),
-        "pitch_deg": body.pitch * 30,
-        "roll_deg": body.roll * 30,
-        "acceleration_z_mps2": body.climb * 3,
-        "engine_started": body.engine_started,
-        "throttle_pct": body.throttle_pct,
-        "control_captured_at_ms": body.captured_at_ms,
-        "control_received_at_ms": int(time.time() * 1000),
-        "control_source": "PHONE_REMOTE",
+        **(item["latest"] or {}), "pitch_deg": body.pitch * 30, "roll_deg": body.roll * 30,
+        "acceleration_z_mps2": body.climb * 3, "engine_started": body.engine_started,
+        "throttle_pct": body.throttle_pct, "control_captured_at_ms": body.captured_at_ms,
+        "control_received_at_ms": now_ms, "control_source": "PHONE_REMOTE",
+        "field_control_sequence": body.sequence,
     }
-    with _LOCK:
-        current = _SESSIONS.get(pair_id)
-        if current is None:
-            raise HTTPException(status_code=401, detail="Pairing session expired.")
-        current["latest"] = record
+    db.execute(text("UPDATE mobile_pairing_sessions SET latest_json=:latest WHERE pair_id=:id"),
+               {"latest": json.dumps(record, separators=(",", ":")), "id": pair_id})
+    db.commit()
     return {"accepted": True, "received_at_ms": record["control_received_at_ms"]}
 
 
 @router.post("/telemetry")
-def submit_telemetry(body: TelemetryIn, authorization: str | None = Header(default=None)):
-    pair_id, item = _device_session(authorization)
-    if item["purpose"] == "flight":
+def submit_telemetry(body: TelemetryIn, authorization: str | None = Header(default=None),
+                     db: Session = Depends(get_db)):
+    pair_id, purpose = _device_session(db, authorization)
+    if purpose == "flight":
         raise HTTPException(status_code=400, detail="Flight controller does not collect telemetry.")
+    now_ms = int(time.time() * 1000)
+    if body.captured_at_ms < now_ms - 120_000:
+        raise HTTPException(status_code=422, detail="Telemetry timestamp is too old; check the phone clock and reconnect.")
+    if body.captured_at_ms > now_ms + 30_000:
+        raise HTTPException(status_code=422, detail="Telemetry timestamp is in the future; check the phone clock.")
+    item = _row(db, pair_id, lock=True)
+    if item["device_hash"] is None or item["device_expires_at"] <= time.time():
+        raise HTTPException(status_code=401, detail="Pairing session expired.")
+    if body.sequence <= item["last_telemetry_sequence"]:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Duplicate or out-of-order telemetry sequence.")
+    previous_time = item["last_captured_at_ms"]
+    if previous_time is not None and body.captured_at_ms < previous_time:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Telemetry capture time moved backwards.")
     record = body.model_dump()
-    record["received_at_ms"] = int(time.time() * 1000)
-    with _LOCK:
-        current = _SESSIONS.get(pair_id)
-        if current is None:
-            raise HTTPException(status_code=401, detail="Pairing session expired.")
-        current["latest"] = record
-        current["samples"].append(record)
-        current["samples"] = current["samples"][-1000:]
-    return {"accepted": True, "received_at_ms": record["received_at_ms"]}
+    # Telemetry refreshes latest GPS data but must not reset the independent
+    # remote-control replay counter stored in the same JSON document.
+    if item["latest"] and "field_control_sequence" in item["latest"]:
+        record["field_control_sequence"] = item["latest"]["field_control_sequence"]
+    record["received_at_ms"] = now_ms
+    samples = (item["samples"] + [record])[-_MAX_SAMPLES:]
+    db.execute(text("""
+        UPDATE mobile_pairing_sessions SET last_telemetry_sequence=:sequence,
+          last_captured_at_ms=:captured, latest_json=:latest, samples_json=:samples
+        WHERE pair_id=:id
+    """), {"sequence": body.sequence, "captured": body.captured_at_ms,
+          "latest": json.dumps(record, separators=(",", ":")),
+          "samples": json.dumps(samples, separators=(",", ":")), "id": pair_id})
+    db.commit()
+    return {"accepted": True, "received_at_ms": now_ms}
 
 
 @router.get("/{pair_id}")
-def pairing_status(pair_id: str, _user: m.User = Depends(get_current_user)):
-    with _LOCK:
-        _purge()
-        item = _session(pair_id)
-        if item["purpose"] == "flight":
-            if item["owner"] != str(_user.id):
-                raise HTTPException(status_code=404, detail="Pairing session not found.")
-            control = item["control"]
-            return {"pair_id": pair_id, "connected": item["device_hash"] is not None,
-                    "device_label": item["device_label"], "control": control,
-                    "control_age_ms": max(0, int(time.time() * 1000) - control["received_at_ms"]) if control else None}
+def pairing_status(pair_id: str, user: m.User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _purge(db, time.time())
+    item = _row(db, pair_id)
+    if item["owner_id"] != str(user.id):
+        db.rollback()
+        raise HTTPException(status_code=404, detail="Pairing session not found.")
+    db.commit()
+    if item["purpose"] == "flight":
+        control = item["control"]
         return {"pair_id": pair_id, "connected": item["device_hash"] is not None,
-                "device_label": item["device_label"], "connected_at": item["connected_at"],
-                "latest": item["latest"], "sample_count": len(item["samples"]),
-                "samples": item["samples"][-100:], "expires_at": item["device_expires_at"] or item["expires_at"]}
+                "device_label": item["device_label"], "control": control,
+                "control_age_ms": max(0, int(time.time() * 1000) - control["received_at_ms"]) if control else None}
+    return {"pair_id": pair_id, "connected": item["device_hash"] is not None,
+            "device_label": item["device_label"], "connected_at": item["connected_at"],
+            "latest": item["latest"], "sample_count": len(item["samples"]),
+            "samples": item["samples"][-100:],
+            "expires_at": item["device_expires_at"] or item["expires_at"]}
 
 
 @router.delete("/{pair_id}")
-def revoke_pairing(pair_id: str, _user: m.User = Depends(get_current_user)):
-    with _LOCK:
-        item = _SESSIONS.get(pair_id)
-        if item and item["purpose"] == "flight" and item["owner"] != str(_user.id):
-            raise HTTPException(status_code=404, detail="Pairing session not found.")
-        _SESSIONS.pop(pair_id, None)
+def revoke_pairing(pair_id: str, user: m.User = Depends(get_current_user), db: Session = Depends(get_db)):
+    item = db.execute(text("SELECT owner_id FROM mobile_pairing_sessions WHERE pair_id=:id"),
+                      {"id": pair_id}).first()
+    if item and item[0] != str(user.id):
+        raise HTTPException(status_code=404, detail="Pairing session not found.")
+    db.execute(text("DELETE FROM mobile_pairing_sessions WHERE pair_id=:id"), {"id": pair_id})
+    db.commit()
     return {"revoked": True}
-

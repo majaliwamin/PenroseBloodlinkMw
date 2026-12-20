@@ -1,5 +1,6 @@
 """API, database, permissions, workflow and safety tests for Penrose BloodlinkMw (DEMO data)."""
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -821,7 +822,7 @@ def test_mobile_phone_pairing_relays_sensor_telemetry_to_authenticated_dashboard
         "latitude": -15.7861, "longitude": 35.0058, "altitude_m": 1024.5,
         "horizontal_accuracy_m": 6.0, "vertical_accuracy_m": 12.0,
         "speed_mps": 1.2, "gps_heading_deg": 90.0, "device_heading_deg": 88.0,
-        "pitch_deg": 2.0, "roll_deg": -1.0, "captured_at_ms": 1797700000000,
+        "pitch_deg": 2.0, "roll_deg": -1.0, "captured_at_ms": int(time.time() * 1000),
     }
     sent = client.post("/api/mobile-pairing/telemetry", json=sample, headers=phone_headers)
     assert sent.status_code == 200, sent.text
