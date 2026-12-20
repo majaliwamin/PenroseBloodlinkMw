@@ -3,15 +3,16 @@
  * Shows the same Penrose BloodlinkMw model and the same shared flight state in both pages.
  */
 import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent, PointerEvent } from 'react';
+import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { buildDrone, GROUND_Y, closedAccess, type ServiceAccess, type CompartmentDisplay, type DroneHandle, type ViewMode } from './drone3d';
 import { clamp, type Assembly, type ModelOptions, type PartId } from './model';
-import { acquireFlightTicker, flight, PHASE_LABEL } from './flight';
+import { acquireFlightTicker, flight, PHASE_LABEL, type FlightSim } from './flight';
 import { HOME_CAMERA, type Camera } from './DroneViewport';
 import type {VisualComponent,VisualEdits} from './visualEdits';
 import './Garage3D.css';
+import {flightPresentation} from './flightPresentation';
 import {enterViewportFullscreen} from './viewportFullscreen';
 
 export interface Garage3DProps extends ModelOptions {
@@ -36,11 +37,12 @@ export interface Garage3DProps extends ModelOptions {
   compartments?: { C1?: CompartmentDisplay; C2?: CompartmentDisplay };
   /** Apply the shared virtual flight pose (altitude, attitude, position) and rotor animation to the model. */
   flightBound?: boolean;
+  /** Isolated training store. Default remains the shared Garage flight store. */
+  simulation?:FlightSim;
+  flightControls?:ReactNode;
 }
 
 const DEG = Math.PI / 180;
-const VIS_XZ = 0.05;      // scene units per simulated metre (horizontal)
-const VIS_ALT = 0.03;     // scene units per simulated metre (vertical)
 
 function visibleChain(obj: THREE.Object3D): boolean {
   let o: THREE.Object3D | null = obj;
@@ -189,7 +191,7 @@ export function Garage3D(props: Garage3DProps) {
 
     // ---------- studio floor, grid and contact shadow ----------
     const floor = new THREE.Mesh(
-      new THREE.CircleGeometry(20, 64),
+      new THREE.CircleGeometry(42, 64),
       new THREE.MeshStandardMaterial({ color: 0x1f2b3a, roughness: 0.94, metalness: 0.02 }),
     );
     floor.rotation.x = -Math.PI / 2;
@@ -197,12 +199,15 @@ export function Garage3D(props: Garage3DProps) {
     floor.receiveShadow = true;
     floor.name = 'Garage floor';
     scene.add(floor);
-    const grid = new THREE.GridHelper(32, 32, 0x4c6584, 0x2d3f55);
+    const grid = new THREE.GridHelper(80, 80, 0x4c6584, 0x2d3f55);
     grid.position.y = GROUND_Y + 0.004;
     const gridMat = grid.material as THREE.Material;
     gridMat.transparent = true;
     gridMat.opacity = 0.42;
     scene.add(grid);
+    const home=new THREE.Mesh(new THREE.RingGeometry(2.8,2.86,64),new THREE.MeshBasicMaterial({color:0x75b7c7,transparent:true,opacity:.7,side:THREE.DoubleSide}));
+    home.rotation.x=-Math.PI/2;home.position.y=GROUND_Y+.012;scene.add(home);
+
     const shadowTex = makeShadowTexture();
     const contact = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),
@@ -274,7 +279,8 @@ export function Garage3D(props: Garage3DProps) {
     let inView = true;
     const io = new IntersectionObserver((entries) => { inView = entries.some((e) => e.isIntersecting); }, { threshold: 0.01 });
     io.observe(canvas);
-    const releaseTicker = acquireFlightTicker(flight);
+    const sim=propsRef.current.simulation??flight;
+    const releaseTicker = acquireFlightTicker(sim);
     let lastServiceClosed:boolean|undefined;
     const applied: { mode: string; section: number; explode: number; wireframe: boolean; hidden: string; isolate: string | null; parts: Assembly | undefined; visualEdits:VisualEdits|undefined; drawers: string; access:string; compC1: string; compC2: string; displayAt: number } = { mode: '', section: -1, explode: -1, wireframe: false, hidden: '', isolate: '', parts: undefined, visualEdits:undefined, drawers: '', access:'', compC1: '', compC2: '', displayAt: -1 };
     const rotors = new Array<number>(6).fill(0);
@@ -289,13 +295,16 @@ export function Garage3D(props: Garage3DProps) {
       const aspect = width / height;
       const fit = clamp(1.5 / Math.max(0.55, aspect), 1, 2.3);
       const dist = (13.2 * fit) / clamp(c.zoom, 0.45, 2.6);
-      const ty = -0.08;
+      const s=sim.getState();
+      const pose=flightPresentation(s.xM,s.zM,s.altitudeM);
+      const cx=p.flightBound?pose.cameraX:0,cz=p.flightBound?pose.cameraZ:0;
+      const ty = -0.08+(p.flightBound?pose.cameraY:0);
       cam.position.set(
-        Math.cos(c.pitch) * Math.sin(c.yaw) * dist,
+        cx+Math.cos(c.pitch) * Math.sin(c.yaw) * dist,
         ty + Math.sin(c.pitch) * dist,
-        Math.cos(c.pitch) * Math.cos(c.yaw) * dist,
+        cz+Math.cos(c.pitch) * Math.cos(c.yaw) * dist,
       );
-      cam.lookAt(0, ty, 0);
+      cam.lookAt(cx, ty, cz);
 
       // viewing mode and visibility
       const mode: ViewMode = p.viewMode ?? (p.cutaway ? 'section' : p.explode > 0 ? 'exploded' : 'standard');
@@ -339,18 +348,18 @@ export function Garage3D(props: Garage3DProps) {
       const serviceClosed=handle.isServiceClosed();if(serviceClosed!==lastServiceClosed){lastServiceClosed=serviceClosed;p.onServiceClosedChange?.(serviceClosed);}
 
       // shared flight state: rotors always follow the store; pose only in Flight Control
-      const s = flight.getState();
+      
       handle.spinRotors(s.motors.map((m) => m.rpm), s.motors.map((m) => m.dir), dt);
       let altitudeM = 0;
       if (p.flightBound) {
         altitudeM = s.altitudeM;
-        handle.root.position.set(s.xM * VIS_XZ, s.altitudeM * VIS_ALT, s.zM * VIS_XZ);
+        handle.root.position.set(pose.x,pose.y,pose.z);
         handle.root.rotation.set(s.pitchDeg * DEG, -s.headingDeg * DEG, s.rollDeg * DEG, 'YXZ');
       } else {
         handle.root.position.set(0, 0, 0);
         handle.root.rotation.set(0, 0, 0);
       }
-      const groundY = p.flightBound ? s.altitudeM * VIS_ALT : 0;
+      
       contact.position.set(handle.root.position.x, GROUND_Y + 0.008, handle.root.position.z);
       const spread = 1 + altitudeM * 0.018;
       contact.scale.set(8.6 * spread, 6.2 * spread, 1);
@@ -406,7 +415,7 @@ export function Garage3D(props: Garage3DProps) {
       (outline.material as THREE.Material).dispose();
       floor.geometry.dispose();
       (floor.material as THREE.Material).dispose();
-      grid.geometry.dispose();
+      grid.geometry.dispose();home.geometry.dispose();home.material.dispose();
       gridMat.dispose();
       contact.geometry.dispose();
       (contact.material as THREE.Material).dispose();
@@ -415,12 +424,12 @@ export function Garage3D(props: Garage3DProps) {
       pmrem.dispose();
       renderer.dispose();
     };
-  }, []);
+  }, [props.simulation]);
 
   // Redraw at once when a view prop changes (mode, explode, camera, drawers, selection, flight pose).
   const viewKey = JSON.stringify([props.viewMode, props.cutaway, props.explode, props.section ?? -1, props.wireframe, props.isolate, props.hidden, props.parts ? 1 : 0, props.drawers ?? null, props.access??null, props.compartments ?? null, props.flightBound ?? false]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { redrawRef.current?.(); }, [viewKey, props.camera.yaw, props.camera.pitch, props.camera.zoom, props.selected]);
+  useEffect(() => { redrawRef.current?.(); }, [viewKey, props.camera.yaw, props.camera.pitch, props.camera.zoom, props.selected,props.selectedDetail,props.parts,props.visualEdits]);
 
   // ---------- pointer / touch / keyboard handlers ----------
   const onPointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
@@ -488,9 +497,9 @@ export function Garage3D(props: Garage3DProps) {
   return (
     <div ref={viewportRef} className={`garage-canvas-wrap garage3d-wrap${expandedFallback?' garage3d-expanded-fallback':''}`} onKeyDown={event=>{
       if(expanded&&event.key==='Tab'){
-        event.preventDefault();
-        if(event.target===fullscreenButton.current)canvasRef.current?.focus({preventScroll:true});
-        else fullscreenButton.current?.focus({preventScroll:true});
+        const nodes=[...event.currentTarget.querySelectorAll<HTMLElement>('canvas[tabindex],button:not(:disabled),summary')].filter(n=>n.getClientRects().length>0);
+        if(!nodes.length)return;const i=nodes.indexOf(document.activeElement as HTMLElement);
+        event.preventDefault();nodes[(i+(event.shiftKey?-1:1)+nodes.length)%nodes.length].focus({preventScroll:true});
       }
     }}>
       <canvas
@@ -520,6 +529,7 @@ export function Garage3D(props: Garage3DProps) {
           {props.serviceLocked&&<small>Service access requires stopped motors.</small>}
         </div></details>
       </div>}
+      {props.flightControls&&<div className="garage-flight-overlay" aria-label="In-viewport virtual flight controls">{props.flightControls}</div>}
       <button ref={fullscreenButton} type="button" className="garage3d-fullscreen-button" aria-label={expanded?'Exit fullscreen':'Expand viewport to fullscreen'} aria-pressed={expanded} title={expanded?'Exit fullscreen (Esc)':'Expand viewport to fullscreen'} onClick={()=>void toggleFullscreen()}>
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d={expanded?'M9 3v6H3 M15 3v6h6 M9 21v-6H3 M15 21v-6h6':'M9 3H3v6 M15 3h6v6 M3 15v6h6 M21 15v6h-6'}/>
