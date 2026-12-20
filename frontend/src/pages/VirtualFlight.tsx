@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { apiPost, apiGet } from '../lib/api';
+import { apiPost, apiGet, api } from '../lib/api';
 import { Garage3D } from '../garage/Garage3D';
 import { HOME_CAMERA, type Camera } from '../garage/DroneViewport';
 import { PARTS, standard, clamp, type Assembly, type PartId } from '../garage/model';
-import { flight, mapRemoteControl, type FlightSnapshot } from '../garage/flight';
+import { flight, type FlightSnapshot } from '../garage/flight';
 import './VirtualFlight.css';
+import {MobileFlightSession,freshPhone,type PhoneStatus} from '../garage/mobileFlight';
 import {PhysicalController,usePhysicalController} from '../garage/PhysicalController';
 import {cleanVisualEdits,type VisualEdits} from '../garage/visualEdits';
 
 type PairSession = { pair_id: string; expires_in_seconds: number; connect_url: string; qr_svg_data: string };
-type PairStatus = { connected: boolean; device_label: string | null; latest: Record<string, number | string | boolean | null> | null };
+type PairStatus = PhoneStatus;
 
 function loadGarageAssembly():{parts:Assembly;visualEdits:VisualEdits;aircraftKey:string;linked:boolean}{
   const fallback=standard();
@@ -37,7 +38,13 @@ export function VirtualFlightPage(){
   const [camera,setCamera]=useState<Camera>(HOME_CAMERA);
   const [pair,setPair]=useState<PairSession|null>(null);
   const [remote,setRemote]=useState<PairStatus|null>(null);
-  const remoteRef=useRef<PairStatus|null>(null);remoteRef.current=remote;
+  const remoteRef=useRef<PairStatus|null>(null);
+  const remoteAt=useRef(0);const phoneSession=useRef(new MobileFlightSession());
+  const [phoneUi,setPhoneUi]=useState({active:false,reason:phoneSession.current.reason,live:false});
+  const missingRef=useRef(missingCore);missingRef.current=missingCore;
+  const pairRef=useRef<PairSession|null>(null);
+  const syncPhone=()=>{const session=phoneSession.current,live=freshPhone(remoteRef.current,remoteAt.current,performance.now());setPhoneUi(old=>old.active===session.active&&old.reason===session.reason&&old.live===live?old:{active:session.active,reason:session.reason,live});};
+  const disablePhone=(reason:string)=>{phoneSession.current.disable(flight,reason);syncPhone();};
   const [snap,setSnap]=useState<FlightSnapshot>(()=>flight.snapshot());
   const lastSig=useRef('');
   const [throttle,setThrottle]=useState(50);
@@ -55,73 +62,61 @@ export function VirtualFlightPage(){
   const changeMode=(next:typeof mode)=>{
     if(next===modeRef.current)return;
     if(modeRef.current==='controller')controller.disable('Control source changed. Controlled stop/landing.');
-    if(next==='controller'){
+    if(modeRef.current==='mobile')disablePhone('Control source changed. Re-enable phone control.');
+    if(next!=='computer'){
       flight.releaseInputs();flight.stop();flight.setManualMotors(false);setManualMotors(false);setThrottle(50);
     }
     held.current.clear();setKeys([]);modeRef.current=next;setMode(next);
   };
   const pushSnapshot=()=>{const s=flight.snapshot();const sig=snapshotSignature(s);if(sig!==lastSig.current){lastSig.current=sig;setSnap(s);}};
   useEffect(()=>{
-    const down=(e:KeyboardEvent)=>{if(modeRef.current==='controller')return;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','w','a','s','d','q','e','r','f',' '].includes(e.key.toLowerCase())){if(e.target instanceof HTMLElement&&['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;e.preventDefault();held.current.add(e.key.toLowerCase());setKeys([...held.current]);}};
+    const down=(e:KeyboardEvent)=>{if(modeRef.current!=='computer')return;if(['arrowup','arrowdown','arrowleft','arrowright','w','a','s','d','q','e','r','f',' '].includes(e.key.toLowerCase())){if(e.target instanceof HTMLElement&&['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;e.preventDefault();held.current.add(e.key.toLowerCase());setKeys([...held.current]);}};
     const up=(e:KeyboardEvent)=>{held.current.delete(e.key.toLowerCase());setKeys([...held.current]);};
-    const blur=()=>{held.current.clear();setKeys([]);flight.setInputs({forward:0,strafe:0,collective:0,yaw:0});};
+    const blur=()=>{if(modeRef.current==='mobile')disablePhone('Desktop lost focus. Re-enable after motors stop.');held.current.clear();setKeys([]);flight.setInputs({forward:0,strafe:0,collective:0,yaw:0});};
+    const visibility=()=>{if(document.hidden)blur();};document.addEventListener('visibilitychange',visibility);
     window.addEventListener('keydown',down);window.addEventListener('keyup',up);window.addEventListener('blur',blur);
-    return()=>{window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',blur);};
+    return()=>{document.removeEventListener('visibilitychange',visibility);window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',blur);};
   },[]);
   // Control loop: keyboard, on-screen pad and paired phone all write into the one shared flight store.
   useEffect(()=>{
     const timer=window.setInterval(()=>{
       if(modeRef.current==='controller'){pushSnapshot();return;}
+      if(modeRef.current==='mobile'){phoneSession.current.tick(remoteRef.current,remoteAt.current,performance.now(),flight,missingRef.current);syncPhone();pushSnapshot();return;}
       const k=(...names:string[])=>names.some(n=>held.current.has(n));
       const keyForward=(k('w','arrowup')?1:0)-(k('s','arrowdown')?1:0);
       const keyStrafe=(k('d')?1:0)-(k('a')?1:0);
       const yaw=(k('arrowright')?1:0)-(k('arrowleft')?1:0);
-      const remoteLatest=remoteRef.current?.connected?remoteRef.current.latest:null;
-      if(modeRef.current==='mobile'&&remoteLatest){
-        const phone=mapRemoteControl(remoteLatest);
-        flight.setInputs({forward:phone.forward,strafe:phone.strafe,collective:phone.collective,yaw});
-      }else{
-        const climb=(k('e')?1:0)-(k('q')?1:0);
-        const trim=(k('r')?2:0)-(k('f')?2:0);
-        if(trim)setThrottle(t=>clamp(t+trim,0,100));
-        flight.setInputs({forward:keyForward,strafe:keyStrafe,collective:clamp((throttleRef.current-50)/50+climb,-1,1),yaw});
-      }
+      const climb=(k('e')?1:0)-(k('q')?1:0);
+      const trim=(k('r')?2:0)-(k('f')?2:0);
+      if(trim)setThrottle(t=>clamp(t+trim,0,100));
+      flight.setInputs({forward:keyForward,strafe:keyStrafe,collective:clamp((throttleRef.current-50)/50+climb,-1,1),yaw});
       pushSnapshot();
     },50);
     return()=>window.clearInterval(timer);
   },[]);
-  useEffect(()=>():void=>{held.current.clear();flight.releaseInputs();const phase=flight.getState().phase;if(phase==='FLYING'||phase==='LANDING')flight.stop();},[]);
+  useEffect(()=>():void=>{held.current.clear();phoneSession.current.disable(flight,'Page closed.');const oldPair=pairRef.current;pairRef.current=null;if(oldPair)void api('/mobile-pairing/'+oldPair.pair_id,{method:'DELETE'}).catch(()=>{});flight.releaseInputs();const phase=flight.getState().phase;if(phase==='FLYING'||phase==='LANDING')flight.stop();},[]);
   useEffect(()=>{
     if(!pair?.pair_id)return;
-    let active=true;
-    const poll=async()=>{try{const s=await apiGet<PairStatus>('/mobile-pairing/'+pair.pair_id);if(active)setRemote(s);}catch(e){if(active)setError(e instanceof Error?e.message:'Remote connection lost.');}};
-    void poll();const t=window.setInterval(()=>void poll(),500);
-    return()=>{active=false;window.clearInterval(t);};
+    let active=true,timer:number|undefined;
+    const poll=async()=>{const started=performance.now();try{const s=await apiGet<PairStatus>('/mobile-pairing/'+pair.pair_id);if(active&&pairRef.current?.pair_id===pair.pair_id){remoteAt.current=started;remoteRef.current=s;setRemote(s);syncPhone();setError('');}}catch(e){if(active&&pairRef.current?.pair_id===pair.pair_id){remoteRef.current=null;setRemote(null);disablePhone('Phone connection lost. Re-enable after motors stop.');setError(e instanceof Error?e.message:'Remote connection lost.');}}finally{if(active&&pairRef.current?.pair_id===pair.pair_id)timer=window.setTimeout(poll,140);}};
+    void poll();return()=>{active=false;clearTimeout(timer);};
   },[pair?.pair_id]);
-  useEffect(()=>{
-    if(mode!=='mobile'||!remote?.connected||!remote.latest)return;
-    const latest=remote.latest;
-    if(typeof latest.engine_started==='boolean'){
-      const phase=flight.getState().phase;
-      if(latest.engine_started&&phase==='OFF'&&!missingCore)flight.start();
-      if(!latest.engine_started&&(phase==='READY'||phase==='STARTING'))flight.stop();
-    }
-    if(typeof latest.throttle_pct==='number')setThrottle(clamp(Number(latest.throttle_pct),0,100));
-  },[mode,remote?.connected,remote?.latest?.engine_started,remote?.latest?.throttle_pct,garage]);
-  const pairPhone=async()=>{setBusy(true);setError('');try{const s=await apiPost<PairSession>('/mobile-pairing/create');setPair(s);setRemote(null);}catch{setError('Could not create phone pairing.');}finally{setBusy(false);}};
-  const release=()=>{if(modeRef.current==='controller')controller.disable('Controls released. Controlled stop/landing.');held.current.clear();setKeys([]);flight.releaseInputs();};
+  const disconnectPhone=async()=>{disablePhone('Phone disconnected. Pair again.');const old=pairRef.current;pairRef.current=null;setPair(null);remoteRef.current=null;setRemote(null);if(old)try{await api('/mobile-pairing/'+old.pair_id,{method:'DELETE'});}catch{setError('Could not revoke old session; remote control is disabled locally.');}};
+  const pairPhone=async()=>{setBusy(true);setError('');try{await disconnectPhone();const s=await apiPost<PairSession>('/mobile-pairing/create',{purpose:'flight'});pairRef.current=s;setPair(s);}catch{setError('Could not create phone pairing.');}finally{setBusy(false);}};
+  const enablePhone=()=>{phoneSession.current.enable(remoteRef.current,remoteAt.current,performance.now(),flight,missingCore);syncPhone();};
+  const release=()=>{if(modeRef.current==='mobile')disablePhone('Controls released. Re-enable after motors stop.');if(modeRef.current==='controller')controller.disable('Controls released. Controlled stop/landing.');held.current.clear();setKeys([]);flight.releaseInputs();};
   const hold=(key:string,on:boolean)=>{if(on)held.current.add(key);else held.current.delete(key);setKeys([...held.current]);};
-  const refreshGarage=()=>{if(modeRef.current==='controller')controller.disable('Garage assembly refreshed. Re-enable control.');flight.reset();setGarage(loadGarageAssembly());};
+  const refreshGarage=()=>{if(modeRef.current==='mobile')disablePhone('Garage refreshed. Re-enable control.');if(modeRef.current==='controller')controller.disable('Garage assembly refreshed. Re-enable control.');flight.reset();setGarage(loadGarageAssembly());};
   const resetFlight=()=>{release();flight.reset();setManualMotors(false);setThrottle(50);setMotorRpm([1400,1400,1400,1400,1400,1400]);pushSnapshot();};
-  const emergency=()=>{if(modeRef.current==='controller')controller.disable('Emergency shutdown. Reset flight and re-enable control.');held.current.clear();setKeys([]);flight.emergencyShutdown();pushSnapshot();};
+  const emergency=()=>{if(modeRef.current==='mobile')disablePhone('Emergency stop. Reset and re-enable.');if(modeRef.current==='controller')controller.disable('Emergency shutdown. Reset flight and re-enable control.');held.current.clear();setKeys([]);flight.emergencyShutdown();pushSnapshot();};
   const toggleManual=(on:boolean)=>{setManualMotors(on);flight.setManualMotors(on,on?motorRpm:undefined);pushSnapshot();};
   const changeMotor=(index:number,value:number)=>{setMotorRpm(old=>old.map((n,j)=>j===index?value:n));flight.setMotorTestTarget(index,value);pushSnapshot();};
   const act=(fn:()=>boolean)=>{fn();pushSnapshot();};
   const phase=snap.phase;
   const running=phase==='READY'||phase==='FLYING';
   const startLabel=phase==='OFF'?'START MOTORS':phase==='READY'?'STOP MOTORS':phase==='FLYING'||phase==='LANDING'?'STOP · LAND':'IN SEQUENCE';
-  const startAction=()=>{if(phase==='OFF'&&(missingCore||(mode==='controller'&&!controller.canStart)))return;if(phase==='OFF')act(()=>flight.start());else if(phase==='READY'||phase==='FLYING'||phase==='LANDING')act(()=>flight.stop());};
-  const startDisabled=(phase==='OFF'&&(missingCore||(mode==='controller'&&!controller.canStart)))||!(phase==='OFF'||phase==='READY'||phase==='FLYING'||phase==='LANDING');
+  const startAction=()=>{if(phase==='OFF'&&(missingCore||(mode==='controller'&&!controller.canStart)||(mode==='mobile'&&!phoneUi.active)))return;if(phase==='OFF')act(()=>flight.start());else if(phase==='READY'||phase==='FLYING'||phase==='LANDING'){if(mode==='mobile')disablePhone('Desktop stop. Re-enable after motors stop.');act(()=>flight.stop());}};
+  const startDisabled=(phase==='OFF'&&(missingCore||(mode==='controller'&&!controller.canStart)||(mode==='mobile'&&!phoneUi.active)))||!(phase==='OFF'||phase==='READY'||phase==='FLYING'||phase==='LANDING');
   return <main className="virtual-flight">
     <header className="vf-heading"><div><h2>Virtual Flight Control</h2><p>Fly the same 3D Penrose BloodlinkMw model and shared aircraft state used in the Garage workbench.</p></div><span className="vf-status"><i/> SIMULATION ACTIVE</span></header>
     <section className="vf-stage">
@@ -134,18 +129,18 @@ export function VirtualFlightPage(){
     </section>
     <div className="vf-layout">
       <section className="vf-panel"><div className="vf-panel-head"><h3>Control source</h3><div className="vf-toggle"><button className={mode==='computer'?'active':''} onClick={()=>changeMode('computer')}>Computer</button><button className={mode==='mobile'?'active':''} onClick={()=>changeMode('mobile')}>Mobile</button><button className={mode==='controller'?'active':''} onClick={()=>changeMode('controller')}>Controller{controller.pads.length>0?' · '+controller.pads.length:''}</button></div></div>
-        {mode==='computer'?<><p>Use keyboard controls or the buttons below. Hold to move; release to stop.</p><div className="vf-pad"><button onPointerDown={()=>hold('w',true)} onPointerUp={()=>hold('w',false)} onPointerLeave={()=>hold('w',false)}>▲</button><button onPointerDown={()=>hold('a',true)} onPointerUp={()=>hold('a',false)} onPointerLeave={()=>hold('a',false)}>◀</button><button onPointerDown={()=>hold('s',true)} onPointerUp={()=>hold('s',false)} onPointerLeave={()=>hold('s',false)}>▼</button><button onPointerDown={()=>hold('d',true)} onPointerUp={()=>hold('d',false)} onPointerLeave={()=>hold('d',false)}>▶</button></div><div className="vf-keyhelp">W / ↑ forward · S / ↓ reverse · A / D lateral · ← / → yaw · E / Q climb or descend · R / F collective trim</div></>:mode==='controller'?<PhysicalController control={controller} phase={phase} missingCore={missingCore}/>:<><p>Pair your phone, open the QR link and grant motion and location permissions. Tilt the phone or use its on-screen remote to steer the Garage drone model.</p><button className="vf-primary" onClick={pairPhone} disabled={busy}>{busy?'Creating QR…':'Pair remote phone'}</button>{pair&&<div className="vf-qr"><img src={pair.qr_svg_data} alt="Phone pairing QR code"/><span>{remote?.connected?remote.device_label+' connected':'Scan with your phone camera'}</span></div>}<div className={remote?.connected?'vf-connected':'vf-disconnected'}>{remote?.connected?'PHONE CONNECTED':'WAITING FOR PHONE'}</div>{error&&<p className="vf-error">{error}</p>}</>}
+        {mode==='computer'?<><p>Use keyboard controls or the buttons below. Hold to move; release to stop.</p><div className="vf-pad"><button onPointerDown={()=>hold('w',true)} onPointerUp={()=>hold('w',false)} onPointerLeave={()=>hold('w',false)}>▲</button><button onPointerDown={()=>hold('a',true)} onPointerUp={()=>hold('a',false)} onPointerLeave={()=>hold('a',false)}>◀</button><button onPointerDown={()=>hold('s',true)} onPointerUp={()=>hold('s',false)} onPointerLeave={()=>hold('s',false)}>▼</button><button onPointerDown={()=>hold('d',true)} onPointerUp={()=>hold('d',false)} onPointerLeave={()=>hold('d',false)}>▶</button></div><div className="vf-keyhelp">W / ↑ forward · S / ↓ reverse · A / D lateral · ← / → yaw · E / Q climb or descend · R / F collective trim</div></>:mode==='controller'?<PhysicalController control={controller} phase={phase} missingCore={missingCore}/>:<><p>Use your phone as a wireless dual-stick transmitter. Scan the QR code, center both sticks and enable here. No GPS permission needed.</p><button className="vf-primary" onClick={pairPhone} disabled={busy}>{busy?'Creating QR…':pair?'Pair a new phone':'Pair remote phone'}</button>{pair&&<div className="vf-qr">{!remote?.connected&&<img src={pair.qr_svg_data} alt="Phone transmitter pairing QR code"/>}<span>{remote?.connected?remote.device_label+' paired':'Scan with your phone camera · expires in 3 minutes'}</span>{!remote?.connected&&<a href={pair.connect_url} target="_blank" rel="noreferrer">Open pairing link</a>}<button onClick={()=>void disconnectPhone()}>Disconnect phone</button></div>}<div className={phoneUi.live?'vf-connected':'vf-disconnected'}>{phoneUi.active?'PHONE CONTROL ENABLED':phoneUi.live?'PHONE SIGNAL LIVE · DISABLED':'WAITING FOR PHONE SIGNAL'}</div><button className="vf-primary" disabled={!phoneUi.active&&(!phoneUi.live||phase!=='OFF'||missingCore)} onClick={()=>phoneUi.active?disablePhone('Controller disabled. Controlled stop/landing.'):enablePhone()}>{phoneUi.active?'Disable phone control':'Enable phone control'}</button><p role="status">{phoneUi.reason}</p>{error&&<p className="vf-error">{error}</p>}</>}
         <div className="vf-engine-controls"><div className="vf-engine-start"><div><span>PROPULSION SYSTEM</span><b>{snap.phaseLabel}{phase==='STARTING'?` · ${Math.round(snap.startupProgress*100)}%`:''}</b>{phase==='STARTING'&&<progress max={100} value={Math.round(snap.startupProgress*100)} aria-label="Propulsion startup progress"/>}</div><div className="vf-engine-buttons"><button className={phase==='OFF'||phase==='READY'||phase==='FLYING'||phase==='LANDING'?'vf-engine-start-button':(running?'vf-engine-stop':'vf-engine-stop')} disabled={startDisabled} onClick={startAction}>{startLabel}</button><button className="vf-engine-emergency" disabled={phase==='OFF'} onClick={emergency}>EMERGENCY SHUTDOWN</button></div></div>
           <p className="vf-message" role="status">{snap.message}</p>
-          <div className="vf-scenarios"><span>Flight scenario · startup must finish before take-off</span><div><button onClick={()=>act(()=>flight.stop())} disabled={phase==='OFF'||phase==='SAFE_STOP'||phase==='EMERGENCY'}>Motors off</button><button onClick={()=>act(()=>flight.requestTakeoff())} disabled={phase!=='READY'||snap.manualMotors||missingCore||(mode==='controller'&&!controller.status.active)}>Take-off</button><button onClick={()=>act(()=>flight.hover())} disabled={phase!=='FLYING'}>Hover</button><button onClick={()=>act(()=>flight.cruise())} disabled={phase!=='FLYING'}>Cruise</button><button onClick={()=>act(()=>flight.requestLanding())} disabled={phase!=='FLYING'}>Landing</button></div></div>
-          <label>Climb / descent collective <b>{mode==='controller'?Math.round((snap.inputs.collective+1)*50):throttle}%</b><input type="range" min="0" max="100" value={mode==='controller'?Math.round((snap.inputs.collective+1)*50):throttle} disabled={!running||mode==='controller'} onChange={e=>setThrottle(Number(e.target.value))}/></label>
-          <label className="vf-override"><input type="checkbox" checked={manualMotors} disabled={!running||mode==='controller'} onChange={e=>toggleManual(e.target.checked)}/> Independent motor test mode</label>
+          <div className="vf-scenarios"><span>Flight scenario · startup must finish before take-off</span><div><button onClick={()=>{if(mode==='mobile')disablePhone('Desktop stop. Re-enable after motors stop.');act(()=>flight.stop());}} disabled={phase==='OFF'||phase==='SAFE_STOP'||phase==='EMERGENCY'}>Motors off</button><button onClick={()=>act(()=>flight.requestTakeoff())} disabled={phase!=='READY'||snap.manualMotors||missingCore||(mode==='controller'&&!controller.status.active)||(mode==='mobile'&&!phoneUi.active)}>Take-off</button><button onClick={()=>act(()=>flight.hover())} disabled={phase!=='FLYING'||mode==='mobile'}>Hover</button><button onClick={()=>act(()=>flight.cruise())} disabled={phase!=='FLYING'||mode==='mobile'}>Cruise</button><button onClick={()=>{if(mode==='mobile')disablePhone('Desktop landing. Re-enable after motors stop.');act(()=>flight.requestLanding());}} disabled={phase!=='FLYING'}>Landing</button></div></div>
+          <label>Climb / descent collective <b>{mode!=='computer'?Math.round((snap.inputs.collective+1)*50):throttle}%</b><input type="range" min="0" max="100" value={mode!=='computer'?Math.round((snap.inputs.collective+1)*50):throttle} disabled={!running||mode!=='computer'} onChange={e=>setThrottle(Number(e.target.value))}/></label>
+          <label className="vf-override"><input type="checkbox" checked={manualMotors} disabled={!running||mode!=='computer'} onChange={e=>toggleManual(e.target.checked)}/> Independent motor test mode</label>
           {manualMotors&&<div className="vf-motor-grid">{motorRpm.map((rpm,i)=><label key={i}>Motor {i+1} · {snap.motors[i].position}<b>{rpm} RPM target</b><input type="range" min="0" max="6200" step="50" value={rpm} disabled={!running} onChange={e=>changeMotor(i,Number(e.target.value))}/></label>)}</div>}
           <div className="vf-motor-readouts">{snap.motors.map((m,i)=><span key={i}>M{i+1} {m.position}<b>{Math.round(m.rpm)} RPM</b><em>{m.dir>0?'CCW':'CW'} · target {Math.round(m.targetRpm)}</em></span>)}</div>
         </div>
         <div className="vf-actions"><button onClick={release}>Release controls</button><button onClick={resetFlight}>Reset flight</button></div>
       </section>
-      <section className="vf-panel"><h3>Flight status</h3>{missingCore&&<p className="vf-warning" role="status">Core model components removed: restore the assembly before simulated startup or take-off.</p>}<div className="vf-stats"><div><span>Control input</span><b>{mode==='mobile'?(remote?.connected?'Paired mobile':'Awaiting mobile'):mode==='controller'?(controller.status.active?'Physical controller enabled':controller.pad?'Controller detected · disabled':'Awaiting controller'):'Keyboard / touch'}</b></div><div><span>Active inputs</span><b>{mode==='controller'?(controller.status.active?'Mapped joystick channels':'None'):keys.length?keys.join(', ').toUpperCase():'None'}</b></div><div><span>Garage assembly</span><b>{PARTS.filter(p=>garage.parts[p.id].installed).length} / {PARTS.length} component groups installed</b></div><div><span>Simulated battery</span><b>{snap.batteryPct.toFixed(0)}% (simulated)</b></div><div><span>Flight envelope</span><b>0–{snap.limits.maxAltitudeM} m · max {snap.limits.maxSpeedMS} m/s (simulated)</b></div><div><span>Startup gate</span><b>{phase==='OFF'?'Start motors first':phase==='STARTING'?'Startup running · take-off locked':'Take-off permitted'}</b></div></div>
+      <section className="vf-panel"><h3>Flight status</h3>{missingCore&&<p className="vf-warning" role="status">Core model components removed: restore the assembly before simulated startup or take-off.</p>}<div className="vf-stats"><div><span>Control input</span><b>{mode==='mobile'?(phoneUi.active?'Phone transmitter enabled':phoneUi.live?'Phone paired · disabled':'Awaiting mobile'):mode==='controller'?(controller.status.active?'Physical controller enabled':controller.pad?'Controller detected · disabled':'Awaiting controller'):'Keyboard / touch'}</b></div><div><span>Active inputs</span><b>{mode==='mobile'?(phoneUi.active?'Phone joystick channels':'None'):mode==='controller'?(controller.status.active?'Mapped joystick channels':'None'):keys.length?keys.join(', ').toUpperCase():'None'}</b></div><div><span>Garage assembly</span><b>{PARTS.filter(p=>garage.parts[p.id].installed).length} / {PARTS.length} component groups installed</b></div><div><span>Simulated battery</span><b>{snap.batteryPct.toFixed(0)}% (simulated)</b></div><div><span>Flight envelope</span><b>0–{snap.limits.maxAltitudeM} m · max {snap.limits.maxSpeedMS} m/s (simulated)</b></div><div><span>Startup gate</span><b>{phase==='OFF'?'Start motors first':phase==='STARTING'?'Startup running · take-off locked':'Take-off permitted'}</b></div></div>
         <details className="vf-settings"><summary>Flight model settings (simulated, configurable)</summary><div className="vf-motor-grid">
           <label>Max horizontal speed <b>{snap.limits.maxSpeedMS} m/s</b><input type="range" min="4" max="24" step="1" value={snap.limits.maxSpeedMS} onChange={e=>{flight.config.maxSpeedMS=Number(e.target.value);pushSnapshot();}}/></label>
           <label>Max altitude <b>{snap.limits.maxAltitudeM} m</b><input type="range" min="5" max="120" step="5" value={snap.limits.maxAltitudeM} onChange={e=>{flight.config.maxAltitudeM=Number(e.target.value);pushSnapshot();}}/></label>
