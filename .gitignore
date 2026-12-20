@@ -14,3 +14,9 @@ frontend/*.log
 .env
 .env.*
 !.env.example
+
+# Local demo/test DBs
+backend/*.db
+backend/test_bloodlink.db
+screenshots/
+
