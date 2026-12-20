@@ -1,17 +1,21 @@
 import {DynamicsStudio} from '../garage/DynamicsStudio';
 import {ContactStudio} from '../garage/ContactStudio';
-import {PrecisionStudio} from '../garage/Precision';
+import {PrecisionStudio} from '../garage/Precision.tsx';
 import {AdvancedCadStudio} from '../garage/AdvancedCad';
-import {ManufacturingStudio} from '../garage/Manufacturing';
-import {PhysicalPanel} from '../garage/Physical';
-import {Engineering} from '../garage/Engineering';
+import {ManufacturingStudio} from '../garage/Manufacturing.tsx';
+import {PhysicalPanel} from '../garage/Physical.tsx';
+import {Engineering} from '../garage/Engineering.tsx';
 import {useLaboratory,Tools,Simulation} from '../garage/Lab';
 import {useEffect,useState} from 'react';
 import {Link,useSearchParams} from 'react-router-dom';
-import {Academy} from '../garage/Academy';
+import {Academy} from '../garage/Academy.tsx';
 import {Icon} from '../components/Icons';
 import {useApi} from '../lib/useApi';
-import {DroneViewport,HOME_CAMERA,VIEWS,type Camera} from '../garage/DroneViewport';
+import {HOME_CAMERA,VIEWS,type Camera} from '../garage/DroneViewport';
+import {Garage3D} from '../garage/Garage3D';
+import {VIEW_MODE_LABEL,type ViewMode} from '../garage/drone3d';
+import {flight,PHASE_LABEL} from '../garage/flight';
+import type {CompartmentDisplay} from '../garage/drone3d';
 import {PARTS,clamp,type PartId} from '../garage/model';
 import './Garage.css';
 
@@ -36,6 +40,7 @@ function loadDrafts():Record<string,Review>{
   }catch{return {}}
 }
 const SYSTEMS=[...new Set(PARTS.map(p=>p.system))];
+const VIEW_MODES=Object.keys(VIEW_MODE_LABEL) as ViewMode[];
 export function GaragePage(){
   const fleet=useApi<{aircraft:FleetAircraft[]}>('/aircraft');
   const [aircraftId,setAircraftId]=useState('');
@@ -50,13 +55,16 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
   const toggleAcademy=(open:boolean)=>{const next=new URLSearchParams(params);if(open)next.set('academy','1');else next.delete('academy');setParams(next);};
   const [camera,setCamera]=useState<Camera>(HOME_CAMERA);
   const [explode,setExplode]=useState(0);
-  const [cutaway,setCutaway]=useState(false);
+  const [mode,setMode]=useState<ViewMode>('standard');
+  const [section,setSection]=useState(0.35);
+  const [drawers,setDrawers]=useState({C1:false,C2:false});
   const [wireframe,setWireframe]=useState(false);
   const [selected,setSelected]=useState<PartId>('frame');
-  const [isolate,setIsolate]=useState<PartId|null>(null);
   const [hidden,setHidden]=useState<PartId[]>([]);
   const [query,setQuery]=useState('');
   const [reviews,setReviews]=useState<Record<string,Review>>(loadDrafts);
+  const [,setTick]=useState(0);
+  useEffect(()=>{const t=window.setInterval(()=>setTick(v=>v+1),1000);return()=>window.clearInterval(t)},[]);
   useEffect(()=>{try{sessionStorage.setItem(DRAFT_KEY,JSON.stringify(reviews))}catch{/* The current in-memory draft can still be exported. */}},[reviews]);
   const [notice,setNotice]=useState('');
   const part=PARTS.find(p=>p.id===selected)!;
@@ -68,14 +76,44 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
   })));
   const review=reviews[reviewKey(selected)]??EMPTY;
   const updateReview=(patch:Partial<Review>)=>setReviews(prev=>({...prev,[reviewKey(selected)]:{...(prev[reviewKey(selected)]??EMPTY),...patch}}));
+  const isolate=mode==='component'?selected:null;
+  const snap=flight.snapshot();
   const choose=(id:PartId)=>{
-    setSelected(id);setIsolate(old=>old?id:null);setHidden(old=>old.filter(p=>p!==id));
-    if(['controller','battery','rbc','platelets','sensors','agitation'].includes(id))setCutaway(true);
+    setSelected(id);setHidden(old=>old.filter(p=>p!==id));
+    if(mode==='standard'&&['controller','battery','rbc','platelets','sensors','agitation','navigation'].includes(id))setMode('section');
   };
-  const reset=()=>{setCamera(HOME_CAMERA);setExplode(0);setCutaway(false);setWireframe(false);setIsolate(null);setHidden([])};
+  const pickMode=(next:ViewMode)=>{
+    setMode(next);
+    if(next==='exploded'&&explode===0)setExplode(75);
+    if(next!=='exploded'&&next!=='standard')setExplode(0);
+    if(next==='standard')setExplode(0);
+  };
+  const reset=()=>{setCamera({...HOME_CAMERA});setExplode(0);setMode('standard');setSection(0.35);setDrawers({C1:false,C2:false});setWireframe(false);setHidden([])};
   const progress=PARTS.filter(p=>(reviews[reviewKey(p.id)]??EMPTY).disposition!=='Not reviewed').length;
   const filtered=PARTS.filter(p=>[p.name,p.system,p.id].join(' ').toLowerCase().includes(query.toLowerCase()));
   const compartment=aircraft?.compartments.find(c=>c.code===(selected==='rbc'?'C1':selected==='platelets'?'C2':''));
+  const compartmentDisplay=(code:'C1'|'C2'):CompartmentDisplay=>{
+    const c=aircraft?.compartments.find(item=>item.code===code);
+    if(!c)return {text:'SIM — no link',ok:false};
+    if(!c.sensor_connected||c.current_temp_c===null)return {text:'SIM — no sensor',ok:false};
+    return {text:`${c.current_temp_c.toFixed(1)} °C DEMO`,ok:true,label:c.sensor_id};
+  };
+  const partStatus=(id:PartId):string=>{
+    switch(id){
+      case 'battery':return `Simulated charge ${snap.batteryPct.toFixed(0)}% · ${PHASE_LABEL[snap.phase]}`;
+      case 'motors':return `${snap.motors.map(m=>`M${m.index+1} ${Math.round(m.rpm)}`).join(' · ')} rpm (simulated)`;
+      case 'propellers':return `Simulated rotor speed ${Math.round(snap.motors.reduce((sum,m)=>sum+m.rpm,0)/snap.motors.length)} rpm average`;
+      case 'esc':return snap.phase==='OFF'?'Standby · motors stopped':'Commanding six motors (simulated)';
+      case 'controller':return snap.phase==='STARTING'?snap.startupStep:`${PHASE_LABEL[snap.phase]} (simulated)`;
+      case 'carrier':return `C1 drawer ${drawers.C1?'open':'closed'} · C2 drawer ${drawers.C2?'open':'closed'}`;
+      case 'rbc':return `C1 drawer ${drawers.C1?'open':'closed'} · displayed value SIMULATED / DEMO`;
+      case 'platelets':return `C2 drawer ${drawers.C2?'open':'closed'} · displayed value SIMULATED / DEMO`;
+      case 'agitation':return 'Illustrative module · not driven in simulation';
+      case 'sensors':return 'Probe values in the UI are DEMO values · no real sensor connected';
+      case 'landing':return 'Weight-bearing when grounded · moves with the body in simulated flight';
+      default:return 'Virtual model · all values simulated';
+    }
+  };
   function exportReview(){
     const contents={design:lab.design,schema:'penrose-garage-concept-review-v1',aircraft:aircraft?.code??null,model:'MediLift X2 conceptual visualization',scope:'DEMO concept; not to scale; not a maintenance or approval record',exportedAt:new Date().toISOString(),
       components:PARTS.map(p=>({component:p.name,system:p.system,...(reviews[reviewKey(p.id)]??EMPTY)}))};
@@ -83,11 +121,12 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
     const a=document.createElement('a');a.href=url;a.download='penrose-garage-'+(aircraft?.code??'concept')+'-review.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
     setNotice('Concept review exported. No operational record was changed.');
   }
+  const modeSummary=mode==='component'?'Isolated part':mode==='exploded'?`Exploded view ${explode}%`:mode==='section'?`Cross-section ${Math.round(section*100)}%`:mode==='internal'?'Internal x-ray':mode==='maintenance'?'Maintenance highlights':'Assembled';
   return <div className="page garage-page">
     {academyOpen?<Academy physical={lab.physical} onBack={()=>toggleAcademy(false)}/>:<section className="card garage-project"><div className="garage-project-title"><h2>Drone Engineering &amp; Piloting Academy</h2><p>12 progressive lessons, virtual assembly and piloting practice.</p></div><button className="btn btn-primary" onClick={()=>toggleAcademy(true)}>Open Academy</button></section>}
     <div className={academyOpen?"ac-workbench-hidden":"ac-workbench"}><section className="garage-project card">
       <div className="garage-project-icon"><Icon name="wrench" size={26}/></div>
-      <div className="garage-project-title"><h2>MediLift X2 engineering workbench</h2><p>Inspect assemblies and record concept-review questions.</p></div>
+      <div className="garage-project-title"><h2>MediLift X2 engineering workbench</h2><p>Inspect assemblies, open the cargo drawers and record concept-review questions.</p></div>
       <label className="garage-aircraft"><span className="field-label">Aircraft record</span><select aria-label="Aircraft record" value={aircraft?.id??''} onChange={e=>{if(!lab.busy&&(!lab.dirty||confirm("Switch aircraft and discard unsaved design edits?")))setAircraftId(e.target.value);setNotice('')}} disabled={!fleet.data?.aircraft.length}>
         {!fleet.data?.aircraft.length&&<option value="">{fleet.loading?'Loading fleet…':'Concept only'}</option>}
         {fleet.data?.aircraft.map(a=><option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
@@ -112,35 +151,50 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
           </div>})}
           {!filtered.length&&<p className="garage-empty">No matching components.</p>}
         </div>
-        <button className="btn btn-sm garage-show-all" onClick={()=>{setHidden([]);setIsolate(null)}}><Icon name="eye" size={14}/> Show all components</button>
+        <button className="btn btn-sm garage-show-all" onClick={()=>{setHidden([]);if(mode==='component')setMode('standard')}}><Icon name="eye" size={14}/> Show all components</button>
       </aside>
       <section className="card garage-view">
-        <div className="garage-panel-head"><h3>3D assembly</h3><span>{isolate?'Isolated part':cutaway?'Cutaway':explode?'Exploded view':'Assembled'}</span></div>
+        <div className="garage-panel-head"><h3>3D assembly</h3><span>{modeSummary}</span></div>
         <div className="garage-toolbar">
+          <div className="garage-view-buttons garage-mode-row" role="group" aria-label="Viewing mode">
+            {VIEW_MODES.map(m=><button key={m} className="btn btn-sm" aria-pressed={mode===m} onClick={()=>pickMode(m)}>{VIEW_MODE_LABEL[m]}</button>)}
+          </div>
           <div className="garage-view-buttons" aria-label="Camera view">
             {Object.entries(VIEWS).map(([label,c])=><button key={label} className="btn btn-sm" aria-pressed={camera.yaw===c.yaw&&camera.pitch===c.pitch} onClick={()=>setCamera(c)}>{label}</button>)}
-          </div>
-          <div className="garage-view-buttons">
             <button className="btn btn-sm" aria-label="Zoom out" onClick={()=>setCamera(c=>({...c,zoom:clamp(c.zoom-.15,.55,2.2)}))}><Icon name="minus" size={15}/></button>
             <button className="btn btn-sm" aria-label="Zoom in" onClick={()=>setCamera(c=>({...c,zoom:clamp(c.zoom+.15,.55,2.2)}))}><Icon name="plus" size={15}/></button>
             <button className="btn btn-sm" onClick={reset}><Icon name="refresh" size={14}/> Reset</button>
           </div>
         </div>
-        <DroneViewport parts={lab.parts} camera={camera} setCamera={setCamera} selected={selected} onSelect={choose} explode={explode/100} cutaway={cutaway} isolate={isolate} hidden={hidden} wireframe={wireframe}/>
+        <Garage3D parts={lab.parts} camera={camera} setCamera={setCamera} selected={selected} onSelect={choose} explode={explode/100} cutaway={mode==='section'} isolate={isolate} hidden={hidden} wireframe={wireframe} viewMode={mode} section={section} drawers={drawers} compartments={{C1:compartmentDisplay('C1'),C2:compartmentDisplay('C2')}}/>
         <div className="garage-controls">
-          <label className="garage-explode"><span>Exploded separation <strong>{explode}%</strong></span><input aria-label="Exploded separation" type="range" min={0} max={100} value={explode} onChange={e=>setExplode(+e.target.value)}/></label>
+          <label className="garage-explode"><span>Exploded separation <strong>{explode}%</strong></span><input aria-label="Exploded separation" type="range" min={0} max={100} value={explode} onChange={e=>{const v=+e.target.value;setExplode(v);setMode(v>0?'exploded':'standard')}}/></label>
+          {mode==='section'&&<label className="garage-explode"><span>Section depth <strong>{Math.round(section*100)}%</strong></span><input aria-label="Section depth" type="range" min={10} max={95} value={Math.round(section*100)} onChange={e=>{setSection(+e.target.value/100);setMode('section')}}/></label>}
           <div className="garage-view-buttons">
-            <button className="btn btn-sm" aria-pressed={cutaway} onClick={()=>{setCutaway(v=>!v);setIsolate(null)}}>Cutaway</button>
+            <button className="btn btn-sm" aria-pressed={drawers.C1} onClick={()=>setDrawers(d=>({...d,C1:!d.C1}))}>C1 · RBC drawer {drawers.C1?'open':'closed'}</button>
+            <button className="btn btn-sm" aria-pressed={drawers.C2} onClick={()=>setDrawers(d=>({...d,C2:!d.C2}))}>C2 · Platelet drawer {drawers.C2?'open':'closed'}</button>
             <button className="btn btn-sm" aria-pressed={wireframe} onClick={()=>setWireframe(v=>!v)}>Wireframe</button>
-            <button className="btn btn-sm" aria-pressed={!!isolate} onClick={()=>{setIsolate(v=>v?null:selected);setHidden(v=>v.filter(id=>id!==selected));if(selected==='frame'||selected==='carrier')setCutaway(false)}}>Isolate</button>
           </div>
         </div>
+        {mode==='maintenance'&&<p className="garage-mode-note"><strong>Maintenance view.</strong> Removable components pulse in amber: battery pack, BMS, six ESC units, six propellers, C1 and C2 containers and lids, temperature probes, sensor pods and rubber foot pads. Service access points: rear access panel, top electronics bay, battery isolator, drawer latches.</p>}
+        {mode==='component'&&<p className="garage-mode-note"><strong>Component view.</strong> Only the selected assembly is shown. Select a part in the model or in the list.</p>}
+        {mode==='internal'&&<p className="garage-mode-note"><strong>Internal view.</strong> The outer composite shells become transparent so the avionics, power system, wiring and cargo containers stay visible.</p>}
+        {mode==='section'&&<p className="garage-mode-note"><strong>Cross-section.</strong> The section plane removes part of the outer shells. Use Section depth to move the cut. Internal parts stay whole.</p>}
+        {mode==='exploded'&&<p className="garage-mode-note"><strong>Exploded view.</strong> Assemblies separate along their mounting directions: housing up, rotor stations outward, landing gear down, cargo carrier down and drawers forward.</p>}
       </section>
       <aside className="card garage-inspector">
         <div className="garage-panel-head"><h3>Inspector</h3><span>{part.system}</span></div>
         <div className="garage-detail">
           <div className="garage-selected"><span className="garage-part-color" style={{background:part.color}}/><div><h3>{part.name}</h3><span>{part.quantity} in concept model</span></div></div>
           <Tools lab={lab} id={selected}/><p className="garage-description">{part.description}</p>
+          {part.function&&<dl className="garage-eng">
+            <dt>Function</dt><dd>{part.function}</dd>
+            <dt>Physical location</dt><dd>{part.location}</dd>
+            <dt>Connections</dt><dd>{part.connections}</dd>
+            <dt>Operational status</dt><dd>{partStatus(part.id)}</dd>
+            {part.specs&&<><dt>Specifications</dt><dd><ul className="garage-spec-list">{part.specs.map(s=><li key={s}>{s}</li>)}</ul></dd></>}
+            {part.contains&&<><dt>Sub-assemblies</dt><dd><ul className="garage-spec-list">{part.contains.map(s=><li key={s}>{s}</li>)}</ul></dd></>}
+          </dl>}
           <dl className="garage-kv"><dt>Model status</dt><dd>Concept / unverified</dd><dt>Selected aircraft</dt><dd>{aircraft?.code??'Concept only'}</dd>
             {selected==='battery'&&aircraft&&<><dt>Demo charge</dt><dd>{aircraft.battery_pct}%</dd></>}
             {selected==='controller'&&aircraft&&<><dt>Demo firmware</dt><dd>{aircraft.firmware}</dd><dt>Adapter</dt><dd>{aircraft.adapter}</dd></>}
@@ -165,4 +219,3 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
     </section></div>
   </div>
 }
-
