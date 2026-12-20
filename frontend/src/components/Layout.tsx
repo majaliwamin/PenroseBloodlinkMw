@@ -94,10 +94,17 @@ export function AppLayout() {
   }, []);
 
   useEffect(() => {
+    // Selecting a tab/page opens content full-screen and hides menu.
     setDrawer(false);
     setBellOpen(false);
     setProfileOpen(false);
   }, [location.pathname]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setDrawer(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   useEffect(() => {
     alertsApi.reload();
@@ -118,6 +125,8 @@ export function AppLayout() {
   if (!user) return null;
   const isDashboard = location.pathname === '/';
   const meta = PAGE_META[location.pathname] ?? { title: 'Penrose BloodlinkMw', sub: 'Intelligent Medical Aerial Logistics' };
+  const visibleNav = NAV_ITEMS.filter((n) => hasRole(user, n.roles));
+  const activeNav = visibleNav.find((n) => (n.end ? location.pathname === n.to : location.pathname.startsWith(n.to)));
   const alerts = alertsApi.data?.alerts ?? [];
   const unread = alertsApi.data?.unread ?? 0;
 
@@ -143,13 +152,14 @@ export function AppLayout() {
     }
   };
 
-  const visibleNav = NAV_ITEMS.filter((n) => hasRole(user, n.roles));
-
   return (
-    <div className="app-shell">
-      {drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
-      <aside className={`sidebar${drawer ? ' open' : ''}`} aria-label="Main navigation">
+    <div className={`app-shell${drawer ? ' menu-open' : ' menu-collapsed'}`}>
+      {drawer && <div className="scrim" onClick={() => setDrawer(false)} aria-label="Close menu" />}
+      <aside className={`sidebar${drawer ? ' open' : ''}`} aria-label="Main navigation" aria-hidden={!drawer}>
         <div className="side-logo">
+          <button className="icon-btn side-close" onClick={() => setDrawer(false)} aria-label="Close menu" title="Close menu">
+            <Icon name="close" size={20} />
+          </button>
           <Logo size={92} idPrefix="side" />
           <div className="logo-line1">Penrose</div>
           <div className="logo-line2">Bloodlink<span>Mw</span></div>
@@ -158,7 +168,7 @@ export function AppLayout() {
         <div className="side-divider" />
         <nav className="nav">
           {visibleNav.map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
+            <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setDrawer(false)}>
               <Icon name={item.icon} size={20} />
               <span>{item.label}</span>
             </NavLink>
@@ -172,8 +182,13 @@ export function AppLayout() {
       <div className="main">
         <header className="topbar">
           <div className="topbar-left">
-            <button className="icon-btn hamburger" onClick={() => setDrawer(true)} aria-label="Open navigation"><Icon name="menu" size={20} /></button>
+            <button className="icon-btn hamburger" onClick={() => setDrawer(true)} aria-label="Open menu" aria-expanded={drawer} title="Open menu"><Icon name="menu" size={20} /></button>
+            <button className="back-menu-btn" onClick={() => setDrawer(true)} aria-label="Back to menu" title="Back to menu">
+              <Icon name="arrowLeft" size={16} />
+              <span>Menu</span>
+            </button>
             <div>
+              {!isDashboard && activeNav && <div className="page-context">{activeNav.label}</div>}
               <h1 className="page-title">{isDashboard ? `Welcome, ${user.display_name}` : meta.title}</h1>
               <div className="page-sub">{isDashboard ? 'MUST Teaching Hospital – Blood Logistics Control Center' : meta.sub}</div>
             </div>
