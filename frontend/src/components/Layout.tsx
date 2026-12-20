@@ -183,10 +183,6 @@ export function AppLayout() {
         <header className="topbar">
           <div className="topbar-left">
             <button className="icon-btn hamburger" onClick={() => setDrawer(true)} aria-label="Open menu" aria-expanded={drawer} title="Open menu"><Icon name="menu" size={20} /></button>
-            <button className="back-menu-btn" onClick={() => setDrawer(true)} aria-label="Back to menu" title="Back to menu">
-              <Icon name="arrowLeft" size={16} />
-              <span>Menu</span>
-            </button>
             <div>
               {!isDashboard && activeNav && <div className="page-context">{activeNav.label}</div>}
               <h1 className="page-title">{isDashboard ? `Welcome, ${user.display_name}` : meta.title}</h1>
