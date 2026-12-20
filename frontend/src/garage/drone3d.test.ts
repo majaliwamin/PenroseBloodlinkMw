@@ -47,6 +47,30 @@ describe('Shared 3D concept assembly integrity',()=>{
   const beforeEdit=c.from.getWorldPosition(new THREE.Vector3());const parts=standard();parts.sensors.x=.2;h.setParts(parts);expect(c.from.getWorldPosition(new THREE.Vector3()).x).toBeCloseTo(beforeEdit.x+.2);
   parts.carrier.installed=false;h.setParts(parts);expect(visible(h.partGroups.rbc)).toBe(true);expect(c.mesh.visible).toBe(false);h.dispose();
  });
+ it('seats all four shock coils at both ends and joins each piston to its skid clamp',()=>{
+  const h=buildDrone();
+  const mesh=(name:string,n:number)=>h.detailTarget('landing:'+name+':'+n) as THREE.Mesh;
+  for(let n=1;n<=4;n++){
+   const spring=mesh('landing-spring',n),upper=mesh('landing-upper-spring-seat',n),lower=mesh('landing-lower-spring-seat',n);
+   const rod=mesh('landing-lower-strut',n),clamp=mesh('landing-skid-clamp',n),mount=mesh('landing-lower-seat-mount',n);
+   const body=mesh('landing-damper-body',n);
+   const path=(spring.geometry as THREE.TubeGeometry).parameters.path;
+   for(const [t,seat] of [[0,upper],[1,lower]] as const){
+    const end=seat.worldToLocal(spring.localToWorld(path.getPoint(t)));
+    expect(Math.abs(end.y)).toBeLessThan(.023);
+    expect(Math.hypot(end.x,end.z)+.016).toBeLessThan(.116);
+   }
+   const rodEnd=rod.localToWorld(new THREE.Vector3(0,(rod.geometry as THREE.CylinderGeometry).parameters.height/2,0));
+   expect(rodEnd.distanceTo(clamp.getWorldPosition(new THREE.Vector3()))).toBeLessThan(.003);
+   const mountEnd=mount.localToWorld(new THREE.Vector3(0,(mount.geometry as THREE.CylinderGeometry).parameters.height/2,0));
+   near(mountEnd,clamp.getWorldPosition(new THREE.Vector3()));
+   expect(body.position.distanceTo(upper.position)).toBeLessThan(.10);
+   const skid=mesh('landing-skid',n<=2?1:2);
+   expect(clamp.position.x).toBeCloseTo(skid.position.x);expect(clamp.position.y).toBeCloseTo(skid.position.y);
+  }
+  const id='landing:landing-spring:1';h.setVisualEdits({[id]:{...visualDefault(),installed:false}});expect(mesh('landing-spring',1).visible).toBe(false);expect(mesh('landing-spring',2).visible).toBe(true);
+  h.setVisualEdits({});expect(mesh('landing-spring',1).visible).toBe(true);h.dispose();
+ });
  it('provides stable identifiers for all modeled pieces and validates visual overrides',()=>{
   const a=buildDrone(),b=buildDrone();expect(a.components.length).toBeGreaterThan(350);expect(new Set(a.components.map(c=>c.id)).size).toBe(a.components.length);expect(a.components.map(c=>c.id)).toEqual(b.components.map(c=>c.id));expect(a.components.filter(c=>c.kind==='assembly')).toHaveLength(24);
   const valid=patchVisual({},'motors:station-3',{installed:false});expect(cleanVisualEdits(JSON.parse(JSON.stringify(valid)))).toEqual(valid);
