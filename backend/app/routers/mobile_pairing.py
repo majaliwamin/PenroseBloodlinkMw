@@ -65,6 +65,7 @@ class TelemetryIn(BaseModel):
     throttle_pct: float = Field(default=0, ge=0, le=100)
     captured_at_ms: int = Field(ge=0)
     source: str = "PHONE_BROWSER_GPS"
+    sequence: int = Field(default=0, ge=0, le=9007199254740991)
 
 
 def _session(pair_id: str) -> dict:
@@ -85,6 +86,7 @@ def create_pairing(request: Request, body: CreateIn = CreateIn(), _user: m.User 
             "pair_hash": _digest(code), "expires_at": now + _PAIR_TTL,
             "device_hash": None, "device_expires_at": None, "device_label": None,
             "latest": None, "samples": [], "connected_at": None,
+            "last_telemetry_sequence": -1, "last_captured_at_ms": None,
             "purpose": body.purpose, "owner": str(_user.id), "control": None,
         }
     # The pairing secret is placed in the URL fragment, which browsers do not send to the server.
@@ -183,12 +185,24 @@ def submit_telemetry(body: TelemetryIn, authorization: str | None = Header(defau
     pair_id, item = _device_session(authorization)
     if item["purpose"] == "flight":
         raise HTTPException(status_code=400, detail="Flight controller does not collect telemetry.")
+    now_ms = int(time.time() * 1000)
+    if body.captured_at_ms < now_ms - 120_000:
+        raise HTTPException(status_code=422, detail="Telemetry timestamp is too old; check the phone clock and reconnect.")
+    if body.captured_at_ms > now_ms + 30_000:
+        raise HTTPException(status_code=422, detail="Telemetry timestamp is in the future; check the phone clock.")
     record = body.model_dump()
-    record["received_at_ms"] = int(time.time() * 1000)
+    record["received_at_ms"] = now_ms
     with _LOCK:
         current = _SESSIONS.get(pair_id)
-        if current is None:
+        if current is None or current.get("device_hash") is None:
             raise HTTPException(status_code=401, detail="Pairing session expired.")
+        if body.sequence <= current["last_telemetry_sequence"]:
+            raise HTTPException(status_code=409, detail="Duplicate or out-of-order telemetry sequence.")
+        previous_time = current.get("last_captured_at_ms")
+        if previous_time is not None and body.captured_at_ms < previous_time:
+            raise HTTPException(status_code=409, detail="Telemetry capture time moved backwards.")
+        current["last_telemetry_sequence"] = body.sequence
+        current["last_captured_at_ms"] = body.captured_at_ms
         current["latest"] = record
         current["samples"].append(record)
         current["samples"] = current["samples"][-1000:]
@@ -200,9 +214,9 @@ def pairing_status(pair_id: str, _user: m.User = Depends(get_current_user)):
     with _LOCK:
         _purge()
         item = _session(pair_id)
+        if item["owner"] != str(_user.id):
+            raise HTTPException(status_code=404, detail="Pairing session not found.")
         if item["purpose"] == "flight":
-            if item["owner"] != str(_user.id):
-                raise HTTPException(status_code=404, detail="Pairing session not found.")
             control = item["control"]
             return {"pair_id": pair_id, "connected": item["device_hash"] is not None,
                     "device_label": item["device_label"], "control": control,
@@ -217,7 +231,7 @@ def pairing_status(pair_id: str, _user: m.User = Depends(get_current_user)):
 def revoke_pairing(pair_id: str, _user: m.User = Depends(get_current_user)):
     with _LOCK:
         item = _SESSIONS.get(pair_id)
-        if item and item["purpose"] == "flight" and item["owner"] != str(_user.id):
+        if item and item["owner"] != str(_user.id):
             raise HTTPException(status_code=404, detail="Pairing session not found.")
         _SESSIONS.pop(pair_id, None)
     return {"revoked": True}
