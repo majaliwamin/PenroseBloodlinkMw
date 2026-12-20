@@ -287,7 +287,63 @@ class PrecisionPlan(Strict):
         return self
 
 
+class ContactLoadRecord(Strict):
+    specimen: str = Field(min_length=1, max_length=200)
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    instrument: str = Field(min_length=1, max_length=200)
+    evidence: str = Field(min_length=1, max_length=200)
+    normalN: float = Field(ge=-50000, le=50000)
+    shearN: float = Field(ge=-50000, le=50000)
+    measuredMm: float = Field(ge=-1000, le=1000)
+    uncertaintyMm: float = Field(ge=0, le=1000)
+    predictedMm: float = Field(ge=-1000000, le=1000000)
+    limitMm: float = Field(gt=0, le=1000)
+    signature: str = Field(min_length=1, max_length=2000)
+
+    @model_validator(mode="after")
+    def evidence_check(self):
+        from datetime import date
+        date.fromisoformat(self.date)
+        if not all(v.strip() for v in (self.specimen, self.instrument, self.evidence, self.signature)):
+            raise ValueError("Load test evidence cannot be blank")
+        return self
+
+
+class ContactPlan(Strict):
+    kind: Literal["arm", "landing"] = "arm"
+    flange: float = Field(default=15, ge=2, le=100)
+    depth: float = Field(default=30, ge=2, le=200)
+    thickness: float = Field(default=5, ge=.5, le=50)
+    boltDiameter: float = Field(default=4, ge=.5, le=30)
+    holeDiameter: float = Field(default=4.5, ge=.5, le=40)
+    pitch: float = Field(default=.7, ge=.05, le=5)
+    grip: float = Field(default=40, ge=1, le=300)
+    plateE: float = Field(default=70000, ge=100, le=300000)
+    poisson: float = Field(default=.33, ge=.01, le=.49)
+    plateYield: float = Field(default=240, ge=0, le=2000)
+    boltE: float = Field(default=200000, ge=100, le=300000)
+    boltProof: float = Field(default=0, ge=0, le=2000)
+    boltUltimate: float = Field(default=0, ge=0, le=3000)
+    preload: float = Field(default=100, ge=0, le=50000)
+    normalPenalty: float = Field(default=10000, ge=1, le=1000000)
+    tangentPenalty: float = Field(default=1000, ge=1, le=1000000)
+    boltShearK: float = Field(default=1000, ge=1, le=1000000)
+    mu: float = Field(default=.2, ge=0, le=2)
+    normalLoad: float = Field(default=40, ge=-50000, le=50000)
+    shearLoad: float = Field(default=20, ge=-50000, le=50000)
+    mesh: int = Field(default=2, ge=1, le=3)
+    steps: int = Field(default=10, ge=2, le=40)
+    cycleMin: float = Field(default=0, ge=0, le=1)
+    fatigueStrength: float = Field(default=0, ge=0, le=2000)
+    fatigueCycles: int = Field(default=100000, ge=1, le=1000000000)
+    massKg: float = Field(default=.1, ge=.001, le=100)
+    excitationHz: float = Field(default=0, ge=0, le=100000)
+    damping: float = Field(default=.05, ge=.001, le=1)
+    records: list[ContactLoadRecord] = Field(default_factory=list, max_length=30)
+
+
 class PhysicalPlan(Strict):
+    contact: ContactPlan | None = None
     precision: PrecisionPlan | None = None
     cad: CadPlan | None = None
     manufacturing: ManufacturingPlan | None = None

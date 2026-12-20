@@ -115,3 +115,30 @@ def test_precision_revision_inspection_validation(client):
     del precision["inspection"]["mount-6:hole-0"]
     inspection["datum"] = " "
     assert client.post(api, headers=headers, json=body).status_code == 422
+
+
+def test_contact_revision_and_physical_evidence(client):
+    api = "/api/garage"
+    headers = auth(client, "admin")
+    part = dict(installed=True, scale=1, x=0, y=0, z=0, angle=0, color="#123456", mass=20)
+    record = dict(specimen="CLAMP-A", date="2026-12-20", instrument="CAL-01",
+                  evidence="test-log", normalN=40, shearN=20, measuredMm=.1,
+                  uncertaintyMm=.01, predictedMm=.09, limitMm=.05, signature="draft-1")
+    contact = dict(kind="landing", mesh=2, records=[record])
+    body = dict(title="Contact test", aircraft="PB001", base=0,
+                design=dict(parts={k: part for k in PARTS}, reviews={},
+                            scenario=dict(capacity=100, draw=50, duration=20, payload=200),
+                            physical=dict(dimensions={}, records={}, contact=contact)))
+    saved = client.post(api, headers=headers, json=body)
+    assert saved.status_code == 200, saved.text
+    actual = client.get(f"{api}/{saved.json()['project']}/1", headers=headers).json()["physical"]["contact"]
+    assert actual["records"] == [record]
+    assert actual["kind"] == "landing" and actual["boltProof"] == 0
+    record["instrument"] = " "
+    assert client.post(api, headers=headers, json=body).status_code == 422
+    record["instrument"] = "CAL-01"
+    record["uncertaintyMm"] = -1
+    assert client.post(api, headers=headers, json=body).status_code == 422
+    record["uncertaintyMm"] = .01
+    contact["mesh"] = 4
+    assert client.post(api, headers=headers, json=body).status_code == 422
