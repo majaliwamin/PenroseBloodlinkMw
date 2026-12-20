@@ -236,7 +236,59 @@ class CadPlan(Strict):
         return self
 
 
+class PrecisionInspection(Strict):
+    x: float = Field(ge=-500, le=500)
+    y: float = Field(ge=-500, le=500)
+    u: float = Field(ge=0, le=50)
+    datum: str = Field(min_length=1, max_length=200)
+    instrument: str = Field(min_length=1, max_length=200)
+    reference: str = Field(min_length=1, max_length=200)
+    signature: str = Field(min_length=1, max_length=500)
+
+    @model_validator(mode="after")
+    def evidence(self):
+        if not all(v.strip() for v in (self.datum, self.instrument, self.reference, self.signature)):
+            raise ValueError("Inspection evidence cannot be blank")
+        return self
+
+
+class PrecisionPlan(Strict):
+    mount: int = Field(default=0, ge=0, le=5)
+    hole: int = Field(default=0, ge=0, le=3)
+    hardware: bool = False
+    headAF: float = Field(default=5.5, ge=.01, le=200)
+    headHeight: float = Field(default=2, ge=.01, le=100)
+    washerOD: float = Field(default=7, ge=.01, le=200)
+    washerID: float = Field(default=3.5, ge=.01, le=200)
+    washerThickness: float = Field(default=.5, ge=.01, le=50)
+    nutAF: float = Field(default=5.5, ge=.01, le=200)
+    nutHeight: float = Field(default=2.4, ge=.01, le=100)
+    threadPitch: float = Field(default=.5, ge=.01, le=50)
+    torque: float = Field(default=0, ge=0, le=100)
+    kMin: float = Field(default=.15, ge=.001, le=2)
+    kMax: float = Field(default=.25, ge=.001, le=2)
+    mu: float = Field(default=.2, ge=0, le=2)
+    proofMPa: float = Field(default=0, ge=0, le=2000)
+    stiffnessRatio: float = Field(default=.2, ge=0, le=1)
+    axialLoad: float = Field(default=0, ge=0, le=100000)
+    shearLoad: float = Field(default=0, ge=0, le=100000)
+    positionTolerance: float = Field(default=.5, ge=.001, le=50)
+    inspection: dict[str, PrecisionInspection] = Field(default_factory=dict, max_length=24)
+    motion: Literal["fixed", "slide", "revolute", "cylindrical"] = "slide"
+    travel: float = Field(default=30, ge=-500, le=500)
+    rotation: float = Field(default=30, ge=-360, le=360)
+    moving: Literal["plate", "bolt"] = "plate"
+
+    @model_validator(mode="after")
+    def known_records(self):
+        allowed = {f"mount-{i}:hole-{h}" for i in range(6) for h in range(4)}
+        if not set(self.inspection) <= allowed:
+            raise ValueError("Unknown hole inspection")
+        return self
+
+
 class PhysicalPlan(Strict):
+    precision: PrecisionPlan | None = None
     cad: CadPlan | None = None
     manufacturing: ManufacturingPlan | None = None
     dimensions: PhysicalDimensions
