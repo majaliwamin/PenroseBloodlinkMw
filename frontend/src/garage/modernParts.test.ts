@@ -17,7 +17,7 @@ describe('Modern component reference study',()=>{
   expect(nominalRotorClearance(physicalDefaults,24).gap).toBeCloseTo(40.4);
   expect(nominalRotorClearance(physicalDefaults,26).gap).toBeCloseTo(-10.4);
   expect(nominalRotorClearance({...physicalDefaults,armLength:400},22).gap).toBeCloseTo(-8.8);
-  expect(helixAngle(182.88,50)).toBeGreaterThan(helixAngle(182.88,250));
+  expect(helixAngle(ROTOR_REFERENCE.pitchMm,50)).toBeGreaterThan(helixAngle(ROTOR_REFERENCE.pitchMm,250));
  });
  it('builds an original closed, outward-wound tapered blade inside the nominal rotor disk',()=>{
   const g=modernBladeGeometry(ROTOR_RADIUS),p=g.attributes.position,idx=g.index!;
