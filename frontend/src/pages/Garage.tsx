@@ -19,6 +19,7 @@ import {flight,PHASE_LABEL} from '../garage/flight';
 import type {CompartmentDisplay} from '../garage/drone3d';
 import {PARTS,clamp,type PartId} from '../garage/model';
 import './Garage.css';
+import {ModernReferences} from '../garage/ModernReferences';
 import {VisualEditor} from '../garage/VisualEditor';
 import type {VisualComponent} from '../garage/visualEdits';
 import {studioGroups,studios,studioFromParams,studioParams,type StudioId} from '../garage/workspace';
@@ -228,6 +229,7 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
             <button className="btn btn-sm" aria-pressed={wireframe} onClick={()=>setWireframe(v=>!v)}>Wireframe</button>
           </div>
         </div>
+        <ModernReferences dimensions={lab.physical.dimensions}/>
         {mode==='maintenance'&&<p className="garage-mode-note"><strong>Maintenance view.</strong> Removable components pulse in amber: battery pack, BMS, six ESC units, six propellers, C1 and C2 containers and lids, temperature probes, sensor pods and rubber foot pads. Service access points: rear access panel, top electronics bay, battery isolator, drawer latches.</p>}
         {mode==='component'&&<p className="garage-mode-note"><strong>Component view.</strong> Only the selected assembly is shown. Select a part in the model or in the list.</p>}
         {mode==='internal'&&<p className="garage-mode-note"><strong>Internal view.</strong> The outer composite shells become transparent so the avionics, power system, wiring and cargo containers stay visible.</p>}
@@ -238,7 +240,7 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
         <div className="garage-panel-head"><h3>Inspector</h3><span>{part.system}</span></div>
         <div className="garage-detail">
           <div className="garage-selected"><span className="garage-part-color" style={{background:part.color}}/><div><h3>{part.name}</h3><span>{part.quantity} in concept model</span></div></div>
-          <VisualEditor components={visualComponents.filter(c=>c.part===selected)} selected={selectedDetail} select={setSelectedDetail} edits={lab.visualEdits} setEdits={lab.setVisualEdits}/><Tools lab={lab} id={selected}/><p className="garage-description">{part.description}</p>
+          <VisualEditor components={visualComponents.filter(c=>c.part===selected)} selected={selectedDetail} select={setSelectedDetail} edits={lab.visualEdits} setEdits={lab.setVisualEdits}/><ModernReferences selected={selected} dimensions={lab.physical.dimensions}/><Tools lab={lab} id={selected}/><p className="garage-description">{part.description}</p>
           {part.function&&<dl className="garage-eng">
             <dt>Function</dt><dd>{part.function}</dd>
             <dt>Physical location</dt><dd>{part.location}</dd>

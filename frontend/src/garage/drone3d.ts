@@ -10,6 +10,8 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { PARTS, clamp, type Assembly, type PartId } from './model';
+import {modernBladeGeometry,BLADE_ROOT_MM} from './modernBlade';
+import {ROTOR_REFERENCE} from './modernParts';
 import {visualDefault,type VisualEdits,type VisualComponent} from './visualEdits';
 
 export type ViewMode = 'standard' | 'internal' | 'exploded' | 'section' | 'component' | 'maintenance';
@@ -89,7 +91,7 @@ const PRESETS: Record<string, Preset> = {
   // Propulsion
   motorCan: { p: { color: 0x333a44, roughness: 0.42, metalness: 0.7 }, tint: true },
   motorBell: { p: { color: 0x1c1f24, roughness: 0.35, metalness: 0.8 }, tint: true },
-  propBlade: { p: { color: 0x24282e, roughness: 0.42, metalness: 0.18 }, maint: true, tint: true },
+  propBlade: { p: { color: 0x24282e, roughness: 0.57, metalness: 0.08 }, maint: true, tint: true },
   propHub: { p: { color: 0xaab2bc, roughness: 0.3, metalness: 0.9 }, maint: true, tint: true },
   propTip: { p: { color: 0xd7dde3, roughness: 0.45, metalness: 0.05 } },
   escBoard: { p: { color: 0x1c2c3c, roughness: 0.5, metalness: 0.2 }, maint: true, tint: true },
@@ -148,39 +150,6 @@ export interface DroneHandle {
   spinRotors(rpms: readonly number[], dirs: readonly number[], dt: number): void;
   partTarget(part: PartId): THREE.Object3D | null;
   dispose(): void;
-}
-
-function bladeGeometry(length: number): THREE.BufferGeometry {
-  const L = length;
-  const s = new THREE.Shape();
-  s.moveTo(0, -0.075);
-  s.lineTo(L * 0.16, -0.1);
-  s.lineTo(L * 0.44, -0.14);
-  s.lineTo(L * 0.74, -0.115);
-  s.quadraticCurveTo(L * 1.02, -0.065, L, 0);
-  s.quadraticCurveTo(L * 1.02, 0.065, L * 0.74, 0.115);
-  s.lineTo(L * 0.44, 0.14);
-  s.lineTo(L * 0.16, 0.1);
-  s.lineTo(0, 0.075);
-  s.closePath();
-  const g = new THREE.ExtrudeGeometry(s, {
-    depth: 0.036, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.02, bevelSegments: 2, steps: 10, curveSegments: 8,
-  });
-  g.translate(0, 0, -0.018);
-  g.rotateX(-Math.PI / 2); // span along X, thickness along Y, chord along Z
-  const pos = g.attributes.position;
-  const pitchRoot = 25 * DEG, pitchTip = 7 * DEG;
-  for (let k = 0; k < pos.count; k += 1) {
-    const t = clamp(pos.getX(k) / L, 0, 1);
-    const ang = pitchRoot + (pitchTip - pitchRoot) * t;
-    const y = pos.getY(k), z = pos.getZ(k);
-    pos.setY(k, y * Math.cos(ang) - z * Math.sin(ang));
-    pos.setZ(k, y * Math.sin(ang) + z * Math.cos(ang));
-  }
-  pos.needsUpdate = true;
-  g.computeVertexNormals();
-  g.computeBoundingSphere();
-  return g;
 }
 
 export function buildDrone(): DroneHandle {
@@ -539,11 +508,9 @@ export function buildDrone(): DroneHandle {
 
   // ---- propellers (spinning bell, hub, blade grips, twisted blades) ----
   const rotorUnits: THREE.Group[] = [];
-  const bladeGeo = bladeGeometry(1.14);
-  const bp=bladeGeo.attributes.position,colors=new Float32Array(bp.count*3);
-  for(let i=0;i<bp.count;i++){const c=bp.getX(i)>1.02?new THREE.Color(0xd7dde3):new THREE.Color(0x24282e);colors.set([c.r,c.g,c.b],i*3)}
-  bladeGeo.setAttribute('color',new THREE.BufferAttribute(colors,3));
-  const bladeMat=mat('propellers','propBlade');bladeMat.vertexColors=true;bladeMat.color.setHex(0xffffff);bladeMat.userData.baseColor=0xffffff;
+  const bladeGeo = modernBladeGeometry(ROTOR_RADIUS);
+  const bladeRoot = BLADE_ROOT_MM*ROTOR_RADIUS/ROTOR_REFERENCE.defaultRadiusMm;
+  const bladeMat=mat('propellers','propBlade');
 
   for (let i = 0; i < 6; i += 1) {
     const { cx, cz, a } = station(i);
@@ -562,8 +529,9 @@ export function buildDrone(): DroneHandle {
     add(unit, 'propellers', cylGeo(0.125, 0.145, 0.12, 20), mat('propellers', 'propHub'), 0, 0.665, 0, undefined, `prop-${i + 1}-hub`);
     add(unit, 'propellers', cylGeo(0.075, 0.125, 0.055, 20), mat('propellers', 'propHub'), 0, 0.75, 0, undefined, `prop-${i + 1}-spinner`);
     for (const side of [-1, 1]) {
-      add(unit, 'propellers', rboxGeo(0.11, 0.075, 0.095, 0.022), mat('propellers', 'propHub'), side * 0.165, 0.67, 0, undefined, `prop-${i + 1}-grip-${side}`);
-      const blade = add(unit, 'propellers', bladeGeo, bladeMat, side * 0.09, 0.672, 0, { y: side === 1 ? 0 : Math.PI }, `prop-${i + 1}-blade-${side}`);
+      add(unit, 'propellers', rboxGeo(0.14, 0.043, 0.115, 0.014), mat('propellers', 'propHub'), side * 0.165, 0.697, 0, undefined, `prop-${i + 1}-grip-${side}`);
+      const blade = add(unit, 'propellers', bladeGeo, bladeMat, side * bladeRoot, 0.672, 0, { y: side === 1 ? 0 : Math.PI }, `prop-${i + 1}-blade-${side}`);
+      for(const dx of [.135,.193])add(unit,'propellers',cylGeo(.018,.018,.018,12),mat('propellers','steel'),side*dx,.726,0,undefined,`prop-${i+1}-grip-fastener-${side}-${dx}`);
       blade.castShadow = true;
       if(i%2===1)blade.scale.z=-1;
     }
@@ -639,10 +607,14 @@ export function buildDrone(): DroneHandle {
     }
     add(g, 'controller', rboxGeo(0.1, 0.03, 0.1, 0.01), mat('controller', 'chip'), fcx + 0.07, 0.535, fcz - 0.12, undefined, 'controller-companion-mcu');
     add(g,'controller',rboxGeo(.20,.025,.20,.01),mat('controller','pcbDark'),fcx-.10,.53,fcz+.14,undefined,'controller-imu-board');
-    add(g, 'controller', rboxGeo(0.15, 0.06, 0.15, 0.02), mat('controller', 'silverCan'), fcx - 0.1, 0.548, fcz + 0.14, undefined, 'controller-imu');
-    add(g, 'controller', cylGeo(0.012, 0.012, 0.012, 8), mat('controller', 'red'), fcx - 0.1, 0.581, fcz + 0.18, undefined, 'controller-imu-axis-dot');
+    for(const [n,dx,dz] of [[1,-.047,-.045],[2,.047,-.045],[3,0,.049]]){
+      add(g,'controller',rboxGeo(.066,.032,.060,.007),mat('controller','silverCan'),fcx-.1+dx,.5585,fcz+.14+dz,undefined,n===1?'controller-imu':'controller-imu-'+n);
+    }
+    add(g, 'controller', cylGeo(0.012, 0.012, 0.012, 8), mat('controller', 'red'), fcx - 0.1, 0.581, fcz + 0.189, undefined, 'controller-imu-axis-dot');
     add(g, 'controller', cylGeo(0.045, 0.045, 0.055, 14), mat('controller', 'silverCan'), fcx + 0.16, 0.545, fcz + 0.1, undefined, 'controller-barometer');
     add(g, 'controller', cylGeo(0.014, 0.014, 0.014, 8), mat('controller', 'chip'), fcx + 0.16, 0.577, fcz + 0.1, undefined, 'controller-barometer-port');
+    add(g,'controller',cylGeo(.037,.037,.044,16),mat('controller','silverCan'),fcx+.16,.542,fcz+.21,undefined,'controller-barometer-2');
+    add(g,'controller',cylGeo(.010,.010,.008,10),mat('controller','chip'),fcx+.16,.568,fcz+.21,undefined,'controller-barometer-port-2');
     // interconnection ports along the front edge
     for (const [i, x] of [-0.62, -0.47, -0.32].entries()) {
       add(g, 'controller', rboxGeo(0.12, 0.055, 0.06, 0.012), mat('controller', 'polymerDark'), fcx + x + 0.42, 0.505, fcz + 0.36, undefined, `controller-port-${i + 1}`);
@@ -685,8 +657,8 @@ export function buildDrone(): DroneHandle {
     // GNSS patch antenna on a mast
     add(g, 'navigation', cylGeo(0.055, 0.075, 0.3, 16), mat('navigation', 'aluDark'), 0, 1.03, -0.2, undefined, 'navigation-gnss-mast');
     add(g, 'navigation', cylGeo(0.1, 0.1, 0.05, 18), mat('navigation', 'steel'), 0, 0.9, -0.2, undefined, 'navigation-gnss-collar');
-    add(g, 'navigation', cylGeo(0.3, 0.33, 0.1, 28), mat('navigation', 'polymer'), 0, 1.225, -0.2, undefined, 'navigation-gnss-antenna');
-    add(g, 'navigation', cylGeo(0.24, 0.24, 0.025, 24), mat('navigation', 'compositeTrim'), 0, 1.285, -0.2, undefined, 'navigation-gnss-patch');
+    add(g, 'navigation', cylGeo(0.162, 0.167, 0.084, 40), mat('navigation', 'polymer'), 0, 1.225, -0.2, undefined, 'navigation-gnss-antenna');
+    add(g, 'navigation', cylGeo(0.145, 0.145, 0.015, 40), mat('navigation', 'compositeTrim'), 0, 1.2745, -0.2, undefined, 'navigation-gnss-patch');
     // GNSS receiver board inside with coax to the mast
     add(g, 'navigation', rboxGeo(0.36, 0.04, 0.3, 0.02), mat('navigation', 'pcbGreen'), -0.05, 0.86, -0.56, undefined, 'navigation-gnss-receiver');
     add(g, 'navigation', rboxGeo(0.16, 0.03, 0.12, 0.012), mat('navigation', 'silverCan'), -0.1, 0.895, -0.58, undefined, 'navigation-gnss-shield');
@@ -745,6 +717,7 @@ export function buildDrone(): DroneHandle {
     }
     // camera gimbal under the nose
     add(g, 'sensors', rboxGeo(0.49, 0.12, 0.16, 0.03), mat('sensors', 'frameMetal'), 0, 0.06, 0.84, undefined, 'sensors-camera-mount');
+    add(g,'sensors',cylGeo(.10,.10,.045,28),mat('sensors','aluDark'),0,.007,.89,undefined,'sensors-gimbal-yaw-bearing');
     for (const sx of [-0.21, 0.21]) {
       add(g, 'sensors', rboxGeo(0.05, 0.28, 0.08, 0.02), mat('sensors', 'aluDark'), sx, -0.04, 0.9, undefined, 'sensors-gimbal-arm');
       add(g, 'sensors', cylGeo(0.055, 0.055, 0.05, 14).clone().rotateZ(Math.PI / 2), mat('sensors', 'frameMetal'), sx, -0.04, 0.9, undefined, 'sensors-gimbal-motor');
