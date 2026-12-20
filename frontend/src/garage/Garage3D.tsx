@@ -495,13 +495,14 @@ export function Garage3D(props: Garage3DProps) {
   };
 
   return (
-    <div ref={viewportRef} className={`garage-canvas-wrap garage3d-wrap${expandedFallback?' garage3d-expanded-fallback':''}`} onKeyDown={event=>{
+    <div ref={viewportRef} className={`garage3d-shell${props.flightControls?' garage3d-with-controls':''}${expandedFallback?' garage3d-expanded-fallback':''}`} onKeyDown={event=>{
       if(expanded&&event.key==='Tab'){
-        const nodes=[...event.currentTarget.querySelectorAll<HTMLElement>('canvas[tabindex],button:not(:disabled),summary')].filter(n=>n.getClientRects().length>0);
+        const nodes=[...event.currentTarget.querySelectorAll<HTMLElement>('canvas[tabindex],button:not(:disabled),input:not(:disabled),select:not(:disabled),summary')].filter(n=>n.getClientRects().length>0);
         if(!nodes.length)return;const i=nodes.indexOf(document.activeElement as HTMLElement);
         event.preventDefault();nodes[(i+(event.shiftKey?-1:1)+nodes.length)%nodes.length].focus({preventScroll:true});
       }
     }}>
+      <div className="garage-canvas-wrap garage3d-wrap">
       <canvas
         ref={canvasRef}
         tabIndex={0}
@@ -529,13 +530,14 @@ export function Garage3D(props: Garage3DProps) {
           {props.serviceLocked&&<small>Service access requires stopped motors.</small>}
         </div></details>
       </div>}
-      {props.flightControls&&<div className="garage-flight-overlay" aria-label="In-viewport virtual flight controls">{props.flightControls}</div>}
       <button ref={fullscreenButton} type="button" className="garage3d-fullscreen-button" aria-label={expanded?'Exit fullscreen':'Expand viewport to fullscreen'} aria-pressed={expanded} title={expanded?'Exit fullscreen (Esc)':'Expand viewport to fullscreen'} onClick={()=>void toggleFullscreen()}>
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d={expanded?'M9 3v6H3 M15 3v6h6 M9 21v-6H3 M15 21v-6h6':'M9 3H3v6 M15 3h6v6 M3 15v6h6 M21 15v6h-6'}/>
         </svg>
         <span>{expanded?'Exit fullscreen':'Fullscreen'}</span>
       </button>
+      </div>
+      {props.flightControls&&<section className="garage-flight-dock" aria-label="Flight controller">{props.flightControls}</section>}
     </div>
   );
 }
