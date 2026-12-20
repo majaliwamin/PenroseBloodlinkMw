@@ -5,6 +5,7 @@ import { HOME_CAMERA, type Camera } from '../garage/DroneViewport';
 import { PARTS, standard, clamp, type Assembly, type PartId } from '../garage/model';
 import { flight, mapRemoteControl, type FlightSnapshot } from '../garage/flight';
 import './VirtualFlight.css';
+import {PhysicalController,usePhysicalController} from '../garage/PhysicalController';
 import {cleanVisualEdits,type VisualEdits} from '../garage/visualEdits';
 
 type PairSession = { pair_id: string; expires_in_seconds: number; connect_url: string; qr_svg_data: string };
@@ -27,7 +28,7 @@ function loadGarageAssembly():{parts:Assembly;visualEdits:VisualEdits;aircraftKe
   }catch{return {parts:fallback,visualEdits:{},aircraftKey:'concept',linked:false};}
 }
 
-const snapshotSignature=(s:FlightSnapshot)=>[s.phase,s.startupProgress.toFixed(2),s.altitudeM.toFixed(2),s.speedMS.toFixed(1),s.climbRateMS.toFixed(1),s.headingDeg.toFixed(0),s.pitchDeg.toFixed(1),s.rollDeg.toFixed(1),s.batteryPct.toFixed(1),s.manualMotors?1:0,s.autoTakeoff?1:0,s.assistForward.toFixed(2),s.motors.map(m=>Math.round(m.rpm)+'/'+Math.round(m.targetRpm)).join(','),s.message].join('|');
+const snapshotSignature=(s:FlightSnapshot)=>[s.phase,s.startupProgress.toFixed(2),s.altitudeM.toFixed(2),s.speedMS.toFixed(1),s.climbRateMS.toFixed(1),s.headingDeg.toFixed(0),s.pitchDeg.toFixed(1),s.rollDeg.toFixed(1),s.batteryPct.toFixed(1),s.manualMotors?1:0,s.autoTakeoff?1:0,s.assistForward.toFixed(2),...Object.values(s.inputs).map(v=>v.toFixed(2)),s.motors.map(m=>Math.round(m.rpm)+'/'+Math.round(m.targetRpm)).join(','),s.message].join('|');
 
 export function VirtualFlightPage(){
   const [garage,setGarage]=useState(loadGarageAssembly);
@@ -47,12 +48,21 @@ export function VirtualFlightPage(){
   const [keys,setKeys]=useState<string[]>([]);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
-  const [mode,setMode]=useState<'computer'|'mobile'>('computer');
+  const [mode,setMode]=useState<'computer'|'mobile'|'controller'>('computer');
   const modeRef=useRef(mode);modeRef.current=mode;
+  const controller=usePhysicalController(mode==='controller',missingCore);
   const held=useRef(new Set<string>());
+  const changeMode=(next:typeof mode)=>{
+    if(next===modeRef.current)return;
+    if(modeRef.current==='controller')controller.disable('Control source changed. Controlled stop/landing.');
+    if(next==='controller'){
+      flight.releaseInputs();flight.stop();flight.setManualMotors(false);setManualMotors(false);setThrottle(50);
+    }
+    held.current.clear();setKeys([]);modeRef.current=next;setMode(next);
+  };
   const pushSnapshot=()=>{const s=flight.snapshot();const sig=snapshotSignature(s);if(sig!==lastSig.current){lastSig.current=sig;setSnap(s);}};
   useEffect(()=>{
-    const down=(e:KeyboardEvent)=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','w','a','s','d','q','e','r','f',' '].includes(e.key.toLowerCase())){if(e.target instanceof HTMLElement&&['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;e.preventDefault();held.current.add(e.key.toLowerCase());setKeys([...held.current]);}};
+    const down=(e:KeyboardEvent)=>{if(modeRef.current==='controller')return;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','w','a','s','d','q','e','r','f',' '].includes(e.key.toLowerCase())){if(e.target instanceof HTMLElement&&['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;e.preventDefault();held.current.add(e.key.toLowerCase());setKeys([...held.current]);}};
     const up=(e:KeyboardEvent)=>{held.current.delete(e.key.toLowerCase());setKeys([...held.current]);};
     const blur=()=>{held.current.clear();setKeys([]);flight.setInputs({forward:0,strafe:0,collective:0,yaw:0});};
     window.addEventListener('keydown',down);window.addEventListener('keyup',up);window.addEventListener('blur',blur);
@@ -61,6 +71,7 @@ export function VirtualFlightPage(){
   // Control loop: keyboard, on-screen pad and paired phone all write into the one shared flight store.
   useEffect(()=>{
     const timer=window.setInterval(()=>{
+      if(modeRef.current==='controller'){pushSnapshot();return;}
       const k=(...names:string[])=>names.some(n=>held.current.has(n));
       const keyForward=(k('w','arrowup')?1:0)-(k('s','arrowdown')?1:0);
       const keyStrafe=(k('d')?1:0)-(k('a')?1:0);
@@ -98,19 +109,19 @@ export function VirtualFlightPage(){
     if(typeof latest.throttle_pct==='number')setThrottle(clamp(Number(latest.throttle_pct),0,100));
   },[mode,remote?.connected,remote?.latest?.engine_started,remote?.latest?.throttle_pct,garage]);
   const pairPhone=async()=>{setBusy(true);setError('');try{const s=await apiPost<PairSession>('/mobile-pairing/create');setPair(s);setRemote(null);}catch{setError('Could not create phone pairing.');}finally{setBusy(false);}};
-  const release=()=>{held.current.clear();setKeys([]);flight.releaseInputs();};
+  const release=()=>{if(modeRef.current==='controller')controller.disable('Controls released. Controlled stop/landing.');held.current.clear();setKeys([]);flight.releaseInputs();};
   const hold=(key:string,on:boolean)=>{if(on)held.current.add(key);else held.current.delete(key);setKeys([...held.current]);};
-  const refreshGarage=()=>{flight.reset();setGarage(loadGarageAssembly());};
+  const refreshGarage=()=>{if(modeRef.current==='controller')controller.disable('Garage assembly refreshed. Re-enable control.');flight.reset();setGarage(loadGarageAssembly());};
   const resetFlight=()=>{release();flight.reset();setManualMotors(false);setThrottle(50);setMotorRpm([1400,1400,1400,1400,1400,1400]);pushSnapshot();};
-  const emergency=()=>{held.current.clear();setKeys([]);flight.emergencyShutdown();pushSnapshot();};
+  const emergency=()=>{if(modeRef.current==='controller')controller.disable('Emergency shutdown. Reset flight and re-enable control.');held.current.clear();setKeys([]);flight.emergencyShutdown();pushSnapshot();};
   const toggleManual=(on:boolean)=>{setManualMotors(on);flight.setManualMotors(on,on?motorRpm:undefined);pushSnapshot();};
   const changeMotor=(index:number,value:number)=>{setMotorRpm(old=>old.map((n,j)=>j===index?value:n));flight.setMotorTestTarget(index,value);pushSnapshot();};
   const act=(fn:()=>boolean)=>{fn();pushSnapshot();};
   const phase=snap.phase;
   const running=phase==='READY'||phase==='FLYING';
   const startLabel=phase==='OFF'?'START MOTORS':phase==='READY'?'STOP MOTORS':phase==='FLYING'||phase==='LANDING'?'STOP · LAND':'IN SEQUENCE';
-  const startAction=()=>{if(phase==='OFF'&&missingCore)return;if(phase==='OFF')act(()=>flight.start());else if(phase==='READY'||phase==='FLYING'||phase==='LANDING')act(()=>flight.stop());};
-  const startDisabled=(phase==='OFF'&&missingCore)||!(phase==='OFF'||phase==='READY'||phase==='FLYING'||phase==='LANDING');
+  const startAction=()=>{if(phase==='OFF'&&(missingCore||(mode==='controller'&&!controller.canStart)))return;if(phase==='OFF')act(()=>flight.start());else if(phase==='READY'||phase==='FLYING'||phase==='LANDING')act(()=>flight.stop());};
+  const startDisabled=(phase==='OFF'&&(missingCore||(mode==='controller'&&!controller.canStart)))||!(phase==='OFF'||phase==='READY'||phase==='FLYING'||phase==='LANDING');
   return <main className="virtual-flight">
     <header className="vf-heading"><div><h2>Virtual Flight Control</h2><p>Fly the same 3D Penrose BloodlinkMw model and shared aircraft state used in the Garage workbench.</p></div><span className="vf-status"><i/> SIMULATION ACTIVE</span></header>
     <section className="vf-stage">
@@ -122,26 +133,26 @@ export function VirtualFlightPage(){
       <div className="vf-hud"><div><small>ALTITUDE</small><b>{snap.altitudeM.toFixed(1)} <em>m</em></b></div><div><small>GROUND SPEED</small><b>{snap.speedMS.toFixed(1)} <em>m/s</em></b></div><div><small>HEADING</small><b>{snap.headingDeg.toFixed(0)}<em>°</em></b></div><div><small>PITCH / ROLL</small><b>{snap.pitchDeg.toFixed(0)}° / {snap.rollDeg.toFixed(0)}°</b></div><div><small>VERTICAL RATE</small><b>{snap.climbRateMS.toFixed(1)} <em>m/s</em></b></div><div><small>COLLECTIVE</small><b>{snap.manualMotors?'MANUAL':Math.round(snap.inputs.collective*100)}<em>{snap.manualMotors?'':'%'}</em></b></div></div>
     </section>
     <div className="vf-layout">
-      <section className="vf-panel"><div className="vf-panel-head"><h3>Control source</h3><div className="vf-toggle"><button className={mode==='computer'?'active':''} onClick={()=>setMode('computer')}>Computer</button><button className={mode==='mobile'?'active':''} onClick={()=>setMode('mobile')}>Mobile</button></div></div>
-        {mode==='computer'?<><p>Use keyboard controls or the buttons below. Hold to move; release to stop.</p><div className="vf-pad"><button onPointerDown={()=>hold('w',true)} onPointerUp={()=>hold('w',false)} onPointerLeave={()=>hold('w',false)}>▲</button><button onPointerDown={()=>hold('a',true)} onPointerUp={()=>hold('a',false)} onPointerLeave={()=>hold('a',false)}>◀</button><button onPointerDown={()=>hold('s',true)} onPointerUp={()=>hold('s',false)} onPointerLeave={()=>hold('s',false)}>▼</button><button onPointerDown={()=>hold('d',true)} onPointerUp={()=>hold('d',false)} onPointerLeave={()=>hold('d',false)}>▶</button></div><div className="vf-keyhelp">W / ↑ forward · S / ↓ reverse · A / D lateral · ← / → yaw · E / Q climb or descend · R / F collective trim</div></>:<><p>Pair your phone, open the QR link and grant motion and location permissions. Tilt the phone or use its on-screen remote to steer the Garage drone model.</p><button className="vf-primary" onClick={pairPhone} disabled={busy}>{busy?'Creating QR…':'Pair remote phone'}</button>{pair&&<div className="vf-qr"><img src={pair.qr_svg_data} alt="Phone pairing QR code"/><span>{remote?.connected?remote.device_label+' connected':'Scan with your phone camera'}</span></div>}<div className={remote?.connected?'vf-connected':'vf-disconnected'}>{remote?.connected?'PHONE CONNECTED':'WAITING FOR PHONE'}</div>{error&&<p className="vf-error">{error}</p>}</>}
+      <section className="vf-panel"><div className="vf-panel-head"><h3>Control source</h3><div className="vf-toggle"><button className={mode==='computer'?'active':''} onClick={()=>changeMode('computer')}>Computer</button><button className={mode==='mobile'?'active':''} onClick={()=>changeMode('mobile')}>Mobile</button><button className={mode==='controller'?'active':''} onClick={()=>changeMode('controller')}>Controller{controller.pads.length>0?' · '+controller.pads.length:''}</button></div></div>
+        {mode==='computer'?<><p>Use keyboard controls or the buttons below. Hold to move; release to stop.</p><div className="vf-pad"><button onPointerDown={()=>hold('w',true)} onPointerUp={()=>hold('w',false)} onPointerLeave={()=>hold('w',false)}>▲</button><button onPointerDown={()=>hold('a',true)} onPointerUp={()=>hold('a',false)} onPointerLeave={()=>hold('a',false)}>◀</button><button onPointerDown={()=>hold('s',true)} onPointerUp={()=>hold('s',false)} onPointerLeave={()=>hold('s',false)}>▼</button><button onPointerDown={()=>hold('d',true)} onPointerUp={()=>hold('d',false)} onPointerLeave={()=>hold('d',false)}>▶</button></div><div className="vf-keyhelp">W / ↑ forward · S / ↓ reverse · A / D lateral · ← / → yaw · E / Q climb or descend · R / F collective trim</div></>:mode==='controller'?<PhysicalController control={controller} phase={phase} missingCore={missingCore}/>:<><p>Pair your phone, open the QR link and grant motion and location permissions. Tilt the phone or use its on-screen remote to steer the Garage drone model.</p><button className="vf-primary" onClick={pairPhone} disabled={busy}>{busy?'Creating QR…':'Pair remote phone'}</button>{pair&&<div className="vf-qr"><img src={pair.qr_svg_data} alt="Phone pairing QR code"/><span>{remote?.connected?remote.device_label+' connected':'Scan with your phone camera'}</span></div>}<div className={remote?.connected?'vf-connected':'vf-disconnected'}>{remote?.connected?'PHONE CONNECTED':'WAITING FOR PHONE'}</div>{error&&<p className="vf-error">{error}</p>}</>}
         <div className="vf-engine-controls"><div className="vf-engine-start"><div><span>PROPULSION SYSTEM</span><b>{snap.phaseLabel}{phase==='STARTING'?` · ${Math.round(snap.startupProgress*100)}%`:''}</b>{phase==='STARTING'&&<progress max={100} value={Math.round(snap.startupProgress*100)} aria-label="Propulsion startup progress"/>}</div><div className="vf-engine-buttons"><button className={phase==='OFF'||phase==='READY'||phase==='FLYING'||phase==='LANDING'?'vf-engine-start-button':(running?'vf-engine-stop':'vf-engine-stop')} disabled={startDisabled} onClick={startAction}>{startLabel}</button><button className="vf-engine-emergency" disabled={phase==='OFF'} onClick={emergency}>EMERGENCY SHUTDOWN</button></div></div>
           <p className="vf-message" role="status">{snap.message}</p>
-          <div className="vf-scenarios"><span>Flight scenario · startup must finish before take-off</span><div><button onClick={()=>act(()=>flight.stop())} disabled={phase==='OFF'||phase==='SAFE_STOP'||phase==='EMERGENCY'}>Motors off</button><button onClick={()=>act(()=>flight.requestTakeoff())} disabled={phase!=='READY'||snap.manualMotors||missingCore}>Take-off</button><button onClick={()=>act(()=>flight.hover())} disabled={phase!=='FLYING'}>Hover</button><button onClick={()=>act(()=>flight.cruise())} disabled={phase!=='FLYING'}>Cruise</button><button onClick={()=>act(()=>flight.requestLanding())} disabled={phase!=='FLYING'}>Landing</button></div></div>
-          <label>Climb / descent collective <b>{throttle}%</b><input type="range" min="0" max="100" value={throttle} disabled={!running} onChange={e=>setThrottle(Number(e.target.value))}/></label>
-          <label className="vf-override"><input type="checkbox" checked={manualMotors} disabled={!running} onChange={e=>toggleManual(e.target.checked)}/> Independent motor test mode</label>
+          <div className="vf-scenarios"><span>Flight scenario · startup must finish before take-off</span><div><button onClick={()=>act(()=>flight.stop())} disabled={phase==='OFF'||phase==='SAFE_STOP'||phase==='EMERGENCY'}>Motors off</button><button onClick={()=>act(()=>flight.requestTakeoff())} disabled={phase!=='READY'||snap.manualMotors||missingCore||(mode==='controller'&&!controller.status.active)}>Take-off</button><button onClick={()=>act(()=>flight.hover())} disabled={phase!=='FLYING'}>Hover</button><button onClick={()=>act(()=>flight.cruise())} disabled={phase!=='FLYING'}>Cruise</button><button onClick={()=>act(()=>flight.requestLanding())} disabled={phase!=='FLYING'}>Landing</button></div></div>
+          <label>Climb / descent collective <b>{mode==='controller'?Math.round((snap.inputs.collective+1)*50):throttle}%</b><input type="range" min="0" max="100" value={mode==='controller'?Math.round((snap.inputs.collective+1)*50):throttle} disabled={!running||mode==='controller'} onChange={e=>setThrottle(Number(e.target.value))}/></label>
+          <label className="vf-override"><input type="checkbox" checked={manualMotors} disabled={!running||mode==='controller'} onChange={e=>toggleManual(e.target.checked)}/> Independent motor test mode</label>
           {manualMotors&&<div className="vf-motor-grid">{motorRpm.map((rpm,i)=><label key={i}>Motor {i+1} · {snap.motors[i].position}<b>{rpm} RPM target</b><input type="range" min="0" max="6200" step="50" value={rpm} disabled={!running} onChange={e=>changeMotor(i,Number(e.target.value))}/></label>)}</div>}
           <div className="vf-motor-readouts">{snap.motors.map((m,i)=><span key={i}>M{i+1} {m.position}<b>{Math.round(m.rpm)} RPM</b><em>{m.dir>0?'CCW':'CW'} · target {Math.round(m.targetRpm)}</em></span>)}</div>
         </div>
         <div className="vf-actions"><button onClick={release}>Release controls</button><button onClick={resetFlight}>Reset flight</button></div>
       </section>
-      <section className="vf-panel"><h3>Flight status</h3>{missingCore&&<p className="vf-warning" role="status">Core model components removed: restore the assembly before simulated startup or take-off.</p>}<div className="vf-stats"><div><span>Control input</span><b>{mode==='mobile'?(remote?.connected?'Paired mobile':'Awaiting mobile'):'Keyboard / touch'}</b></div><div><span>Active inputs</span><b>{keys.length?keys.join(', ').toUpperCase():'None'}</b></div><div><span>Garage assembly</span><b>{PARTS.filter(p=>garage.parts[p.id].installed).length} / {PARTS.length} component groups installed</b></div><div><span>Simulated battery</span><b>{snap.batteryPct.toFixed(0)}% (simulated)</b></div><div><span>Flight envelope</span><b>0–{snap.limits.maxAltitudeM} m · max {snap.limits.maxSpeedMS} m/s (simulated)</b></div><div><span>Startup gate</span><b>{phase==='OFF'?'Start motors first':phase==='STARTING'?'Startup running · take-off locked':'Take-off permitted'}</b></div></div>
+      <section className="vf-panel"><h3>Flight status</h3>{missingCore&&<p className="vf-warning" role="status">Core model components removed: restore the assembly before simulated startup or take-off.</p>}<div className="vf-stats"><div><span>Control input</span><b>{mode==='mobile'?(remote?.connected?'Paired mobile':'Awaiting mobile'):mode==='controller'?(controller.status.active?'Physical controller enabled':controller.pad?'Controller detected · disabled':'Awaiting controller'):'Keyboard / touch'}</b></div><div><span>Active inputs</span><b>{mode==='controller'?(controller.status.active?'Mapped joystick channels':'None'):keys.length?keys.join(', ').toUpperCase():'None'}</b></div><div><span>Garage assembly</span><b>{PARTS.filter(p=>garage.parts[p.id].installed).length} / {PARTS.length} component groups installed</b></div><div><span>Simulated battery</span><b>{snap.batteryPct.toFixed(0)}% (simulated)</b></div><div><span>Flight envelope</span><b>0–{snap.limits.maxAltitudeM} m · max {snap.limits.maxSpeedMS} m/s (simulated)</b></div><div><span>Startup gate</span><b>{phase==='OFF'?'Start motors first':phase==='STARTING'?'Startup running · take-off locked':'Take-off permitted'}</b></div></div>
         <details className="vf-settings"><summary>Flight model settings (simulated, configurable)</summary><div className="vf-motor-grid">
           <label>Max horizontal speed <b>{snap.limits.maxSpeedMS} m/s</b><input type="range" min="4" max="24" step="1" value={snap.limits.maxSpeedMS} onChange={e=>{flight.config.maxSpeedMS=Number(e.target.value);pushSnapshot();}}/></label>
           <label>Max altitude <b>{snap.limits.maxAltitudeM} m</b><input type="range" min="5" max="120" step="5" value={snap.limits.maxAltitudeM} onChange={e=>{flight.config.maxAltitudeM=Number(e.target.value);pushSnapshot();}}/></label>
           <label>Max climb rate <b>{snap.limits.maxClimbRateMS} m/s</b><input type="range" min="0.5" max="5" step="0.5" value={snap.limits.maxClimbRateMS} onChange={e=>{flight.config.maxClimbRateMS=Number(e.target.value);pushSnapshot();}}/></label>
           <label>Max yaw rate <b>{snap.limits.maxYawRateDegS} °/s</b><input type="range" min="20" max="180" step="10" value={snap.limits.maxYawRateDegS} onChange={e=>{flight.config.maxYawRateDegS=Number(e.target.value);pushSnapshot();}}/></label>
         </div></details>
-        <p className="vf-warning">The flight model uses simplified, non-certified simulation physics. Rotor RPM, blade animation, thrust response, attitude, movement, battery drain and altitude are simulated values, not validated aircraft performance. Take-off is blocked until the propulsion startup sequence completes. Emergency shutdown cuts all motors and latches a safe stop until reset. Desktop controls, the on-screen pad and the paired phone all drive the same shared aircraft state. Detailed component edits change only the rendered model, not mass or flight physics. Removed core parts block simulated startup and take-off; no physical aircraft, flight controller or sensor is connected.</p></section>
+        <p className="vf-warning">The flight model uses simplified, non-certified simulation physics. Rotor RPM, blade animation, thrust response, attitude, movement, battery drain and altitude are simulated values, not validated aircraft performance. Take-off is blocked until the propulsion startup sequence completes. Emergency shutdown cuts all motors and latches a safe stop until reset. Desktop controls, the on-screen pad, paired phone and enabled physical gaming controller drive the same simulated aircraft state. Detailed component edits change only the rendered model, not mass or flight physics. Removed core parts block simulated startup and take-off; no physical aircraft, flight controller or sensor is connected.</p></section>
     </div>
   </main>;
 }

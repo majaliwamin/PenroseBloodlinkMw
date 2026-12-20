@@ -1,0 +1,12 @@
+# Penrose BloodlinkMw — physical gaming controller simulation
+
+Virtual Flight accepts a browser-compatible controller via the standard Gamepad API. Connect with a USB data cable, or pair a Bluetooth gaming controller with the device's operating system first. On the Virtual Flight page, select **Controller** and press a gamepad button with the page focused. The browser exposes detected devices, axes and buttons. This is not a direct Bluetooth pairing service, USB serial interface, or real-aircraft link.
+
+1. Select the detected controller. Four independently movable axes are required. Standard dual-stick devices default to Mode 2: left X = yaw, left Y = climb/descent, right X = roll, right Y = pitch (vertical axes inverted).
+2. If needed, assign an axis manually or click Learn and move just one axis. Reverse signs as needed. Physical channel meters show the mapped value; raw diagnostics show every detected axis and button.
+3. Center both sticks, click Start joystick calibration, sweep all four axes fully in both directions, then return to center and save. A two-sided sweep is required. Configure deadzone and exponential response. Profiles are saved only on the current browser, per controller identity/layout.
+4. Assign buttons for start/stop, land and emergency. Standard default: A/Cross, B/Circle and Y/Triangle. Nonstandard devices may report different indices; verify diagnostics.
+5. With simulated motors off, the assembly complete, both sticks centered and assigned buttons released, click Enable simulated controller. Start motors with the button or the on-screen control and wait for startup. Climb/descent is a signed simulator input, not hardware motor throttle: the centered stick is neutral.
+6. Disable controller or release controls to stop/land. Physical input never falls back automatically to keyboard or another device on failure. A disconnect, focus loss, hidden page, interrupted polling or incomplete assembly disables the controller and requests controlled stop/landing. Reconnection requires explicit re-enable. The emergency command latches the existing simulated emergency stop until reset. Input is local and works with the fullscreen viewport.
+
+The Gamepad API's support depends on operating system, browser, controller, cable and driver. The browser does not reliably distinguish USB from Bluetooth. Some gamepads or proprietary receivers are not exposed by the API. No real flight commands, hardware outputs or validated aircraft performance are implemented.
