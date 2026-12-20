@@ -1,6 +1,6 @@
 /**
  * WebGL (three.js) viewport for the Garage engineering workbench and Virtual Flight control.
- * Shows the same MediLift X2 model and the same shared flight state in both pages.
+ * Shows the same Penrose BloodlinkMw model and the same shared flight state in both pages.
  */
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
@@ -488,7 +488,7 @@ export function Garage3D(props: Garage3DProps) {
       <canvas
         ref={canvasRef}
         tabIndex={0}
-        aria-label="Interactive 3D MediLift X2 drone. Drag to rotate, pinch or scroll to zoom, click a component to select it. Arrow keys rotate, plus and minus zoom, zero resets the view."
+        aria-label="Interactive 3D Penrose BloodlinkMw drone. Drag to rotate, pinch or scroll to zoom, click a component to select it. Arrow keys rotate, plus and minus zoom, zero resets the view."
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -497,7 +497,7 @@ export function Garage3D(props: Garage3DProps) {
         onKeyDown={onKeyDown}
       />
       {!available && <div className="garage-canvas-fallback">3D WebGL view unavailable in this browser. The component list, inspector and engineering review remain available.</div>}
-      <div className="garage-scene-label"><span>MEDILIFT X2</span><small>3D ENGINEERING MODEL · SIMULATION ONLY</small></div>
+      <div className="garage-scene-label"><span>Penrose BloodlinkMw</span><small>3D ENGINEERING MODEL · SIMULATION ONLY</small></div>
       <div className="garage-scene-hint">Drag to orbit · Scroll or pinch to zoom · Click a part</div>
       <button ref={fullscreenButton} type="button" className="garage3d-fullscreen-button" aria-label={expanded?'Exit fullscreen':'Expand viewport to fullscreen'} aria-pressed={expanded} title={expanded?'Exit fullscreen (Esc)':'Expand viewport to fullscreen'} onClick={()=>void toggleFullscreen()}>
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

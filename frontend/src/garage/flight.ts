@@ -1,5 +1,5 @@
 /**
- * Shared virtual-flight state for the MediLift X2 Garage drone.
+ * Shared virtual-flight state for the Penrose BloodlinkMw Garage drone.
  *
  * One store drives the 3D model, the desktop controls and the paired mobile
  * remote. Every number in this file is a simplified SIMULATION value for
@@ -653,3 +653,4 @@ export function acquireFlightTicker(sim: FlightSim = flight): () => void {
     }
   };
 }
+

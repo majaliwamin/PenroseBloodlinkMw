@@ -142,7 +142,8 @@ export function DroneViewport({parts,camera,setCamera,selected,onSelect,wirefram
   return <div className="garage-canvas-wrap"><canvas ref={ref} tabIndex={0} aria-label="Interactive 3D conceptual drone. Drag or use arrow keys to rotate, plus and minus to zoom, zero to reset. Select components in the parts list or model."
     onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={()=>{drag.current=null}} onLostPointerCapture={()=>{drag.current=null}} onKeyDown={keyDown} />
     {!available&&<div className="garage-canvas-fallback">3D canvas unavailable. The component list and engineering review remain available.</div>}
-    <div className="garage-scene-label"><span>MEDILIFT X2</span><small>CONCEPT MODEL · NOT TO SCALE</small></div>
+    <div className="garage-scene-label"><span>Penrose BloodlinkMw</span><small>CONCEPT MODEL · NOT TO SCALE</small></div>
     <div className="garage-scene-hint">Drag to rotate · Select a part</div>
   </div>;
 }
+

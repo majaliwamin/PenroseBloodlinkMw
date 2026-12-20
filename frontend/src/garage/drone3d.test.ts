@@ -1,4 +1,4 @@
-import {describe,it,expect} from 'vitest';
+import {describe,it,expect,vi} from 'vitest';
 import * as THREE from 'three';
 import {buildDrone} from './drone3d';
 import {standard} from './model';
@@ -6,6 +6,25 @@ import {cleanVisualEdits,patchVisual,visualDefault} from './visualEdits';
 const near=(a:THREE.Vector3,b:THREE.Vector3)=>expect(a.distanceTo(b)).toBeLessThan(1e-5);
 const visible=(o:THREE.Object3D)=>{for(let p:THREE.Object3D|null=o;p;p=p.parent)if(!p.visible)return false;return true};
 describe('Shared 3D concept assembly integrity',()=>{
+ it('renders the correct brand on the front identification decal and the live console',()=>{
+  const surfaces:{width:number;height:number;lines:string[];getContext:()=>unknown}[]=[];
+  vi.stubGlobal('document',{createElement:()=>{
+    const lines:string[]=[];
+    const ctx={fillText:(text:string)=>lines.push(text),clearRect:()=>{},fillRect:()=>{},beginPath:()=>{},roundRect:()=>{},fill:()=>{}};
+    const canvas={width:0,height:0,lines,getContext:()=>ctx};surfaces.push(canvas);return canvas;
+  }});
+  try{
+   const h=buildDrone();
+   const decal=surfaces.find(c=>c.width===640&&c.height===200)!;
+   expect(decal.lines).toContain('Penrose');expect(decal.lines).toContain('BloodlinkMw');
+   const console=surfaces.find(c=>c.width===512&&c.height===192)!;
+   expect(console.lines).toContain('Penrose BloodlinkMw · SIM');
+   h.setDisplayLines(['MOTORS STOPPED','SIMULATED']);
+   expect(console.lines.filter(line=>line==='Penrose BloodlinkMw · SIM')).toHaveLength(2);
+   expect(surfaces.flatMap(c=>c.lines).join(' ')).not.toMatch(/medi?lift\s*x2/i);
+   h.dispose();
+  }finally{vi.unstubAllGlobals()}
+ },20000);
  it('aligns six ESCs with their arm axes and keeps mount positions radially spaced',()=>{
   const h=buildDrone();
   for(let i=0;i<6;i++){const esc=h.detailTarget('esc:station-'+(i+1))!,motor=h.detailTarget('motors:station-'+(i+1))!;

@@ -151,7 +151,7 @@ export function AircraftPage() {
 function NewAircraftModal({ adapters, onClose, onDone }: { adapters: string[]; onClose: () => void; onDone: (msg: string) => void }) {
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
-  const [model, setModel] = useState('MediLift X2 (demo carrier)');
+  const [model, setModel] = useState('Penrose BloodlinkMw (demo carrier)');
   const [manufacturer, setManufacturer] = useState('Penrose demo airframe');
   const [adapter, setAdapter] = useState(adapters[0] ?? 'demo');
   const [serial, setSerial] = useState('PLD-2C-0003');
@@ -320,3 +320,4 @@ function AircraftEvidenceModal({ aircraft, onClose, onDone }: { aircraft: Aircra
     </Modal>
   );
 }
+

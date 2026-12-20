@@ -1,5 +1,5 @@
 /**
- * MediLift X2 three.js model for the Garage workbench and Virtual Flight control.
+ * Penrose BloodlinkMw three.js model for the Garage workbench and Virtual Flight control.
  *
  * The layout preserves the existing Garage concept model (six radial rotor
  * assemblies at the same scene positions, a two-skid landing gear, a lower
@@ -380,10 +380,10 @@ export function buildDrone(): DroneHandle {
       ctx.fillRect(72, 54, 28, 92); ctx.fillRect(40, 86, 92, 28);
       ctx.fillStyle = '#1c2634';
       ctx.font = '800 58px system-ui, sans-serif';
-      ctx.fillText('PENROSE', 174, 104);
+      ctx.fillText('Penrose', 174, 104, 446);
       ctx.font = '700 38px system-ui, sans-serif';
       ctx.fillStyle = '#3c4a5e';
-      ctx.fillText('MEDILIFT X2', 176, 154);
+      ctx.fillText('BloodlinkMw', 176, 154, 444);
       ctx.font = '600 22px system-ui, sans-serif';
       ctx.fillStyle = '#66748a';
       ctx.fillText('MEDICAL LOGISTICS UAV · SIM', 24, 196);
@@ -634,7 +634,7 @@ export function buildDrone(): DroneHandle {
       ctx.fillStyle = '#06121d'; ctx.fillRect(0, 0, 512, 192);
       ctx.fillStyle = '#102a3e'; ctx.fillRect(0, 0, 512, 40);
       ctx.fillStyle = '#7fdcff'; ctx.font = '700 24px system-ui, sans-serif';
-      ctx.fillText('MEDILIFT X2 · SIM', 16, 28);
+      ctx.fillText('Penrose BloodlinkMw · SIM', 16, 28, 480);
       ctx.fillStyle = '#d7ecff'; ctx.font = '600 22px system-ui, sans-serif';
       ctx.fillText('MOTORS STOPPED', 16, 86);
       ctx.fillStyle = '#8fa9c4'; ctx.font = '500 18px system-ui, sans-serif';
@@ -1241,7 +1241,7 @@ export function buildDrone(): DroneHandle {
       ctx.fillStyle = '#06121d'; ctx.fillRect(0, 0, 512, 192);
       ctx.fillStyle = '#102a3e'; ctx.fillRect(0, 0, 512, 40);
       ctx.fillStyle = '#7fdcff'; ctx.font = '700 24px system-ui, sans-serif';
-      ctx.fillText('MEDILIFT X2 · SIM', 16, 28);
+      ctx.fillText('Penrose BloodlinkMw · SIM', 16, 28, 480);
       ctx.fillStyle = '#d7ecff'; ctx.font = '600 24px system-ui, sans-serif';
       ctx.fillText((lines[0] ?? 'MOTORS STOPPED').slice(0, 30), 16, 86);
       ctx.fillStyle = '#9fc2e0'; ctx.font = '600 20px system-ui, sans-serif';
