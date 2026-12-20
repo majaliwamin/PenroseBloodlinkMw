@@ -44,8 +44,8 @@ def test_field_pairing_retains_sensor_mode(client):
     reply = client.post(root + "/connect", json={"pairing_code": fragment["code"][0]}).json()
     assert reply["purpose"] == "field"
     phone = {"Authorization": "Bearer " + reply["device_token"]}
-    assert client.post(root + "/telemetry", headers=phone, json={"latitude": 0, "longitude": 0, "horizontal_accuracy_m": 5, "captured_at_ms": 1}).status_code == 200
     timestamp = int(time.time() * 1000)
+    assert client.post(root + "/telemetry", headers=phone, json={"latitude": 0, "longitude": 0, "horizontal_accuracy_m": 5, "captured_at_ms": timestamp}).status_code == 200
     assert client.post(root + "/telemetry", headers=phone, json={"latitude": 1, "longitude": 1, "horizontal_accuracy_m": 5, "captured_at_ms": timestamp, "sequence": 1}).status_code == 409
     assert client.post(root + "/telemetry", headers=phone, json={"latitude": 1, "longitude": 1, "horizontal_accuracy_m": 5, "captured_at_ms": timestamp - 180_000, "sequence": 2}).status_code == 422
     status = client.get(root + "/" + created["pair_id"], headers=admin).json()
