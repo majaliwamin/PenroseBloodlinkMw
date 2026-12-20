@@ -1,0 +1,17 @@
+# Render Blueprint for the Penrose BloodlinkMw DEMO.
+# The service runs a fresh, isolated, read-only DEMO dataset on every start.
+# Real flight commands and real blood transport stay disabled in code.
+services:
+  - type: web
+    name: penrose-bloodlinkmw
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: AUTH_MODE
+        value: public_demo
+      - key: BLOODLINK_SECRET
+        generateValue: true
