@@ -62,3 +62,36 @@ buckling, torsion, dynamic deflection, full-airframe structural qualification,
 airworthiness or released GD&T is asserted. Motor and battery selection remain
 pending. Obtain verified stock, measured mass, interface design and competent
 engineering validation before fabrication or flight.
+
+## Manufacturing and Physical Assembly Studio
+
+Open the studio below the physical assembly planner. It uses the same nominal
+millimetre inputs and renders oriented stock components in a rotatable, exploded
+3D projection: hollow square and round tubes, plates, enclosure wall panels and
+optional through-holes. Circular surfaces are tessellated. The geometry is not a
+watertight union of the airframe, nor does it establish proper joints, fastener
+fits or clearance. Motor and battery choices remain provisional. Motor plate
+pitch, hole diameter and XY offset are common to all six plates and optional;
+pattern checks reject overlap and edge breakthrough, not insufficient edge
+distance or joint strength. The legacy physical planner mass remains gross
+stock mass; the mount view separately estimates drilled plate mass.
+
+Each modeled component has a draft plan/front/side feature drawing in mm that can
+be downloaded as SVG or opened for printing. Views are reference drawings, not
+scale-controlled manufacturing release. Tube cutting uses an exhaustive bounded
+search for minimum stock bars within each six-piece profile, with one kerf per
+piece and trim at each end. Sheet stock is grouped by material/thickness; the
+guillotine first-fit layout rotates rectangles by 90 degrees and accounts for
+kerf and edge trim. It is heuristic, not certified optimal nesting, and does not
+include drilling, clamps, bend allowances, machining or grain restrictions.
+Unfit parts are listed; confirm available stock sizes.
+
+The inspection register snapshots nominal and tolerance, actual reading,
+measurement uncertainty, instrument, calibration, drawing reference, inspector
+identifier and date. Results distinguish within draft limits, outside draft
+limits, indeterminate and stale dimensions; none releases a part for service.
+Inspections are saved with the existing immutable project revisions, and the
+latest draft entry per feature can be replaced before saving. Use non-sensitive
+identifiers on the shared demo. Existing projects without a manufacturing plan
+receive draft defaults. The JSON export includes stock plans and inspection
+evidence. No numerical solver or operational aircraft records are changed.
