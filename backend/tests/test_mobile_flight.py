@@ -2,6 +2,8 @@ from urllib.parse import parse_qs, urlsplit
 import time
 
 from conftest import auth
+from app.database import SessionLocal
+from sqlalchemy import text
 
 
 def test_flight_pairing_isolated_from_gps_and_replay(client):
@@ -79,3 +81,30 @@ def test_field_telemetry_rejects_future_timestamp_and_duplicate_sequence(client)
     payload = {**base, "captured_at_ms": int(time.time() * 1000), "sequence": 1}
     assert client.post(root + "/telemetry", headers=phone, json=payload).status_code == 200
     assert client.post(root + "/telemetry", headers=phone, json=payload).status_code == 409
+
+def test_pairing_session_is_persisted_without_plaintext_tokens(client):
+    root = "/api/mobile-pairing"
+    owner = auth(client, "admin")
+    created = client.post(root + "/create", headers=owner, json={}).json()
+    code = parse_qs(urlsplit(created["connect_url"]).fragment)["code"][0]
+    connected = client.post(root + "/connect", json={"pairing_code": code})
+    assert connected.status_code == 200
+    token = connected.json()["device_token"]
+
+    # A separate database session sees the record: it is not held in process memory.
+    with SessionLocal() as db:
+        row = db.execute(text("""
+            SELECT owner_id, purpose, pair_hash, device_hash, device_expires_at
+            FROM mobile_pairing_sessions WHERE pair_id = :pair_id
+        """), {"pair_id": created["pair_id"]}).mappings().one()
+        assert row["owner_id"] == "user-admin"
+        assert row["purpose"] == "field"
+        assert row["pair_hash"] is None
+        assert row["device_hash"] != token
+        assert len(row["device_hash"]) == 64
+        assert row["device_expires_at"] > time.time()
+
+    status = client.get(root + "/" + created["pair_id"], headers=owner)
+    assert status.status_code == 200 and status.json()["connected"] is True
+    assert client.delete(root + "/" + created["pair_id"], headers=owner).json()["revoked"] is True
+
