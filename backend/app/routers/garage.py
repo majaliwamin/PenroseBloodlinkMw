@@ -220,7 +220,24 @@ class ManufacturingPlan(Strict):
         return self
 
 
+class CadPlan(Strict):
+    mountGap: float = Field(default=0, ge=-50, le=50)
+    boltDiameter: float = Field(default=3, gt=0, le=100)
+    boltLength: float = Field(default=10, gt=0, le=500)
+    fitTolerance: float = Field(default=0.1, gt=0, le=10)
+    offsetX: float = Field(default=0, ge=-50, le=50)
+    offsetY: float = Field(default=0, ge=-50, le=50)
+    steps: dict[str, bool] = Field(default_factory=dict, max_length=8)
+
+    @model_validator(mode="after")
+    def known_steps(self):
+        if not set(self.steps) <= {"stock", "cut", "frame", "mount", "gear", "tray", "inspect", "release"}:
+            raise ValueError("Unknown assembly step")
+        return self
+
+
 class PhysicalPlan(Strict):
+    cad: CadPlan | None = None
     manufacturing: ManufacturingPlan | None = None
     dimensions: PhysicalDimensions
     records: dict[str, PhysicalRecord] = Field(max_length=len(PHYSICAL_IDS))

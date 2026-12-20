@@ -102,23 +102,31 @@ type SheetCut={id:string;width:number;length:number};
 type Placement=SheetCut&{x:number;y:number};
 type Free={x:number;y:number;width:number;length:number};
 type Sheet={placements:Placement[];free:Free[]};
-export function nestSheets(cuts:SheetCut[],width:number,length:number,kerf:number,trim:number){
+function nestVariant(cuts:SheetCut[],width:number,length:number,kerf:number,trim:number,variant:number){
  const sheets:Sheet[]=[],unplaced:SheetCut[]=[];
  const W=width-2*trim,H=length-2*trim;
- const sorted=[...cuts].sort((a,b)=>b.width*b.length-a.width*a.length||a.id.localeCompare(b.id));
+ const sorted=[...cuts].sort((a,b)=>(variant%3===0?b.width*b.length-a.width*a.length:variant%3===1?Math.max(b.width,b.length)-Math.max(a.width,a.length):Math.min(b.width,b.length)-Math.min(a.width,a.length))||a.id.localeCompare(b.id));
  for(const cut of sorted){
   if(W<=0||H<=0||kerf<0||trim<0){unplaced.push(cut);continue;}
-  const orientations=[cut,{...cut,width:cut.length,length:cut.width}];
+  const orientations=[cut,{...cut,width:cut.length,length:cut.width}];if(variant>=6)orientations.reverse();
   const fit=(r:Free)=>orientations.find(o=>o.width+kerf<=r.width+1e-8&&o.length+kerf<=r.length+1e-8);
   let chosen:Sheet|undefined,freeIndex=-1,oriented:SheetCut|undefined;
   for(const sheet of sheets){freeIndex=sheet.free.findIndex(r=>!!fit(r));if(freeIndex!==-1){chosen=sheet;oriented=fit(sheet.free[freeIndex]);break;}}
   if(!chosen){const r={x:trim,y:trim,width:W,length:H};oriented=fit(r);if(!oriented){unplaced.push(cut);continue;}chosen={placements:[],free:[r]};sheets.push(chosen);freeIndex=0;}
   const o=oriented!,r=chosen.free.splice(freeIndex,1)[0],ow=o.width+kerf,oh=o.length+kerf;
   chosen.placements.push({...o,x:r.x,y:r.y});
+  if(variant%6<3){
   if(r.width-ow>1e-8)chosen.free.push({x:r.x+ow,y:r.y,width:r.width-ow,length:oh});
   if(r.length-oh>1e-8)chosen.free.push({x:r.x,y:r.y+oh,width:r.width,length:r.length-oh});
+  }else{
+  if(r.width-ow>1e-8)chosen.free.push({x:r.x+ow,y:r.y,width:r.width-ow,length:r.length});
+  if(r.length-oh>1e-8)chosen.free.push({x:r.x,y:r.y+oh,width:ow,length:r.length-oh});
+  }
  }
  return {sheets,unplaced,waste:sheets.length*width*length-sheets.reduce((sum,s)=>sum+s.placements.reduce((v,c)=>v+c.width*c.length,0),0)};
+}
+export function nestSheets(cuts:SheetCut[],width:number,length:number,kerf:number,trim:number){
+ return Array.from({length:12},(_,i)=>nestVariant(cuts,width,length,kerf,trim,i)).sort((a,b)=>a.unplaced.length-b.unplaced.length||a.sheets.length-b.sheets.length||a.waste-b.waste)[0];
 }
 export function cuttingPlan(p:Physical){
  const d=p.dimensions,s=shop(p).stock,rows=items(d);
