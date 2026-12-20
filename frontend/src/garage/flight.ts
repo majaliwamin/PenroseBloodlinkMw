@@ -622,35 +622,25 @@ export class FlightSim {
 /** The single shared aircraft state used by the Garage model, Virtual Flight desktop controls and paired mobile remote. */
 export const flight = new FlightSim();
 
-let tickerRefs = 0;
-let rafId: number | null = null;
-let lastTs = 0;
-/**
- * Run the shared simulation in real time. The viewport and the control page both call this;
- * the loop lives in the store so the aircraft state stays consistent across pages.
- */
+interface Ticker {refs:number;raf:number;last:number}
+const tickers=new Map<FlightSim,Ticker>();
+/** One animation loop per simulation, shared by its subscribers. Isolated training
+ * aircraft never advance or mutate the Garage/mobile simulation. */
 export function acquireFlightTicker(sim: FlightSim = flight): () => void {
   if (typeof window === 'undefined' || typeof requestAnimationFrame !== 'function') return () => {};
-  tickerRefs += 1;
-  if (rafId === null) {
-    lastTs = performance.now();
-    const loop = (ts: number) => {
-      rafId = requestAnimationFrame(loop);
-      const dt = Math.min(0.1, Math.max(0, (ts - lastTs) / 1000));
-      lastTs = ts;
-      if (dt > 0) sim.step(dt);
+  let ticker=tickers.get(sim);
+  if(!ticker){
+    const t:Ticker={refs:0,raf:0,last:performance.now()};
+    tickers.set(sim,t);ticker=t;
+    const loop=(ts:number)=>{
+      if(tickers.get(sim)!==t)return;
+      t.raf=requestAnimationFrame(loop);
+      const dt=Math.min(.1,Math.max(0,(ts-t.last)/1000));t.last=ts;
+      if(dt>0)sim.step(dt);
     };
-    rafId = requestAnimationFrame(loop);
+    t.raf=requestAnimationFrame(loop);
   }
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    tickerRefs = Math.max(0, tickerRefs - 1);
-    if (tickerRefs === 0 && rafId !== null) {
-      cancelAnimationFrame(rafId);
-      rafId = null;
-    }
-  };
+  ticker.refs++;
+  let released=false;
+  return ()=>{if(released)return;released=true;const t=tickers.get(sim);if(t&&--t.refs===0){cancelAnimationFrame(t.raf);tickers.delete(sim);}};
 }
-
