@@ -241,6 +241,10 @@ def submit_telemetry(body: TelemetryIn, authorization: str | None = Header(defau
         db.rollback()
         raise HTTPException(status_code=409, detail="Telemetry capture time moved backwards.")
     record = body.model_dump()
+    # Telemetry refreshes latest GPS data but must not reset the independent
+    # remote-control replay counter stored in the same JSON document.
+    if item["latest"] and "field_control_sequence" in item["latest"]:
+        record["field_control_sequence"] = item["latest"]["field_control_sequence"]
     record["received_at_ms"] = now_ms
     samples = (item["samples"] + [record])[-_MAX_SAMPLES:]
     db.execute(text("""
