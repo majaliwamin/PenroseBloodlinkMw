@@ -1,4 +1,5 @@
 from urllib.parse import parse_qs, urlsplit
+import time
 
 from conftest import auth
 
@@ -19,7 +20,7 @@ def test_flight_pairing_isolated_from_gps_and_replay(client):
     assert reply.json()["purpose"] == "flight"
     assert client.post(root + "/connect", json=body).status_code == 410
     phone = {"Authorization": "Bearer " + reply.json()["device_token"]}
-    frame = {"captured_at_ms": 1000, "pitch": .5, "roll": -.25, "climb": .7, "yaw": -.8, "sequence": 2, "command_id": 1, "command": "start"}
+    frame = {"captured_at_ms": int(time.time() * 1000), "sequence": 1000, "pitch": .5, "roll": -.25, "climb": .7, "yaw": -.8, "sequence": 2, "command_id": 1, "command": "start"}
     assert client.post(root + "/control", headers=phone, json=frame).json()["accepted"]
     assert not client.post(root + "/control", headers=phone, json={**frame, "sequence": 1, "yaw": 1}).json()["accepted"]
     status = client.get(root + "/" + pair, headers=admin).json()
@@ -44,7 +45,37 @@ def test_field_pairing_retains_sensor_mode(client):
     assert reply["purpose"] == "field"
     phone = {"Authorization": "Bearer " + reply["device_token"]}
     assert client.post(root + "/telemetry", headers=phone, json={"latitude": 0, "longitude": 0, "horizontal_accuracy_m": 5, "captured_at_ms": 1}).status_code == 200
+    timestamp = int(time.time() * 1000)
+    assert client.post(root + "/telemetry", headers=phone, json={"latitude": 1, "longitude": 1, "horizontal_accuracy_m": 5, "captured_at_ms": timestamp, "sequence": 1}).status_code == 409
+    assert client.post(root + "/telemetry", headers=phone, json={"latitude": 1, "longitude": 1, "horizontal_accuracy_m": 5, "captured_at_ms": timestamp - 180_000, "sequence": 2}).status_code == 422
     status = client.get(root + "/" + created["pair_id"], headers=admin).json()
     assert status["latest"]["latitude"] == 0
     assert status["sample_count"] == 1
     client.delete(root + "/" + created["pair_id"], headers=admin)
+
+
+def test_field_pairing_is_owner_scoped_for_read_and_revoke(client):
+    root = "/api/mobile-pairing"
+    owner = auth(client, "admin")
+    other = auth(client, "auditor")
+    created = client.post(root + "/create", headers=owner, json={}).json()
+    pair_id = created["pair_id"]
+    assert client.get(root + "/" + pair_id, headers=other).status_code == 404
+    assert client.delete(root + "/" + pair_id, headers=other).status_code == 404
+    assert client.get(root + "/" + pair_id, headers=owner).status_code == 200
+    assert client.delete(root + "/" + pair_id, headers=owner).status_code == 200
+
+
+def test_field_telemetry_rejects_future_timestamp_and_duplicate_sequence(client):
+    root = "/api/mobile-pairing"
+    owner = auth(client, "admin")
+    created = client.post(root + "/create", headers=owner, json={}).json()
+    fragment = parse_qs(urlsplit(created["connect_url"]).fragment)
+    connected = client.post(root + "/connect", json={"pairing_code": fragment["code"][0]}).json()
+    phone = {"Authorization": "Bearer " + connected["device_token"]}
+    base = {"latitude": 0, "longitude": 0, "horizontal_accuracy_m": 5}
+    future = int(time.time() * 1000) + 60_000
+    assert client.post(root + "/telemetry", headers=phone, json={**base, "captured_at_ms": future, "sequence": 1}).status_code == 422
+    payload = {**base, "captured_at_ms": int(time.time() * 1000), "sequence": 1}
+    assert client.post(root + "/telemetry", headers=phone, json=payload).status_code == 200
+    assert client.post(root + "/telemetry", headers=phone, json=payload).status_code == 409
