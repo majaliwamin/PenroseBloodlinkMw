@@ -84,6 +84,15 @@ export function AppLayout() {
   const [bellOpen, setBellOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [now, setNow] = useState(() => new Date());
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try { return window.localStorage.getItem('bloodlink-theme') === 'dark' ? 'dark' : 'light'; }
+    catch { return 'light'; }
+  });
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try { window.localStorage.setItem('bloodlink-theme', theme); } catch { /* storage may be unavailable */ }
+  }, [theme]);
   const topRef = useRef<HTMLDivElement>(null);
 
   const alertsApi = useApi<{ alerts: AlertRow[]; unread: number }>('/alerts?limit=8');
@@ -192,6 +201,10 @@ export function AppLayout() {
             </div>
           </div>
           <div className="topbar-right" ref={topRef}>
+            <button className="theme-toggle" type="button" onClick={() => setTheme((v) => v === 'light' ? 'dark' : 'light')} aria-label={`Switch to ${theme === 'light' ? 'night' : 'day'} mode`} title={`Switch to ${theme === 'light' ? 'Night' : 'Day'} mode`}>
+              <Icon name={theme === 'light' ? 'moon' : 'sun'} size={19} />
+              <span>{theme === 'light' ? 'Night' : 'Day'}</span>
+            </button>
             <div className="topbar-date">
               <Icon name="calendar" size={19} />
               <span>{headerDate(now)}</span>

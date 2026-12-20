@@ -5,6 +5,7 @@ const PATHS: Record<string, ReactNode> = {
   drop: <path d="M12 3c3.5 4.4 6 7.6 6 11a6 6 0 0 1-12 0c0-3.4 2.5-6.6 6-11Z" />,
   dropFilled: <path d="M12 3c3.5 4.4 6 7.6 6 11a6 6 0 0 1-12 0c0-3.4 2.5-6.6 6-11Z" fill="currentColor" stroke="none" />,
   sun: (<><circle cx="12" cy="12" r="3.4" /><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M5.5 18.5l1.8-1.8M16.7 7.3l1.8-1.8" /></>),
+  moon: <path d="M20.5 15.2A8.5 8.5 0 0 1 8.8 3.5 8.7 8.7 0 1 0 20.5 15.2Z" />,
   sunFilled: (<><circle cx="12" cy="12" r="3.6" fill="currentColor" /><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M5.5 18.5l1.8-1.8M16.7 7.3l1.8-1.8" /></>),
   clipboard: (<><rect x="6" y="4" width="12" height="17" rx="2" /><path d="M9.5 4V3h5v1" /><path d="M9 10h6M9 14h6M9 18h4" /></>),
   drone: (<><circle cx="12" cy="12" r="2.4" /><path d="M9.6 9.6 5.4 5.4M14.4 9.6 18.6 5.4M9.6 14.4 5.4 18.6M14.4 14.4 18.6 18.6" /><circle cx="4.2" cy="4.2" r="2" /><circle cx="19.8" cy="4.2" r="2" /><circle cx="4.2" cy="19.8" r="2" /><circle cx="19.8" cy="19.8" r="2" /></>),
