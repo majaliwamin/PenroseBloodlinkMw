@@ -6,7 +6,7 @@ export const ASSEMBLY_STEPS = [
  {id:'mounts',label:'Motor mounting plates',why:'Interchangeable plates must match verified motor interfaces.'},
  {id:'pads',label:'Isolation pads',why:'Review vibration paths and actual mounting requirements.'},
  {id:'landing',label:'Landing supports',why:'Review landing stability and clearance.'},
- {id:'tray',label:'Battery tray and ABS housings',why:'Locate equipment and reserve cable access; battery still TBD.'},
+ {id:'tray',label:'Battery tray and ABS housings',why:'Locate equipment and reserve cable access; candidate pack footprint screened; installation provisional.'},
 ] as const;
 export function assemblyGroup(id:string){
  if(id.startsWith('plate-'))return 'plates';
@@ -23,10 +23,10 @@ export const WIRING = [
 ] as const;
 export const COMPONENTS = [
  {label:'Airframe',part:'plates',purpose:'Central plates and arms carry structural loads. 6061-T6 aluminium is provisional until engineering review.',symbol:'frame'},
- {label:'Motor',part:'mounts',purpose:'Brushless motors turn electrical energy into rotation. Ratings and attachment dimensions remain unselected.',symbol:'motor'},
- {label:'Propeller',part:'mounts',purpose:'Converts shaft power into thrust. Diameter, pitch and rotation must match the propulsion system; no blade geometry is selected.',symbol:'propeller'},
+ {label:'Motor',part:'mounts',purpose:'Brushless motors turn electrical energy into rotation. MN605-S KV170 is the catalogue candidate; mounting and installation remain unqualified.',symbol:'motor'},
+ {label:'Propeller',part:'mounts',purpose:'Converts shaft power into thrust. Diameter, pitch and rotation must match the propulsion system; P22×6.6 is the nominal reference; the swept visual blade is not a released manufacturing profile.',symbol:'propeller'},
  {label:'ESC',part:'tray',purpose:'Switches battery DC to controlled motor phases. Match voltage, current and signal protocol.',symbol:'esc'},
- {label:'Battery',part:'tray',purpose:'Stores electrical energy. Capacity, cell count, chemistry and connector are provisional.',symbol:'battery'},
+ {label:'Battery',part:'tray',purpose:'Stores electrical energy. A 12S 10 Ah pack is the candidate; connector and installed power path remain unresolved.',symbol:'battery'},
  {label:'Flight controller',part:'tray',purpose:'Processes sensor signals and commands ESCs. Verify orientation, firmware and pinout.',symbol:'controller'},
  {label:'GNSS / receiver',part:'tray',purpose:'GNSS estimates position, while the radio receiver accepts pilot commands. Neither guarantees safe navigation.',symbol:'radio'},
  {label:'Landing gear',part:'landing',purpose:'Supports the frame on the ground. Inspect alignment, clearances and joints.',symbol:'landing'}
