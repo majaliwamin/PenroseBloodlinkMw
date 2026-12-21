@@ -164,6 +164,16 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
     const rotorShadowTexture=(()=>{const c=document.createElement('canvas');c.width=c.height=128;const ctx=c.getContext('2d')!;ctx.fillStyle='rgba(0,0,0,0.8)';ctx.beginPath();ctx.ellipse(64,64,60,9,0,0,Math.PI*2);ctx.fill();return new THREE.CanvasTexture(c);})();
     const rotorShadows=Array.from({length:6},()=>{const m=new THREE.Mesh(rotorShadowGeometry,new THREE.MeshBasicMaterial({map:rotorShadowTexture,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,toneMapped:false}));m.rotation.x=-Math.PI/2;m.renderOrder=3;scene.add(m);return m;});
     const rotorShadowPosition=new THREE.Vector3();
+    // A distinct body/arm silhouette remains visible even on devices where
+    // hardware shadow maps are ineffective on streamed terrain.
+    const bodyShadowCanvas=document.createElement('canvas');bodyShadowCanvas.width=bodyShadowCanvas.height=256;
+    const bodyShadowContext=bodyShadowCanvas.getContext('2d');
+    const bodyShadowTexture=new THREE.CanvasTexture(bodyShadowCanvas);
+    const bodyShadow=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.MeshBasicMaterial({map:bodyShadowTexture,transparent:true,depthWrite:false,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-4}));
+    bodyShadow.rotation.x=-Math.PI/2;bodyShadow.renderOrder=3;scene.add(bodyShadow);
+    const bodyShadowCenter=new THREE.Vector3();
+    const bodyShadowRotor=new THREE.Vector3();
+
     const footLocals:THREE.Vector3[]=[];
     const footWorld=new THREE.Vector3();
 
@@ -468,6 +478,28 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       const lit=lighting.night&&p.flightBound?Math.max(evaluated.left,evaluated.right):0;
       (contact.material as THREE.MeshBasicMaterial).opacity = (1-.30*lit) / (1 + altitudeM * 0.22);
       handle.root.updateWorldMatrix(true,false);
+      bodyShadow.visible=Boolean(p.flightBound&&!lighting.night&&bodyShadowContext);
+      if(bodyShadow.visible&&bodyShadowContext){
+        const ctx=bodyShadowContext;
+        handle.root.getWorldPosition(bodyShadowCenter);
+        const span=ROTOR_RADIUS*7;
+        const x=bodyShadowCenter.x,z=bodyShadowCenter.z;
+        const y=worldActive?world.landingSurfaceHeightM(originX+x/unitsPerMeter,originZ+z/unitsPerMeter)*unitsPerMeter:GROUND_Y;
+        bodyShadow.position.set(x,y+.045*unitsPerMeter,z);
+        bodyShadow.scale.set(span,span,1);
+        ctx.clearRect(0,0,256,256);
+        ctx.fillStyle='rgba(0,0,0,.82)';ctx.strokeStyle='rgba(0,0,0,.82)';ctx.lineCap='round';ctx.lineWidth=9;
+        for(const rotor of handle.rotorUnits){
+          if(!visibleChain(rotor))continue;
+          rotor.getWorldPosition(bodyShadowRotor);
+          const rx=128+(bodyShadowRotor.x-x)*256/span,rz=128+(bodyShadowRotor.z-z)*256/span;
+          ctx.beginPath();ctx.moveTo(128,128);ctx.lineTo(rx,rz);ctx.stroke();
+          ctx.beginPath();ctx.arc(rx,rz,8,0,Math.PI*2);ctx.fill();
+        }
+        ctx.save();ctx.translate(128,128);ctx.rotate(-s.headingDeg*DEG);ctx.fillRect(-25,-18,50,36);ctx.fillRect(-18,-24,36,48);ctx.restore();
+        bodyShadowTexture.needsUpdate=true;
+        bodyShadow.material.opacity=.85/(1+altitudeM*.16);
+      }
       rotorShadows.forEach((mesh,i)=>{
         const rotor=handle.rotorUnits[i];mesh.visible=Boolean(p.flightBound&&rotor&&visibleChain(rotor)&&!lighting.night);
         if(!mesh.visible||!rotor)return;
@@ -608,6 +640,7 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       contact.geometry.dispose();
       (contact.material as THREE.Material).dispose();
       footGeometry.dispose();for(const mesh of footShadows)mesh.material.dispose();
+      bodyShadow.geometry.dispose();bodyShadow.material.dispose();bodyShadowTexture.dispose();
       rotorShadowGeometry.dispose();rotorShadowTexture.dispose();for(const mesh of rotorShadows)mesh.material.dispose();
       shadowTex.dispose();
       renderer.dispose();
