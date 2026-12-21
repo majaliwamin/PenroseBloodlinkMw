@@ -277,7 +277,9 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
         handle.root.rotation.set(0, 0, 0);
       }
       
-      handle.setFlightLights(sim.navLights&&s.armed,sim.beaconEnabled&&s.armed&&(s.simTimeSec*sim.flashHz)%1<.25);
+      const lighting=propsRef.current.lighting??{master:true,front:true,rear:true,left:true,right:true,strobe:true,brightness:1,night:false};
+      handle.setFlightLights({master:lighting.master,front:lighting.front,rear:lighting.rear,left:lighting.left,right:lighting.right,strobe:lighting.strobe&&(s.simTimeSec*sim.flashHz)%1<.25,brightness:lighting.brightness});
+      const sceneGain=lighting.night ? 0.72 : 1;key.intensity=2.8*sceneGain;fill.intensity=.95*sceneGain;rim.intensity=1.2*sceneGain;
       if(p.flightBound){
         // Keep the skid envelope above the floor even when banked.
         // Cache skid bounds in aircraft coordinates; transform only eight corners per frame.
