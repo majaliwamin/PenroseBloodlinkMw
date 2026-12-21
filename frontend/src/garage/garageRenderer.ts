@@ -161,7 +161,7 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
     });
     // Explicit ground-projected rotor silhouettes supplement hardware shadows.
     const rotorShadowGeometry=new THREE.PlaneGeometry(1,1);
-    const rotorShadowTexture=(()=>{const c=document.createElement('canvas');c.width=c.height=128;const ctx=c.getContext('2d')!;ctx.fillStyle='rgba(0,0,0,0.8)';ctx.beginPath();ctx.ellipse(64,64,60,9,0,0,Math.PI*2);ctx.fill();return new THREE.CanvasTexture(c);})();
+    const rotorShadowTexture=(()=>{const c=document.createElement('canvas');c.width=c.height=128;const ctx=c.getContext('2d')!;ctx.filter='blur(2px)';ctx.fillStyle='rgba(0,0,0,0.65)';ctx.beginPath();ctx.ellipse(64,64,60,5,0,0,Math.PI*2);ctx.fill();return new THREE.CanvasTexture(c);})();
     const rotorShadows=Array.from({length:6},()=>{const m=new THREE.Mesh(rotorShadowGeometry,new THREE.MeshBasicMaterial({map:rotorShadowTexture,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,toneMapped:false}));m.rotation.x=-Math.PI/2;m.renderOrder=3;scene.add(m);return m;});
     const rotorShadowPosition=new THREE.Vector3();
     // A distinct body/arm silhouette remains visible even on devices where
@@ -476,7 +476,7 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       contact.scale.set(8.6 * spread, 6.2 * spread, 1);
       // The black contact-shadow decal must not erase the coloured light pool.
       const lit=lighting.night&&p.flightBound?Math.max(evaluated.left,evaluated.right):0;
-      (contact.material as THREE.MeshBasicMaterial).opacity = (1-.30*lit) / (1 + altitudeM * 0.22);
+      (contact.material as THREE.MeshBasicMaterial).opacity = (.40-.18*lit) / (1 + altitudeM * 0.30);
       handle.root.updateWorldMatrix(true,false);
       bodyShadow.visible=Boolean(p.flightBound&&!lighting.night&&bodyShadowContext);
       if(bodyShadow.visible&&bodyShadowContext){
@@ -487,18 +487,18 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
         const y=worldActive?world.landingSurfaceHeightM(originX+x/unitsPerMeter,originZ+z/unitsPerMeter)*unitsPerMeter:GROUND_Y;
         bodyShadow.position.set(x,y+.045*unitsPerMeter,z);
         bodyShadow.scale.set(span,span,1);
-        ctx.clearRect(0,0,256,256);
-        ctx.fillStyle='rgba(0,0,0,.82)';ctx.strokeStyle='rgba(0,0,0,.82)';ctx.lineCap='round';ctx.lineWidth=9;
+        ctx.filter='none';ctx.clearRect(0,0,256,256);
+        ctx.filter='blur(2px)';ctx.fillStyle='rgba(0,0,0,.65)';ctx.strokeStyle='rgba(0,0,0,.65)';ctx.lineCap='round';ctx.lineWidth=5;
         for(const rotor of handle.rotorUnits){
           if(!visibleChain(rotor))continue;
           rotor.getWorldPosition(bodyShadowRotor);
           const rx=128+(bodyShadowRotor.x-x)*256/span,rz=128+(bodyShadowRotor.z-z)*256/span;
           ctx.beginPath();ctx.moveTo(128,128);ctx.lineTo(rx,rz);ctx.stroke();
-          ctx.beginPath();ctx.arc(rx,rz,8,0,Math.PI*2);ctx.fill();
+          ctx.beginPath();ctx.arc(rx,rz,5,0,Math.PI*2);ctx.fill();
         }
         ctx.save();ctx.translate(128,128);ctx.rotate(-s.headingDeg*DEG);ctx.fillRect(-25,-18,50,36);ctx.fillRect(-18,-24,36,48);ctx.restore();
         bodyShadowTexture.needsUpdate=true;
-        bodyShadow.material.opacity=.85/(1+altitudeM*.16);
+        bodyShadow.material.opacity=.24/(1+altitudeM*.30);
       }
       rotorShadows.forEach((mesh,i)=>{
         const rotor=handle.rotorUnits[i];mesh.visible=Boolean(p.flightBound&&rotor&&visibleChain(rotor)&&!lighting.night);
@@ -509,7 +509,7 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
         mesh.position.set(x,y+.035*unitsPerMeter,z);
         mesh.scale.set(ROTOR_RADIUS*2,ROTOR_RADIUS*2,1);
         mesh.rotation.z=rotor.rotation.y+s.headingDeg*DEG;
-        mesh.material.opacity=.65/(1+altitudeM*.15);
+        mesh.material.opacity=.22/(1+altitudeM*.30);
       });
       footShadows.forEach((mesh,i)=>{
         const foot=footLocals[i];mesh.visible=Boolean(p.flightBound&&foot&&altitudeM<.25);
