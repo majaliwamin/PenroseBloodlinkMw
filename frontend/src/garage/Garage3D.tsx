@@ -248,7 +248,7 @@ export function Garage3D(props: Garage3DProps) {
       {!available && <div className="garage-canvas-fallback">3D WebGL view unavailable in this browser. The simulation controls and telemetry remain available; onboard views require WebGL.</div>}
       <div className="garage-scene-label"><span>Penrose BloodlinkMw</span><small>3D ENGINEERING MODEL · SIMULATION ONLY</small></div>
       <div className="garage-scene-hint">Drag to orbit · Scroll or pinch to zoom · Click a part</div>
-      <details className="garage-lighting-panel" open={true}>
+      <details className="garage-lighting-panel">
         <summary><span className="garage-lighting-indicator" aria-hidden="true">●</span> Lighting controls</summary>
         <div className="garage-lighting-actions">
           <label className="garage-light-toggle"><input type="checkbox" checked={lightMaster} onChange={e=>setLightMaster(e.target.checked)}/> Aircraft lights</label>
