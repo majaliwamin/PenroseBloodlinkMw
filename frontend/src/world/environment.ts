@@ -121,12 +121,8 @@ export class WorldEnvironment {
 
   private readonly terrainTexture: THREE.DataTexture;
   private readonly terrainMaterial: THREE.MeshStandardMaterial;
-  private readonly trunkMaterial: THREE.MeshStandardMaterial;
-  private readonly canopyMaterial: THREE.MeshStandardMaterial;
   private readonly wallMaterial: THREE.MeshStandardMaterial;
   private readonly roofMaterial: THREE.MeshStandardMaterial;
-  private readonly trunkGeometry: THREE.BufferGeometry;
-  private readonly canopyGeometry: THREE.BufferGeometry;
   private readonly boxGeometry: THREE.BufferGeometry;
   private readonly roofGeometry: THREE.BufferGeometry;
 
@@ -161,10 +157,6 @@ export class WorldEnvironment {
   private readonly tempScale = new THREE.Vector3();
   private readonly tempEuler = new THREE.Euler();
 
-  private readonly treeCanopyColors = [
-    '#2f5a2c', '#3d6a31', '#4e7a37', '#5d8440', '#6b8c46', '#385f38', '#7c8a45',
-  ].map((hex) => new THREE.Color(hex));
-  private readonly trunkColors = ['#5b4633', '#66513b', '#4e3d2e', '#705a41'].map((hex) => new THREE.Color(hex));
   private readonly wallColors = ['#d8c9ab', '#c4a882', '#b9865b', '#d7bda1', '#e3ddd0', '#a98b66', '#9e8d7a']
     .map((hex) => new THREE.Color(hex));
   private readonly roofColors = ['#8c4a34', '#a1553a', '#6f6a63', '#9c8a6c', '#7a4a3a', '#5e6a6c'].map((hex) => new THREE.Color(hex));
@@ -193,9 +185,6 @@ export class WorldEnvironment {
     scene.add(this.group);
 
     // Shared geometry (instanced meshes keep local coordinates within one chunk).
-    this.trunkGeometry = new THREE.CylinderGeometry(0.72, 1, 1, 5, 1);
-    this.trunkGeometry.translate(0, 0.5, 0);
-    this.canopyGeometry = new THREE.IcosahedronGeometry(1, 1);
     this.boxGeometry = new THREE.BoxGeometry(1, 1, 1);
     this.boxGeometry.translate(0, 0.5, 0);
     this.roofGeometry = new THREE.ConeGeometry(1, 1, 4, 1);
@@ -217,8 +206,6 @@ export class WorldEnvironment {
     this.terrainTexture.anisotropy=4;
     this.terrainTexture.needsUpdate=true;
     this.terrainMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, map:this.terrainTexture, roughness: 0.96, metalness: 0 });
-    this.trunkMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, flatShading: true });
-    this.canopyMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0, flatShading: true });
     this.wallMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
     this.roofMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86, metalness: 0, flatShading: true });
 
@@ -630,7 +617,7 @@ export class WorldEnvironment {
     this.rainMaterial.opacity = 0.35 + amount * 0.35;
   }
 
-  private buildChunk(cx: number, cz: number, lodDistance: number): ChunkRecord {
+  private buildChunk(cx: number, cz: number, _lodDistance: number): ChunkRecord {
     const started = performance.now();
     const profile = this.profile!;
     const startX = cx * CHUNK_SIZE_M;
@@ -698,54 +685,8 @@ export class WorldEnvironment {
       group.add(water);
     }
 
-    // ---- Vegetation (instanced canopy + trunk) ----
-    const trunkMatrices: THREE.Matrix4[] = [];
-    const canopyMatrices: THREE.Matrix4[] = [];
-    const trunkColorList: THREE.Color[] = [];
-    const canopyColorList: THREE.Color[] = [];
+    // Keep the flight viewport clear of procedural tree meshes.
     const seed = profile.seed;
-    const treeCell = 19;
-    const perSide = Math.floor(size / treeCell);
-    const lodFactor = lodDistance > 1.25 ? WORLD_LOD_FAR_DENSITY : 1;
-    for (let gz = 0; gz < perSide; gz += 1) {
-      for (let gx = 0; gx < perSide; gx += 1) {
-        const h1 = hash(cx * 73 + gx, cz * 91 + gz, seed + 301);
-        const h2 = hash(cx * 37 + gx, cz * 59 + gz, seed + 307);
-        const h3 = hash(cx * 19 + gx, cz * 43 + gz, seed + 311);
-        const h4 = hash(cx * 11 + gx, cz * 13 + gz, seed + 313);
-        const lx = (gx + h1) * treeCell;
-        const lz = (gz + h2) * treeCell;
-        const sample = samples[Math.min(n, Math.round(lz / size * n)) * (n + 1) + Math.min(n, Math.round(lx / size * n))];
-        if (sample.water || sample.road > 0.35) continue;
-        const density = sample.treeDensity;
-        if (density <= 0.04) continue;
-        if (h3 > density * 1.05 * lodFactor) continue;
-        const wx = startX + lx;
-        const wz = startZ + lz;
-        if (Math.hypot(wx, wz) < LAUNCH_CLEARING_M || slopeAt(profile, wx, wz, 6) > 0.78) continue;
-        const ground = terrainHeightAt(profile, wx, wz);
-        if ((!profile.campus||!campusCoverage(wx,wz)) && ground <= WATER_LEVEL_M) continue;
-        if(profile.campus&&campusCoverage(wx,wz)&&!campusClearOfStructures(wx,wz,5))continue;
-        const conifer = (sample.biome === 'forest' || sample.biome === 'highland' || sample.biome === 'rock') && h4 < 0.34;
-        const acacia = !conifer && (sample.moisture < 0.48 || sample.biome === 'grassland') && h4 > 0.55;
-        const trunkH = (conifer ? 4.6 : 2.4) + h4 * (conifer ? 6.2 : 4.2);
-        const trunkR = 0.13 + h1 * 0.12 + (acacia ? 0.06 : 0);
-        const canopyR = (conifer ? 1.3 : acacia ? 2.9 : 1.7) + h2 * (conifer ? 1.0 : 1.7);
-        const canopyH = conifer ? canopyR * 2.15 : acacia ? canopyR * 0.55 : canopyR * 1.15;
-        const yaw = h1 * Math.PI * 2;
-        this.tempQuat.setFromEuler(this.tempEuler.set(0, yaw, 0));
-        this.tempPos.set(lx, ground, lz);
-        this.tempScale.set(trunkR, trunkH, trunkR);
-        trunkMatrices.push(new THREE.Matrix4().compose(this.tempPos, this.tempQuat, this.tempScale));
-        this.tempPos.set(lx, ground + trunkH + canopyH * 0.62 - 0.3, lz);
-        this.tempScale.set(canopyR * (acacia ? 1.35 : 1), canopyH, canopyR);
-        canopyMatrices.push(new THREE.Matrix4().compose(this.tempPos, this.tempQuat, this.tempScale));
-        const canopyColor = this.treeCanopyColors[Math.floor(h3 * this.treeCanopyColors.length) % this.treeCanopyColors.length];
-        canopyColorList.push(canopyColor.clone().multiplyScalar(0.82 + h4 * 0.32));
-        const trunkColor = this.trunkColors[Math.floor(h2 * this.trunkColors.length) % this.trunkColors.length];
-        trunkColorList.push(trunkColor.clone().multiplyScalar(0.85 + h4 * 0.25));
-      }
-    }
 
     // ---- Rural buildings (instanced walls + pitched roofs) ----
     const wallMatrices: THREE.Matrix4[] = [];
@@ -818,8 +759,6 @@ export class WorldEnvironment {
       group.add(mesh);
       instanced.push(mesh);
     };
-    addInstanced(this.trunkGeometry, this.trunkMaterial, trunkMatrices, trunkColorList, 'Tree trunks');
-    addInstanced(this.canopyGeometry, this.canopyMaterial, canopyMatrices, canopyColorList, 'Tree canopies');
     addInstanced(this.boxGeometry, this.wallMaterial, wallMatrices, wallColorList, 'Building walls');
     addInstanced(this.roofGeometry, this.roofMaterial, roofMatrices, roofColorList, 'Building roofs');
 
@@ -836,7 +775,7 @@ export class WorldEnvironment {
       group,
       terrain,
       instanced,
-      trees: trunkMatrices.length,
+      trees: 0,
       buildings:buildings+(campus?.buildings??0),
     };
   }
@@ -871,12 +810,8 @@ export class WorldEnvironment {
     this.waterMaterial.dispose();
     this.terrainMaterial.dispose();
     this.terrainTexture.dispose();
-    this.trunkMaterial.dispose();
-    this.canopyMaterial.dispose();
     this.wallMaterial.dispose();
     this.roofMaterial.dispose();
-    this.trunkGeometry.dispose();
-    this.canopyGeometry.dispose();
     this.boxGeometry.dispose();
     this.roofGeometry.dispose();
     this.cloudTexture.dispose();
