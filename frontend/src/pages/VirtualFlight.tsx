@@ -55,7 +55,7 @@ export function VirtualFlightPage(){
   const [campusOverview,setCampusOverview]=useState(false);
   const [referenceExpanded,setReferenceExpanded]=useState(false);
   const [referenceFailed,setReferenceFailed]=useState(false);
-  const [durationSec,setDurationSec]=useState(10);
+  const [durationSec,setDurationSec]=useState(20);
   const [cargo,setCargo]=useState('Blood products (training)');
   const [onboardView,setOnboardView]=useState<'orbit'|'front'|'down'>('orbit');
   const [onboardFov,setOnboardFov]=useState(70);
@@ -235,7 +235,7 @@ export function VirtualFlightPage(){
         {campus&&<details className="vf-flight-settings vf-campus-mission" open={activeMission||mission?.stage==='arrived'||undefined}><summary>MUST Clinic medical delivery · {mission?mission.stage.toUpperCase():'training'}</summary>
           <div className="vf-campus-tools"><label>Simulated cargo<select aria-label="Medical cargo" value={cargo} disabled={activeMission} onChange={e=>setCargo(e.target.value)}><option>Blood products (training)</option><option>Laboratory specimen (training)</option><option>Medical supplies (training)</option></select></label>
           <div className="vf-campus-metrics"><span>Payload <b>{snap.payloadKg.toFixed(1)} kg</b></span><span>To clinic pad <b>{missionDistance.toFixed(0)} m</b></span><span>Stage <b>{mission?.stage??'Ready to prepare'}</b></span></div>
-          <label>Timed visual flight (seconds) <input type="number" min={5} max={180} step={1} value={durationSec} disabled={activeMission} onChange={e=>setDurationSec(Math.max(5,Math.min(180,Number(e.target.value)||10)))}/></label><div className="garage-flight-actions"><button className="flight-primary" disabled={phase!=='READY'||missingCore||snap.manualMotors||mode!=='computer'||!worldOn||activeMission||Math.hypot(snap.xM,snap.zM)>4||snap.payloadKg<=0||snap.batteryPct<25||throttle!==50} onClick={startCampusDelivery}>Launch training delivery</button><button disabled={!activeMission} onClick={()=>act(()=>flight.cancelMedicalDelivery())}>Abort delivery</button><button disabled={mission?.stage!=='arrived'||!['READY','OFF'].includes(phase)} onClick={()=>act(()=>flight.completeMedicalHandover())}>Confirm simulated handover</button></div>
+          <label>Timed visual flight (seconds) <input type="number" min={5} max={180} step={1} value={durationSec} disabled={activeMission} onChange={e=>setDurationSec(Math.max(5,Math.min(180,Number(e.target.value)||20)))}/></label><div className="garage-flight-actions"><button className="flight-primary" disabled={phase!=='READY'||missingCore||snap.manualMotors||mode!=='computer'||!worldOn||activeMission||Math.hypot(snap.xM,snap.zM)>4||snap.payloadKg<=0||snap.batteryPct<25||throttle!==50} onClick={startCampusDelivery}>Launch training delivery</button><button disabled={!activeMission} onClick={()=>act(()=>flight.cancelMedicalDelivery())}>Abort delivery</button><button disabled={mission?.stage!=='arrived'||!['READY','OFF'].includes(phase)} onClick={()=>act(()=>flight.completeMedicalHandover())}>Confirm simulated handover</button></div>
           <p>Arm and start motors at the virtual departure pad, then launch. The aircraft climbs, cruises, aligns and lands using the existing motor physics. Timed missions retain automatic navigation until touchdown or explicit abort. No real medical shipment or approved landing site.</p>
           {mission?.reason&&<p role="status">{mission.reason}</p>}</div></details>}
         <span className="garage-flight-help" role="status">{snap.message}</span>
