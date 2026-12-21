@@ -15,7 +15,7 @@ export class AdaptiveResolution {
   private slow=0;
   private fast=0;
   private goodWindows=0;
-  constructor(lowPower:boolean){this.scale: number=lowPower?.9:1;}
+  constructor(lowPower:boolean){this.scale=lowPower?.9:1;}
   /** Observe only consecutive active frames. Hysteresis avoids quality oscillation. */
   observe(cpuMs:number,intervalMs:number){
     this.samples++;
