@@ -117,7 +117,7 @@ export interface MotorState { index: number; name: string; position: string; ang
 export type FlightMode = 'Manual'|'Stabilised'|'Altitude hold'|'Position hold'|'Return to home'|'Autonomous delivery'|'Emergency landing';
 export const FLIGHT_MODES: FlightMode[]=['Manual','Stabilised','Altitude hold','Position hold','Return to home','Autonomous delivery','Emergency landing'];
 export type MedicalMissionStage='climb'|'transit'|'landing'|'arrived'|'delivered'|'aborted';
-export interface MedicalMission { stage:MedicalMissionStage; cargo:string; payloadKg:number; x:number; z:number; altitude:number; startedAt:number; reason:string; durationSec?:number; }
+export interface MedicalMission { stage:MedicalMissionStage; cargo:string; payloadKg:number; x:number; z:number; altitude:number; startedAt:number; reason:string; durationSec?:number; originX?:number; originZ?:number; }
 export interface FlightSnapshot {
   medicalMission: MedicalMission|null;
   mode:FlightMode; armed:boolean; payloadKg:number; windMS:number; windDeg:number; windGustMS:number; unlimitedEndurance:boolean; voltage:number; current:number; powerW:number; enduranceMin:number; angularVelocity:number[];
@@ -461,7 +461,7 @@ export class FlightSim {
     }
     this.releaseInputs();s.mode='Position hold';s.holdX=s.xM;s.holdZ=s.zM;
     if(!this.requestTakeoff())return false;
-    s.medicalMission={stage:'climb',cargo,payloadKg:this.payload1Kg+this.payload2Kg,x:target.x,z:target.z,altitude,startedAt:s.simTimeSec,reason:'',durationSec:durationSec===undefined?undefined:clamp(finite(durationSec),5,180)};
+    s.medicalMission={stage:'climb',cargo,payloadKg:this.payload1Kg+this.payload2Kg,x:target.x,z:target.z,altitude,startedAt:s.simTimeSec,reason:'',originX:s.xM,originZ:s.zM,durationSec:durationSec===undefined?undefined:clamp(finite(durationSec),5,180)};
     s.altHoldM=altitude;
     this.say('Training delivery: climb and establish cruise height.');this.emit();return true;
   }
@@ -523,7 +523,7 @@ export class FlightSim {
     }
 
     let mission=s.medicalMission;
-    if(mission&&['climb','transit','landing'].includes(mission.stage)&&(s.simTimeSec-mission.startedAt>180||(!c.unlimitedEndurance&&s.batteryPct<15)||c.maxAltitudeM<mission.altitude)){
+    if(mission&&['climb','transit','landing'].includes(mission.stage)&&(s.simTimeSec-mission.startedAt>180.1||(!c.unlimitedEndurance&&s.batteryPct<15)||c.maxAltitudeM<mission.altitude)){
       this.cancelMedicalDelivery('Training mission time, battery or altitude limit exceeded');mission=null;
     }
     if(mission?.durationSec===undefined&&mission?.stage==='climb'&&s.phase==='FLYING'&&s.altitudeM>=mission.altitude-.4&&Math.abs(s.climbRateMS)<.8){
@@ -581,7 +581,7 @@ export class FlightSim {
       m.rpm=approach(m.rpm,m.targetRpm,rate*dt*(flying||landing?5:1));
       m.thrustN=THRUST_PER_RPM2*m.rpm**2;
     });
-    if(airborne){
+    if(airborne&&!((mission?.durationSec)&&['climb','transit','landing'].includes(mission.stage))){
       const wrench=rotorWrench(s.motors,mp.cx,mp.cz);
       const up=thrustDirection(p,r,h);
       // Wind and gusts drift the aircraft and add a small attitude disturbance.
@@ -631,14 +631,19 @@ export class FlightSim {
     if(mission?.durationSec && ['climb','transit','landing'].includes(mission.stage)){
       const t=clamp((s.simTimeSec-mission.startedAt)/mission.durationSec,0,1);
       const ease=(v:number)=>{v=clamp(v,0,1);return v*v*(3-2*v);};
-      const progress=ease((t-.15)/.65);
-      const x=mission.x*progress,z=mission.z*progress;
-      const altitude=mission.altitude*ease(t/.2)*(1-ease((t-.75)/.25));
+      const progress=ease((t-.2)/.6);
+      const ox=mission.originX??0,oz=mission.originZ??0;
+      const x=ox+(mission.x-ox)*progress,z=oz+(mission.z-oz)*progress;
+      const altitude=mission.altitude*ease(t/.2)*(1-ease((t-.8)/.2));
+      s.climbRateMS=(altitude-s.altitudeM)/dt;
+      s.headingDeg=(Math.atan2(mission.x-ox,-(mission.z-oz))/RAD+360)%360;
+      this.attitude.setFromAxisAngle(this.verticalAxis,-s.headingDeg*RAD);
       s.vx=(x-s.xM)/dt;s.vz=(z-s.zM)/dt;
       s.xM=x;s.zM=z;s.altitudeM=altitude;s.speedMS=Math.hypot(s.vx,s.vz);
-      mission.stage=t<.2?'climb':t<.75?'transit':'landing';
-      if(t>=1){
-        s.phase='READY';s.autoTakeoff=false;s.autoLand=false;s.altHoldM=null;
+      mission.stage=t<.2?'climb':t<.8?'transit':'landing';
+      if(t>=1-1e-9){
+        s.xM=mission.x;s.zM=mission.z;s.altitudeM=0;
+        s.phase='STOPPING';s.autoTakeoff=false;s.autoLand=false;s.altHoldM=null;
         s.vx=0;s.vz=0;s.speedMS=0;s.climbRateMS=0;s.pitchDeg=0;s.rollDeg=0;
         this.attitude.setFromAxisAngle(this.verticalAxis,-s.headingDeg*RAD);
         s.pitchRate=0;s.rollRate=0;s.yawRate=0;s.holdX=x;s.holdZ=z;
