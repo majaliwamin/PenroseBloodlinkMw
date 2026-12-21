@@ -14,7 +14,7 @@ import {modernBladeGeometry,BLADE_ROOT_MM} from './modernBlade';
 import {ARM_VISUAL,PROPULSION} from './propulsionStudy';
 import {ROTOR_REFERENCE} from './modernParts';
 import {visualDefault,type VisualEdits,type VisualComponent} from './visualEdits';
-import {AVIATION_LIGHT_COLORS,pointLightGain,type EvaluatedAviationLights} from '../world/aviationLights';
+import {AVIATION_LIGHT_COLORS,pointLightGain,navigationSweepLevel,type EvaluatedAviationLights} from '../world/aviationLights';
 
 import {ROTOR_RADIUS,GROUND_Y,closedAccess,type ViewMode,type CompartmentDisplay,type ServiceAccess} from './droneModelTypes';
 export {ROTOR_RADIUS,GROUND_Y,closedAccess,VIEW_MODE_LABEL,type ViewMode,type CompartmentDisplay,type ServiceAccess} from './droneModelTypes';
@@ -394,8 +394,8 @@ export function buildDrone(): DroneHandle {
   };
 
   // Aviation lights are attached to arm and motor geometry below. Left is +Z (red), right is -Z (green).
-  type FlightLightKind = keyof EvaluatedAviationLights;
-  const flightLights: {mesh: THREE.Mesh; light: THREE.PointLight | null; material: THREE.MeshStandardMaterial; kind: FlightLightKind; glow: THREE.Sprite | null}[] = [];
+  type FlightLightKind = Exclude<keyof EvaluatedAviationLights,'sweepStage'>;
+  const flightLights: {mesh: THREE.Mesh; light: THREE.PointLight | null; material: THREE.MeshStandardMaterial; kind: FlightLightKind; localX:number; glow: THREE.Sprite | null}[] = [];
   // A shared soft radial texture makes tiny emissive navigation lamps legible
   // without a bloom pass, extra point lights, or changes to aircraft geometry.
   const glowSize=32, glowPixels=new Uint8Array(glowSize*glowSize*4);
@@ -430,7 +430,7 @@ export function buildDrone(): DroneHandle {
       mesh.add(glow);
     }
     allMats.add(material);
-    flightLights.push({ mesh, light, material, kind, glow });
+    flightLights.push({ mesh, light, material, kind, localX:x, glow });
     return mesh;
   };
 
@@ -1389,7 +1389,7 @@ export function buildDrone(): DroneHandle {
     partGroups,
     rotorUnits,cameraLenses,
     setFlightLights(state){for(const item of flightLights){
-      const level=Math.max(0,Math.min(1.25,Number(state[item.kind])||0));
+      const level=Math.max(0,Math.min(1.25,Number(state[item.kind])||0))*(item.kind==='left'||item.kind==='right'?navigationSweepLevel(state.sweepStage,item.localX):1);
       const night=Boolean(state.night);
       const nav=item.kind==='left'||item.kind==='right';
       item.material.emissiveIntensity=level>0?(nav?(night?3+level*7:2+level*5):(night?1.4+level*3:1.2+level*2)):0;

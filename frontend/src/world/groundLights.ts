@@ -5,7 +5,8 @@ import * as THREE from 'three';
  * This is a visual illumination approximation, not a ray-traced reflection. */
 export function groundLightProfile(heightM:number) {
   const h=Math.max(0,heightM);
-  return {radiusM:1.65+.55*h, strength:Math.max(0,1-h/8)**2};
+  const radiusM=1.65+.18*h;
+  return {radiusM, strength:Math.max(0,1-h/8)**3*(1.65/radiusM)**2};
 }
 
 export class GroundLights {
@@ -27,15 +28,15 @@ export class GroundLights {
           if(lamp.w<=0.0) return 0.0;
           vec3 delta=(lamp.xyz-poolWorld)/poolUnit;
           if(delta.y<0.0) return 0.0;
-          float h=delta.y, radius=1.65+.55*h;
+          float h=delta.y, radius=1.65+.18*h;
           float fade=clamp(1.0-h/8.0,0.0,1.0);
           float radial=length(delta.xz)/radius;
-          return lamp.w*fade*fade*exp(-2.4*radial*radial)*poolGain;
+          return lamp.w*fade*fade*fade*pow(1.65/radius,2.0)*exp(-2.4*radial*radial)*poolGain;
         }`).replace('#include <opaque_fragment>',`
           outgoingLight += vec3(1.0,.025,.015)*pool(poolLeft) + vec3(.015,1.0,.075)*pool(poolRight);
           #include <opaque_fragment>`);
     };
-    material.customProgramCacheKey=()=> 'bloodlink-ground-pools-v2';
+    material.customProgramCacheKey=()=> 'bloodlink-ground-pools-v3';
     material.needsUpdate=true;
   }
   update(left:THREE.Vector3,right:THREE.Vector3,red:number,green:number,night:boolean){

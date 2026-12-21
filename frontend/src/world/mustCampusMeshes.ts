@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMPUS_BUILDINGS, CAMPUS_ROADS, MUST_CLINIC, MUST_ARRIVAL, MUST_PAD_RADIUS, campusClearOfStructures, segmentDistance } from './mustCampus';
+import { CAMPUS_BUILDINGS, CAMPUS_ROADS, MUST_CLINIC, MUST_ARRIVAL, MUST_PAD_RADIUS,MUST_PAD_LIFT_M,MUST_PAD_RING_LIFT_M,MUST_PAD_MARK_LIFT_M, campusClearOfStructures, segmentDistance } from './mustCampus';
 import { CHUNK_SIZE_M, terrainHeightAt, type RegionProfile } from './terrain';
 
 type P = [number,number,number];
@@ -123,13 +123,13 @@ export function campusChunkMesh(profile:RegionProfile,startX:number,startZ:numbe
   // Simulated training pads, distinct from the real map: rings and cross markings.
   for(const pad of [{x:0,z:0},MUST_ARRIVAL]){
     if(!owns(pad.x,pad.z))continue;
-    const center:P=[pad.x,ground(pad.x,pad.z)+.018,pad.z];
-    const radial=(r:number,a:number,lift=.018):P=>{const x=pad.x+r*Math.cos(a),z=pad.z+r*Math.sin(a);return [x,ground(x,z)+lift,z];};
+    const center:P=[pad.x,ground(pad.x,pad.z)+MUST_PAD_LIFT_M,pad.z];
+    const radial=(r:number,a:number,lift=MUST_PAD_LIFT_M):P=>{const x=pad.x+r*Math.cos(a),z=pad.z+r*Math.sin(a);return [x,ground(x,z)+lift,z];};
     for(let i=0;i<48;i++){const a=i*Math.PI/24,b=(i+1)*Math.PI/24;
       tri(center,radial(MUST_PAD_RADIUS,a),radial(MUST_PAD_RADIUS,b),'#364b50');
-      quad(radial(4.8,a,.028),radial(5.25,a,.028),radial(5.25,b,.028),radial(4.8,b,.028),'#f2e6b8');
+      quad(radial(4.8,a,MUST_PAD_RING_LIFT_M),radial(5.25,a,MUST_PAD_RING_LIFT_M),radial(5.25,b,MUST_PAD_RING_LIFT_M),radial(4.8,b,MUST_PAD_RING_LIFT_M),'#f2e6b8');
     }
-    const mark=(x:number,z:number):P=>[pad.x+x,ground(pad.x+x,pad.z+z)+.032,pad.z+z];
+    const mark=(x:number,z:number):P=>[pad.x+x,ground(pad.x+x,pad.z+z)+MUST_PAD_MARK_LIFT_M,pad.z+z];
     for(const [x1,z1,x2,z2] of [[-1.7,-2,-1.1,2],[1.1,-2,1.7,2],[-1.1,-.3,1.1,.3]])quad(mark(x1,z1),mark(x2,z1),mark(x2,z2),mark(x1,z2),'#fff9e9');
   }
   if(!vertices.length)return {mesh:null,buildings};
