@@ -145,7 +145,7 @@ export interface DroneHandle {
 
 export function buildDrone(): DroneHandle {
   const geos = new Map<string, THREE.BufferGeometry>();
-  const allMats = new Set<THREE.Material>();
+  const allMats = new Set<THREE.MeshStandardMaterial | THREE.MeshBasicMaterial>();
   const partMats = new Map<PartId, Set<THREE.MeshStandardMaterial>>();
   const shellMats = new Set<THREE.MeshStandardMaterial>();
   const maintMats = new Set<THREE.MeshStandardMaterial>();
