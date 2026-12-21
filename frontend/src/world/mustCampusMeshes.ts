@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MUST_CLINIC_PHOTO } from './mustClinicPhoto';
 import { CAMPUS_BUILDINGS, CAMPUS_ROADS, MUST_CLINIC, MUST_ARRIVAL, MUST_PAD_RADIUS } from './mustCampus';
 import { CHUNK_SIZE_M, terrainHeightAt, type RegionProfile } from './terrain';
 
@@ -36,6 +37,7 @@ export function campusChunkMesh(profile:RegionProfile,startX:number,startZ:numbe
     const points=b.points;
     if(points.length<3)continue;
     const clinic=b.id===MUST_CLINIC.id;
+    if(clinic)continue;
     const winding=points.reduce((sum,p,i)=>{const q=points[(i+1)%points.length];return sum+p[0]*q[1]-q[0]*p[1];},0)>=0?-1:1;
     const base=Math.max(...points.map(p=>ground(p[0],p[1]))),roof=base+b.height;
     const wall=clinic?'#a96959':b.name?'#e4bd9e':'#aa8767';
@@ -109,5 +111,13 @@ export function campusChunkMesh(profile:RegionProfile,startX:number,startZ:numbe
   const geometry=new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geometry.computeVertexNormals();geometry.computeBoundingSphere();
   const material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.92,side:THREE.DoubleSide});
-  const mesh=new THREE.Mesh(geometry,material);mesh.name='Mapped MUST campus and virtual pads';return {mesh,buildings};
+  const mesh=new THREE.Mesh(geometry,material);mesh.name='Mapped MUST campus and virtual pads';
+  if(owns(MUST_ARRIVAL.x,MUST_ARRIVAL.z)&&typeof document!=='undefined'){
+    const tex=new THREE.TextureLoader().load(MUST_CLINIC_PHOTO);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=8;
+    const width=42,height=width*323/618;
+    const photo=new THREE.Mesh(new THREE.PlaneGeometry(width,height),new THREE.MeshBasicMaterial({map:tex,side:THREE.DoubleSide,toneMapped:false}));
+    const x=MUST_ARRIVAL.x+14,z=MUST_ARRIVAL.z;
+    photo.position.set(x-startX,ground(x,z)+height/2,z-startZ);photo.rotation.y=-Math.PI/2;photo.name='Original MUST Clinic photograph';mesh.add(photo);
+  }
+  return {mesh,buildings};
 }
