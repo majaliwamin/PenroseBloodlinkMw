@@ -50,21 +50,22 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
     renderer.setPixelRatio(1);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 1.14;
     renderer.shadowMap.enabled = false;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.localClippingEnabled = true;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x16212f);
-    scene.fog = new THREE.Fog(0x16212f, 70, 800);
+    // Lift the studio backdrop slightly so dark propulsion parts remain distinct at the default zoom.
+    scene.background = new THREE.Color(0x26394d);
+    scene.fog = new THREE.Fog(0x26394d, 70, 800);
 
 
     const cam = new THREE.PerspectiveCamera(34, 1.6, 0.03, 1000);
 
     // ---------- lighting: key with shadows, cool fill, rim and hemisphere ----------
-    scene.add(new THREE.HemisphereLight(0xbfd6f2, 0x27313f, 0.95));
-    const key = new THREE.DirectionalLight(0xffffff, 2.5);
+    scene.add(new THREE.HemisphereLight(0xd8e8f8, 0x3a4654, 1.2));
+    const key = new THREE.DirectionalLight(0xffffff, 2.8);
     key.position.set(7, 12, 8);
     key.castShadow = false;
     const mapSize = 512;
@@ -76,24 +77,24 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
     key.shadow.normalBias = 0.025;
     key.shadow.radius = 3;
     scene.add(key);
-    const fill = new THREE.DirectionalLight(0x8fb6e6, 0.65);
+    const fill = new THREE.DirectionalLight(0xa9cbed, 0.95);
     fill.position.set(-8, 5, -4);
     scene.add(fill);
-    const rim = new THREE.DirectionalLight(0xd8e6ff, 0.8);
+    const rim = new THREE.DirectionalLight(0xe8f3ff, 1.2);
     rim.position.set(-4, 7, -10);
     scene.add(rim);
 
     // ---------- studio floor, grid and contact shadow ----------
     const floor = new THREE.Mesh(
       new THREE.CircleGeometry(42, 64),
-      new THREE.MeshStandardMaterial({ color: 0x1f2b3a, roughness: 0.94, metalness: 0.02 }),
+      new THREE.MeshStandardMaterial({ color: 0x304358, roughness: 0.94, metalness: 0.02 }),
     );
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = GROUND_Y;
     floor.receiveShadow = true;
     floor.name = 'Garage floor';
     scene.add(floor);
-    const grid = new THREE.GridHelper(80, 80, 0x4c6584, 0x2d3f55);
+    const grid = new THREE.GridHelper(80, 80, 0x70869d, 0x455c73);
     grid.position.y = GROUND_Y + 0.004;
     const gridMat = grid.material as THREE.Material;
     gridMat.transparent = true;

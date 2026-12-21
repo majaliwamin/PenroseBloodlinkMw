@@ -3,7 +3,8 @@ import type {KeyboardEvent,PointerEvent} from 'react';
 import {transformModel,type Assembly,buildModel,clamp,cross,dot,norm,rotate,sub,type Face,type ModelOptions,type PartId,type Vec} from './model';
 
 export interface Camera {yaw:number;pitch:number;zoom:number}
-export const HOME_CAMERA:Camera={yaw:-.55,pitch:.53,zoom:1};
+// Start closer so the full aircraft reads clearly without requiring an initial manual zoom.
+export const HOME_CAMERA:Camera={yaw:-.55,pitch:.53,zoom:1.18};
 export const VIEWS = {Iso:HOME_CAMERA,Top:{yaw:0,pitch:Math.PI/2,zoom:1},Front:{yaw:0,pitch:0,zoom:1},Side:{yaw:Math.PI/2,pitch:0,zoom:1}} satisfies Record<string,Camera>;
 type Point = [number,number,number];
 type Drawn = {points:Point[];face:Face;depth:number};
