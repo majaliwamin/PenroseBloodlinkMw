@@ -391,3 +391,164 @@ html[data-theme="dark"] table td { border-color: #354158; }
   .theme-toggle { width: 38px; min-width: 38px; padding: 0; gap: 0; }
   .theme-toggle span { display: none; }
 }
+
+
+/* Global navigation refinement — compact enterprise shell */
+.sidebar {
+  position: relative;
+  inset: auto;
+  width: 264px;
+  max-width: none;
+  height: 100%;
+  flex: 0 0 264px;
+  transform: none;
+  opacity: 1;
+  pointer-events: auto;
+  overflow: hidden;
+  background: #14243a;
+  box-shadow: 2px 0 12px rgba(15, 28, 46, .12);
+  border-right: 1px solid rgba(255,255,255,.07);
+  transition: width .2s ease, flex-basis .2s ease, transform .22s ease;
+}
+.side-logo {
+  min-height: 92px;
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 11px;
+  padding: 16px 17px 13px;
+  text-align: left;
+}
+.side-logo .brand-mark { width: 42px; height: 42px; margin: 0; }
+.side-brand-copy { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.logo-wordmark { color: #f3f6fb; font-size: 16px; font-weight: 650; line-height: 1.2; letter-spacing: -.025em; white-space: nowrap; }
+.logo-wordmark strong { font-weight: 750; }
+.logo-wordmark span { color: #70b9e8; }
+.side-logo .logo-sub { margin: 0; color: #aebdd0; font-size: 9px; font-style: normal; line-height: 1.3; white-space: nowrap; }
+.side-divider { flex: none; margin: 0 16px 7px; background: rgba(255,255,255,.1); }
+.side-close { display: none; }
+.nav {
+  min-height: 0;
+  padding: 3px 10px 12px;
+  gap: 11px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-color: rgba(190,207,226,.25) transparent;
+}
+.nav-group { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.nav-group-title {
+  padding: 5px 10px 4px;
+  color: #8297b1;
+  font-size: 9px;
+  line-height: 1.2;
+  font-weight: 800;
+  letter-spacing: .105em;
+  text-transform: uppercase;
+}
+.nav-item {
+  min-width: 0;
+  height: 38px;
+  padding: 0 11px;
+  gap: 11px;
+  border-radius: 7px;
+  color: #c4d0df;
+  font-size: 13px;
+  font-weight: 550;
+}
+.nav-item svg { width: 18px; height: 18px; color: #9fb2c9; opacity: 1; }
+.nav-item:hover { background: rgba(255,255,255,.07); color: #fff; }
+.nav-item:hover svg { color: #dce9f7; }
+.nav-item.active {
+  background: #24466a;
+  color: #fff;
+  font-weight: 650;
+  box-shadow: inset 3px 0 0 #6ab8e8;
+}
+.nav-item.active svg { color: #9ed7f7; }
+.side-foot {
+  flex: none;
+  margin: 0 13px;
+  padding: 11px 5px 12px;
+  border-top: 1px solid rgba(255,255,255,.1);
+  gap: 10px;
+  color: #c5d2e1;
+  font-size: 11px;
+}
+.side-status { gap: 9px; }
+.side-status .dot-green { width: 7px; height: 7px; box-shadow: 0 0 0 3px rgba(53,208,127,.12); }
+.sidebar-collapse {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid rgba(255,255,255,.1);
+  border-radius: 6px;
+  background: rgba(255,255,255,.035);
+  color: #aebdd0;
+  font-size: 11px;
+  text-align: left;
+}
+.sidebar-collapse:hover { background: rgba(255,255,255,.09); color: #fff; }
+.sidebar-collapse svg { transition: transform .2s ease; }
+.sidebar-collapsed .sidebar { width: 72px; flex-basis: 72px; }
+.sidebar-collapsed .side-logo { justify-content: center; padding: 16px 8px 13px; }
+.sidebar-collapsed .side-brand-copy,
+.sidebar-collapsed .nav-group-title,
+.sidebar-collapsed .nav-item span,
+.sidebar-collapsed .side-status > span:last-child,
+.sidebar-collapsed .sidebar-collapse span { display: none; }
+.sidebar-collapsed .nav { padding-right: 9px; padding-left: 9px; }
+.sidebar-collapsed .nav-item { justify-content: center; padding: 0; }
+.sidebar-collapsed .nav-item.active { box-shadow: inset 3px 0 0 #6ab8e8; }
+.sidebar-collapsed .side-foot { margin: 0 8px; align-items: center; }
+.sidebar-collapsed .side-status { justify-content: center; }
+.sidebar-collapsed .sidebar-collapse { justify-content: center; padding: 7px 0; }
+.sidebar-collapsed .sidebar-collapse svg { transform: rotate(180deg); }
+.sidebar-collapsed .side-divider { margin-right: 10px; margin-left: 10px; }
+.scrim { display: none; }
+.main { min-width: 0; }
+.hamburger { flex: none; }
+.hamburger:focus-visible, .sidebar-collapse:focus-visible, .nav-item:focus-visible {
+  outline: 2px solid #83c8f0;
+  outline-offset: 2px;
+}
+html[data-theme="dark"] .sidebar { background: #101d30; border-right-color: #26364b; }
+html[data-theme="dark"] .nav-item.active { background: #1d3b5a; }
+@media (max-width: 760px) {
+  .app-shell { position: relative; }
+  .sidebar {
+    position: fixed;
+    top: 0; left: 0; bottom: 0;
+    width: min(286px, calc(100vw - 42px));
+    max-width: calc(100vw - 42px);
+    height: 100%;
+    flex: none;
+    transform: translateX(-105%);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 40;
+    box-shadow: 12px 0 30px rgba(8,18,32,.28);
+  }
+  .sidebar.open { transform: translateX(0); opacity: 1; pointer-events: auto; }
+  .sidebar.collapsed { width: min(286px, calc(100vw - 42px)); }
+  .sidebar-collapsed .sidebar { width: min(286px, calc(100vw - 42px)); }
+  .sidebar-collapsed .side-brand-copy,
+  .sidebar-collapsed .nav-group-title,
+  .sidebar-collapsed .nav-item span,
+  .sidebar-collapsed .side-status > span:last-child,
+  .sidebar-collapsed .sidebar-collapse span { display: initial; }
+  .sidebar-collapsed .side-logo { justify-content: flex-start; padding: 16px 17px 13px; }
+  .sidebar-collapsed .nav { padding: 3px 10px 12px; }
+  .sidebar-collapsed .nav-item { justify-content: flex-start; padding: 0 11px; }
+  .sidebar-collapsed .side-foot { margin: 0 13px; align-items: stretch; }
+  .sidebar-collapsed .side-status { justify-content: flex-start; }
+  .sidebar-collapsed .sidebar-collapse { justify-content: flex-start; padding: 6px 8px; }
+  .sidebar-collapsed .sidebar-collapse span { display: inline; }
+  .sidebar-collapsed .sidebar-collapse svg { transform: none; }
+  .sidebar-collapsed .side-divider { margin: 0 16px 7px; }
+  .scrim { display: block; }
+  .menu-open .scrim { z-index: 35; }
+  .side-close { display: inline-flex; width: 30px; height: 30px; top: 9px; right: 9px; }
+  .side-logo { padding-right: 46px; }
+}
