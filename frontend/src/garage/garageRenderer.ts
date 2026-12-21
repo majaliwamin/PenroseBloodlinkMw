@@ -79,7 +79,7 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.18;
-    renderer.shadowMap.enabled = false;
+    renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.localClippingEnabled = true;
 
@@ -98,12 +98,12 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
     scene.add(hemi);
     const key = new THREE.DirectionalLight(0xffffff, 2.9);
     key.position.set(7, 12, 8);
-    key.castShadow = false;
-    const mapSize = 512;
+    key.castShadow = true;
+    const mapSize = smallDevice ? 512 : 1024;
     key.shadow.mapSize.set(mapSize, mapSize);
     key.shadow.camera.left = -6; key.shadow.camera.right = 6;
     key.shadow.camera.top = 6; key.shadow.camera.bottom = -6;
-    key.shadow.camera.near = 1; key.shadow.camera.far = 40;
+    key.shadow.camera.near = 1; key.shadow.camera.far = 260;
     key.shadow.bias = -0.0004;
     key.shadow.normalBias = 0.025;
     key.shadow.radius = 3;
@@ -400,6 +400,7 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       
       for(let i=0;i<s.motors.length;i++){rpmBuffer[i]=s.motors[i].rpm;directionBuffer[i]=s.motors[i].dir;}
       handle.spinRotors(rpmBuffer,directionBuffer,dt);
+      handle.root.traverseVisible(obj=>{if(obj instanceof THREE.Mesh){obj.castShadow=true;}});
       let altitudeM = 0;
       if (p.flightBound) {
         altitudeM = s.altitudeM;
