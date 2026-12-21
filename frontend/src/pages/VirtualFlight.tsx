@@ -13,7 +13,7 @@ import {PhysicalController,usePhysicalController} from '../garage/PhysicalContro
 import {historyPoints} from '../garage/flightHistory';
 import {cleanVisualEdits,type VisualEdits} from '../garage/visualEdits';
 import {LOCATION_PRESETS,REGION_KIND_LABEL,formatCoordinate,formatDistance,locationById,locationByCoords,type LocationPreset,type RegionKind} from '../world/geo';
-import {DEFAULT_TIME_HOURS,daylightFactor,WEATHER_LABEL,WEATHER_ORDER,WEATHER_PRESETS,sampleWeather,weatherPreset,type WeatherPresetId} from '../world/weather';
+import {DEFAULT_TIME_HOURS,WEATHER_LABEL,WEATHER_ORDER,WEATHER_PRESETS,sampleWeather,weatherPreset,type WeatherPresetId} from '../world/weather';
 import type {EnvironmentSettings,EnvironmentStats} from '../world/environment';
 import {MUST_LOCATION_ID,MUST_CLINIC,MUST_ARRIVAL,MUST_CRUISE_HEIGHT,MUST_REFERENCE_PAGE,MUST_REFERENCE_PHOTO,MUST_CAMPUS,campusRouteClearance} from '../world/mustCampus';
 
@@ -223,7 +223,6 @@ export function VirtualFlightPage(){
   const startDisabled=(phase==='OFF'&&(missingCore||(mode==='computer'&&!snap.armed)||(mode==='controller'&&!controller.canStart)||(mode==='mobile'&&!phoneUi.active)))||!(phase==='OFF'||phase==='READY'||phase==='FLYING'||phase==='LANDING');
   return <main className="virtual-flight">
     <section className="vf-stage">
-      <div className="vf-stage-top"><span>Penrose BloodlinkMw · 3D ENGINEERED MODEL</span><span>{garage.linked?'GARAGE ASSEMBLY LINKED':'STANDARD GARAGE ASSEMBLY'} · {snap.phaseLabel.toUpperCase()} · SIMULATION</span>{!campus&&<button className="vf-campus-shortcut" type="button" onClick={()=>applyPresetLocation(MUST_LOCATION_ID,true)}>Fly at MUST Clinic</button>}{campus&&<button className="vf-campus-shortcut" onClick={toggleCampusOverview}>{campusOverview?'Aircraft view':'Campus overview'}</button>}<div className="vf-world-presets"><button aria-pressed={daylightFactor(timeHours)>=.1} onClick={()=>setTimeHours(13)}>Day</button><button aria-pressed={daylightFactor(timeHours)<.1} onClick={()=>setTimeHours(1)}>Night</button></div></div>
       <div className="vf-model">
         <Garage3D parts={garage.parts} visualEdits={garage.visualEdits} camera={camera} setCamera={setCamera} selected={null} onSelect={(_id:PartId)=>{}} explode={0} cutaway={false} isolate={null} hidden={[]} wireframe={false} drawers={drawers} onDrawersChange={setDrawers} access={access} onAccessChange={setAccess} serviceLocked={phase!=='OFF'} onServiceClosedChange={setServiceClosed} flightBound campusOverview={campusOverview} onboardView={onboardView} onboardFov={onboardFov} onboardAngle={onboardAngle} onResetView={()=>{setOnboardView('orbit');setCampusOverview(false);if(campus)setCamera(MUST_HOME_CAMERA);}} onSceneTimeChange={setTimeHours} environment={environment} onWorldStats={setWorldStats} flightControls={<>
           <div className="garage-flight-status"><strong>Flight controller · {mode==='computer'?'Keyboard / touch':mode==='mobile'?'Phone':'Gamepad'}</strong><span>{snap.phaseLabel} · {snap.altitudeM.toFixed(1)} m · {snap.speedMS.toFixed(1)} m/s · {snap.headingDeg.toFixed(0)}°</span></div>
@@ -236,6 +235,7 @@ export function VirtualFlightPage(){
           <label className="vf-world-toggle"><input type="checkbox" checked={worldOn} disabled={activeMission} onChange={e=>{setWorldOn(e.target.checked);if(!e.target.checked)setCampusOverview(false);}}/> Geospatial world</label>
 </div>
 <div className="vf-world-controls" aria-label="World, weather and daylight controls">
+          {!campus&&<button className="vf-campus-shortcut" type="button" onClick={()=>applyPresetLocation(MUST_LOCATION_ID,true)}>Fly at MUST Clinic</button>}{campus&&<button className="vf-campus-shortcut" onClick={toggleCampusOverview}>{campusOverview?'Aircraft view':'Campus overview'}</button>}
           <label>Location<select aria-label="World location" disabled={locationLocked} value={LOCATION_PRESETS.some(p=>p.id===location.id)?location.id:'custom'} onChange={e=>applyPresetLocation(e.target.value)}>{LOCATION_PRESETS.map(p=><option key={p.id} value={p.id}>{p.name} · {p.country}</option>)}<option value="custom">Custom coordinates</option></select></label>
           <label>Weather<select aria-label="Weather preset" value={weatherId} onChange={e=>setWeatherId(e.target.value as WeatherPresetId)}>{WEATHER_ORDER.map(id=><option key={id} value={id}>{WEATHER_LABEL[id] ?? WEATHER_PRESETS[id].label}</option>)}</select></label>
           <label>Latitude (deg)<input type="number" min="-85" max="85" step="0.0001" value={customLat} onChange={e=>setCustomLat(e.target.value)}/></label>
