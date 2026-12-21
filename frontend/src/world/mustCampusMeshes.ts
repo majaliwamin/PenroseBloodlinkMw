@@ -38,7 +38,7 @@ export function campusChunkMesh(profile:RegionProfile,startX:number,startZ:numbe
     const clinic=b.id===MUST_CLINIC.id;
     const winding=points.reduce((sum,p,i)=>{const q=points[(i+1)%points.length];return sum+p[0]*q[1]-q[0]*p[1];},0)>=0?-1:1;
     const base=Math.max(...points.map(p=>ground(p[0],p[1]))),roof=base+b.height;
-    const wall=clinic?'#984f40':b.name?'#e4bd9e':'#aa8767';
+    const wall=clinic?'#a96959':b.name?'#e4bd9e':'#aa8767';
     for(let i=0;i<points.length;i++){
       const a=points[i],c=points[(i+1)%points.length],dx=c[0]-a[0],dz=c[1]-a[1],length=Math.hypot(dx,dz);
       if(length<.05)continue;
@@ -48,9 +48,9 @@ export function campusChunkMesh(profile:RegionProfile,startX:number,startZ:numbe
         // A photo-informed facade: light horizontal floor bands, red-brick panels,
         // repeated glazed windows. No fabricated survey or image texture.
         for(const floor of [0,1,2]){
-          const h=base+floor*3.3;
+          const h=base+floor*b.height/3;
           quad(along(0,h-.05,.025),along(1,h-.05,.025),along(1,h+.38,.025),along(0,h+.38,.025),'#fff0dd');
-          const count=Math.max(1,Math.floor(length/3.1));
+          const count=Math.max(1,Math.floor(length/3.8));
           // Recessed-looking brick courses, batched with the facade.
           for(let course=1;course<11;course++){
             const y=h+.42+course*.25;
@@ -58,9 +58,27 @@ export function campusChunkMesh(profile:RegionProfile,startX:number,startZ:numbe
           }
           for(let w=0;w<count;w++){
             const mid=(w+.5)/count,half=Math.min(.24/count,.65/length);
-            quad(along(mid-half,h+.85,.045),along(mid+half,h+.85,.045),along(mid+half,h+2.32,.045),along(mid-half,h+2.32,.045),'#f3eada');
-            quad(along(mid-half*.75,h+1,.06),along(mid+half*.75,h+1,.06),along(mid+half*.75,h+2.17,.06),along(mid-half*.75,h+2.17,.06),'#344953');
+            const windowShape=(halfWidth:number,bottom:number,top:number,offset:number,shade:string)=>{
+              const left=mid-halfWidth,right=mid+halfWidth,shoulder=floor===0?top-.36:top;
+              quad(along(left,bottom,offset),along(right,bottom,offset),along(right,shoulder,offset),along(left,shoulder,offset),shade);
+              if(floor===0)for(let j=0;j<12;j++){
+                const a=j*Math.PI/12,b=(j+1)*Math.PI/12;
+                tri(along(mid,shoulder,offset),along(mid+halfWidth*Math.cos(a),shoulder+.36*Math.sin(a),offset),along(mid+halfWidth*Math.cos(b),shoulder+.36*Math.sin(b),offset),shade);
+              }
+            };
+            windowShape(half,h+.65,h+2.65,.045,'#f3eada');
+            windowShape(half*.78,h+.78,h+2.51,.06,'#263d48');
+            quad(along(mid-.025/length,h+.8,.075),along(mid+.025/length,h+.8,.075),along(mid+.025/length,h+2.2,.075),along(mid-.025/length,h+2.2,.075),'#71818a');
+            const pillar=(w/count);
+            quad(along(Math.max(0,pillar-.12/length),h,.085),along(Math.min(1,pillar+.12/length),h,.085),along(Math.min(1,pillar+.12/length),h+b.height/3,.085),along(Math.max(0,pillar-.12/length),h+b.height/3,.085),'#f6eee5');
           }
+        }
+        // Photo-reference upper-level white balustrade on long facade sections.
+        if(length>18){
+          const y=base+2*b.height/3;
+          for(const h of [y+.12,y+.95])quad(along(.08,h,.34),along(.92,h,.34),along(.92,h+.12,.34),along(.08,h+.12,.34),'#f8f4ec');
+          const rails=Math.ceil(length*.84/.45);
+          for(let j=0;j<=rails;j++){const t=.08+.84*j/rails;quad(along(t-.035/length,y+.2,.34),along(t+.035/length,y+.2,.34),along(t+.035/length,y+.95,.34),along(t-.035/length,y+.95,.34),'#f8f4ec');}
         }
         // Vertical cream pilasters and glazed window mullions.
         for(const t of [0,1]){
