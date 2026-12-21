@@ -159,6 +159,11 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       const mesh=new THREE.Mesh(footGeometry,new THREE.MeshBasicMaterial({map:shadowTex,transparent:true,depthWrite:false,toneMapped:false}));
       mesh.rotation.x=-Math.PI/2;mesh.scale.set(1.08,1.08,1);mesh.visible=false;mesh.renderOrder=2;scene.add(mesh);return mesh;
     });
+    // Explicit ground-projected rotor silhouettes supplement hardware shadows.
+    const rotorShadowGeometry=new THREE.PlaneGeometry(1,1);
+    const rotorShadowTexture=(()=>{const c=document.createElement('canvas');c.width=c.height=128;const ctx=c.getContext('2d')!;ctx.fillStyle='rgba(0,0,0,0.8)';ctx.beginPath();ctx.ellipse(64,64,60,9,0,0,Math.PI*2);ctx.fill();return new THREE.CanvasTexture(c);})();
+    const rotorShadows=Array.from({length:6},()=>{const m=new THREE.Mesh(rotorShadowGeometry,new THREE.MeshBasicMaterial({map:rotorShadowTexture,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,toneMapped:false}));m.rotation.x=-Math.PI/2;m.renderOrder=3;scene.add(m);return m;});
+    const rotorShadowPosition=new THREE.Vector3();
     const footLocals:THREE.Vector3[]=[];
     const footWorld=new THREE.Vector3();
 
@@ -463,6 +468,17 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       const lit=lighting.night&&p.flightBound?Math.max(evaluated.left,evaluated.right):0;
       (contact.material as THREE.MeshBasicMaterial).opacity = (1-.30*lit) / (1 + altitudeM * 0.22);
       handle.root.updateWorldMatrix(true,false);
+      rotorShadows.forEach((mesh,i)=>{
+        const rotor=handle.rotorUnits[i];mesh.visible=Boolean(p.flightBound&&rotor&&visibleChain(rotor)&&!lighting.night);
+        if(!mesh.visible||!rotor)return;
+        rotor.getWorldPosition(rotorShadowPosition);
+        const x=rotorShadowPosition.x,z=rotorShadowPosition.z;
+        const y=worldActive?world.landingSurfaceHeightM(originX+x/unitsPerMeter,originZ+z/unitsPerMeter)*unitsPerMeter:GROUND_Y;
+        mesh.position.set(x,y+.035*unitsPerMeter,z);
+        mesh.scale.set(ROTOR_RADIUS*2,ROTOR_RADIUS*2,1);
+        mesh.rotation.z=rotor.rotation.y+s.headingDeg*DEG;
+        mesh.material.opacity=.65/(1+altitudeM*.15);
+      });
       footShadows.forEach((mesh,i)=>{
         const foot=footLocals[i];mesh.visible=Boolean(p.flightBound&&foot&&altitudeM<.25);
         if(!mesh.visible)return;
@@ -592,6 +608,7 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       contact.geometry.dispose();
       (contact.material as THREE.Material).dispose();
       footGeometry.dispose();for(const mesh of footShadows)mesh.material.dispose();
+      rotorShadowGeometry.dispose();rotorShadowTexture.dispose();for(const mesh of rotorShadows)mesh.material.dispose();
       shadowTex.dispose();
       renderer.dispose();
     };
