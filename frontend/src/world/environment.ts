@@ -684,6 +684,7 @@ export class WorldEnvironment {
     terrainGeometry.computeBoundingSphere();
     const terrain = new THREE.Mesh(terrainGeometry, this.terrainMaterial);
     terrain.name = 'Terrain';
+    terrain.receiveShadow = true;
     group.add(terrain);
     // Water belongs only to loaded chunks that actually contain submerged terrain.
     // A single world-wide water plane otherwise fills unloaded land with false ocean.
