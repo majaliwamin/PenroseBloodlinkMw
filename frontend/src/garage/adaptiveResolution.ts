@@ -24,7 +24,7 @@ export class AdaptiveResolution {
     if(this.samples<24)return false;
     const before=this.scale;
     if(this.slow>=8){this.scale=Math.max(.7,Math.round((this.scale-.05)*100)/100);this.goodWindows=0;}
-    else if(this.fast>=22){if(++this.goodWindows>=3){this.scale=Math.min(1,Math.round((this.scale+.025)*100)/100);this.goodWindows=0;}}
+    else if(this.fast>=22){if(++this.goodWindows>=3){this.scale=Math.min(1,Math.round((this.scale+.025)*1000)/1000);this.goodWindows=0;}}
     else this.goodWindows=0;
     this.samples=this.slow=this.fast=0;
     return before!==this.scale;
