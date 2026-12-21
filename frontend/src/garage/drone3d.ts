@@ -120,7 +120,7 @@ export interface DroneHandle {
   partGroups: Record<PartId, THREE.Group>;
   rotorUnits: THREE.Group[];
   cameraLenses: readonly THREE.Object3D[];
-  setFlightLights(state:{master:boolean;front:boolean;rear:boolean;strobe:boolean;brightness:number}):void;
+  setFlightLights(state:{master:boolean;front:boolean;rear:boolean;left:boolean;right:boolean;strobe:boolean;brightness:number}):void;
   components: readonly VisualComponent[];
   connections: readonly {id:string;from:THREE.Object3D;to:THREE.Object3D;mesh:THREE.Mesh}[];
   setVisualEdits(edits:VisualEdits):void;
@@ -224,7 +224,7 @@ export function buildDrone(): DroneHandle {
     if (ctx) draw(ctx);
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
+    tex.anisotropy = 8;
     textures.add(tex);
     return { canvas, ctx, tex };
   };
@@ -636,15 +636,15 @@ export function buildDrone(): DroneHandle {
     add(consoleMount,'navigation',rboxGeo(.96,.06,.42,.03),mat('navigation','frameMetal'),0,0,0,undefined,'navigation-console-base');
     add(consoleMount,'navigation',rboxGeo(.88,.03,.36,.02),mat('navigation','polymerDark'),0,.04,0,undefined,'navigation-console-bezel');
     add(g,'navigation',rboxGeo(.6,.10,.22,.025),mat('navigation','frameMetal'),0,.915,.27,undefined,'navigation-console-mount');
-    const display = canvasTexture(512, 192, (ctx) => {
-      ctx.fillStyle = '#06121d'; ctx.fillRect(0, 0, 512, 192);
-      ctx.fillStyle = '#102a3e'; ctx.fillRect(0, 0, 512, 40);
-      ctx.fillStyle = '#7fdcff'; ctx.font = '700 24px system-ui, sans-serif';
-      ctx.fillText('Penrose BloodlinkMw · SIM', 16, 28, 480);
-      ctx.fillStyle = '#d7ecff'; ctx.font = '600 22px system-ui, sans-serif';
-      ctx.fillText('MOTORS STOPPED', 16, 86);
-      ctx.fillStyle = '#8fa9c4'; ctx.font = '500 18px system-ui, sans-serif';
-      ctx.fillText('SIMULATED DISPLAY · NO REAL AIRCRAFT', 16, 170);
+    const display = canvasTexture(1024, 384, (ctx) => {
+      ctx.fillStyle = '#06121d'; ctx.fillRect(0, 0, 1024, 384);
+      ctx.fillStyle = '#102a3e'; ctx.fillRect(0, 0, 1024, 80);
+      ctx.fillStyle = '#7fdcff'; ctx.font = '700 48px system-ui, sans-serif';
+      ctx.fillText('Penrose BloodlinkMw · SIM', 32, 56, 960);
+      ctx.fillStyle = '#d7ecff'; ctx.font = '600 44px system-ui, sans-serif';
+      ctx.fillText('MOTORS STOPPED', 32, 172);
+      ctx.fillStyle = '#8fa9c4'; ctx.font = '500 36px system-ui, sans-serif';
+      ctx.fillText('SIMULATED DISPLAY · NO REAL AIRCRAFT', 32, 340);
     });
     displayCanvas = { ctx: display.ctx, tex: display.tex };
     const screen = add(consoleMount, 'navigation', new THREE.PlaneGeometry(0.76, 0.26), screenMaterial(display.tex), 0, .057, 0, { x: -Math.PI/2 }, 'navigation-display');
@@ -696,7 +696,7 @@ export function buildDrone(): DroneHandle {
   // =====================================================================
   const probeGroups:THREE.Group[]=[];
   const cameraLenses:THREE.Object3D[]=[];
-  const flightLights:{mesh:THREE.Mesh;light:THREE.PointLight;material:THREE.MeshStandardMaterial;beacon:boolean}[]=[];
+  const flightLights:{mesh:THREE.Mesh;light:THREE.PointLight;material:THREE.MeshStandardMaterial;kind:'front'|'rear'|'left'|'right'|'beacon'}[]=[];
   {
     const g = partGroups.sensors;
     const pod = mat('sensors', 'sensorPod');
@@ -733,12 +733,12 @@ export function buildDrone(): DroneHandle {
     add(g,'sensors',rboxGeo(.27,.055,.25,.02),mat('sensors','frameMetal'),0,CARRIER_BOTTOM-.025,0,undefined,'sensors-down-camera-bracket');
     add(g,'sensors',rboxGeo(.24,.15,.22,.035),pod,0,CARRIER_BOTTOM-.105,0,undefined,'sensors-down-camera-housing');
     cameraLenses.push(add(g,'sensors',cylGeo(.058,.058,.035,24),lens,0,CARRIER_BOTTOM-.197,0,undefined,'sensors-down-camera-lens'));
-    for(const [x,z,color,beacon] of [[-0.87,-.35,0x00ff65,false],[.87,-.35,0xff2020,false],[0,-.53,0xff3030,true]] as const){
-      add(g,'sensors',rboxGeo(.16,.055,.13,.02),mat('sensors','frameMetal'),x,CARRIER_BOTTOM-.025,z,undefined,'sensors-flight-light-mount');
+    for(const [kind,x,z,color] of [['front',-.87,-.35,0xffffff],['rear',.87,-.35,0xff3030],['left',0,.62,0x00ff65],['right',0,-.62,0xff2020],['beacon',0,-.53,0xff3030]] as const){
+      add(g,'sensors',rboxGeo(.16,.055,.13,.02),mat('sensors','frameMetal'),x,CARRIER_BOTTOM-.025,z,undefined,`sensors-${kind}-light-mount`);
       const material=new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:0});
-      const mesh=add(g,'sensors',sphereGeo(.045),material,x,CARRIER_BOTTOM-.065,z,undefined,beacon?'sensors-beacon':x<0?'sensors-nose-nav':'sensors-rear-nav');
+      const mesh=add(g,'sensors',sphereGeo(.045),material,x,CARRIER_BOTTOM-.065,z,undefined,`sensors-${kind}-light`);
       const light=new THREE.PointLight(color,0,1.6,2);mesh.add(light);light.position.y=-.055;
-      flightLights.push({mesh,light,material,beacon});
+      flightLights.push({mesh,light,material,kind});
     }
     // rear environmental sensor with intake slots
     add(g, 'sensors', rboxGeo(0.22, 0.16, 0.06, 0.025), mat('sensors', 'polymer'), 0.45, 0.52, -BODY_A * BODY_Z - 0.06, undefined, 'sensors-environment');
@@ -827,14 +827,14 @@ export function buildDrone(): DroneHandle {
     if (!item.ctx) return;
     const ctx = item.ctx;
     const v = item.value;
-    ctx.fillStyle = '#06121d'; ctx.fillRect(0, 0, 320, 112);
-    ctx.fillStyle = '#102a3e'; ctx.fillRect(0, 0, 320, 30);
-    ctx.fillStyle = '#8fd4ff'; ctx.font = '700 18px system-ui, sans-serif';
-    ctx.fillText(`${code} · ${code === 'C1' ? 'RBC 2–10 °C' : 'PLT 20–24 °C'}`, 10, 22);
-    ctx.fillStyle = v.ok ? '#81f0b4' : '#e9c46a'; ctx.font = '700 34px system-ui, sans-serif';
-    ctx.fillText(v.text.slice(0, 18), 10, 78);
-    ctx.fillStyle = '#7d94ad'; ctx.font = '600 15px system-ui, sans-serif';
-    ctx.fillText('SIMULATED / DEMO VALUE', 10, 102);
+    ctx.fillStyle = '#06121d'; ctx.fillRect(0, 0, 640, 224);
+    ctx.fillStyle = '#102a3e'; ctx.fillRect(0, 0, 640, 60);
+    ctx.fillStyle = '#8fd4ff'; ctx.font = '700 36px system-ui, sans-serif';
+    ctx.fillText(`${code} · ${code === 'C1' ? 'RBC 2–10 °C' : 'PLT 20–24 °C'}`, 20, 44);
+    ctx.fillStyle = v.ok ? '#81f0b4' : '#e9c46a'; ctx.font = '700 68px system-ui, sans-serif';
+    ctx.fillText(v.text.slice(0, 18), 20, 156);
+    ctx.fillStyle = '#7d94ad'; ctx.font = '600 30px system-ui, sans-serif';
+    ctx.fillText('SIMULATED / DEMO VALUE', 20, 204);
     item.tex.needsUpdate = true;
   };
   {
@@ -889,23 +889,23 @@ export function buildDrone(): DroneHandle {
       add(drawer, 'carrier', rboxGeo(.93,.79,.075,.028), shell, x, CARRIER_Y, 0.7, undefined, `carrier-drawer-${code}-front`);
       // compartment ID band with printed label
       add(drawer, 'carrier', rboxGeo(0.64, 0.115, 0.025, 0.02), accent, x, CARRIER_Y + 0.21, 0.75, undefined, `carrier-drawer-${code}-id-band`);
-      const label = canvasTexture(512, 92, (ctx) => {
-        ctx.clearRect(0, 0, 512, 92);
+      const label = canvasTexture(1024, 184, (ctx) => {
+        ctx.clearRect(0, 0, 1024, 184);
         ctx.fillStyle = '#ffffff';
-        ctx.font = '800 40px system-ui, sans-serif';
-        ctx.fillText(code === 'C1' ? 'C1 · RED CELLS' : 'C2 · PLATELETS', 16, 58);
-        ctx.font = '600 20px system-ui, sans-serif';
+        ctx.font = '800 80px system-ui, sans-serif';
+        ctx.fillText(code === 'C1' ? 'C1 · RED CELLS' : 'C2 · PLATELETS', 32, 116);
+        ctx.font = '600 40px system-ui, sans-serif';
         ctx.fillStyle = '#e3ebf5';
-        ctx.fillText(code === 'C1' ? '2–10 °C · INSULATED' : '20–24 °C · AGITATED', 18, 84);
+        ctx.fillText(code === 'C1' ? '2–10 °C · INSULATED' : '20–24 °C · AGITATED', 36, 168);
       });
       const bandMesh = add(drawer, 'carrier', new THREE.PlaneGeometry(0.6, 0.105), decalMaterial(label.tex), x, CARRIER_Y + 0.21, 0.765, undefined, `carrier-drawer-${code}-label`);
       bandMesh.castShadow = false;
       // temperature display (simulated / DEMO value only)
       add(drawer, 'carrier', rboxGeo(0.4, 0.17, 0.035, 0.02), mat('carrier', 'polymerDark'), x, CARRIER_Y - 0.17, 0.748, undefined, `carrier-drawer-${code}-display-bezel`);
-      const disp = canvasTexture(320, 112, (ctx) => {
-        ctx.fillStyle = '#06121d'; ctx.fillRect(0, 0, 320, 112);
-        ctx.fillStyle = '#e9c46a'; ctx.font = '700 30px system-ui, sans-serif';
-        ctx.fillText('SIM — no sensor', 10, 70);
+      const disp = canvasTexture(640, 224, (ctx) => {
+        ctx.fillStyle = '#06121d'; ctx.fillRect(0, 0, 640, 224);
+        ctx.fillStyle = '#e9c46a'; ctx.font = '700 60px system-ui, sans-serif';
+        ctx.fillText('SIM — no sensor', 20, 140);
       });
       displayLabels[code] = { ctx: disp.ctx, tex: disp.tex, value: { text: 'SIM — no sensor', ok: false } };
       const dispMesh = add(drawer, 'carrier', new THREE.PlaneGeometry(0.34, 0.12), screenMaterial(disp.tex), x, CARRIER_Y - 0.17, 0.768, undefined, `carrier-drawer-${code}-display`);
@@ -961,11 +961,11 @@ export function buildDrone(): DroneHandle {
     add(c1, 'rbc', rboxGeo(0.3, 0.05, 0.05, 0.02), mat('rbc', 'polymerDark'), -0.48, -0.34, -0.28, undefined, 'rbc-lid-handle');
     for (const s of [-0.2, 0.2]) add(c1, 'rbc', rboxGeo(0.09, 0.085, 0.03, 0.012), mat('rbc', 'aluDark'), -0.48 + s, -0.4, 0.435, undefined, 'rbc-lid-latch');
     add(c1, 'rbc', rboxGeo(0.7, 0.06, 0.86, 0.02), mat('rbc', 'c1Accent'), -0.48, -0.77, -0.03, undefined, 'rbc-cold-pack');
-    const c1label = canvasTexture(256, 84, (ctx) => {
-      ctx.clearRect(0, 0, 256, 84);
-      ctx.fillStyle = '#2f6fe0'; ctx.fillRect(0, 0, 256, 84);
-      ctx.fillStyle = '#ffffff'; ctx.font = '800 34px system-ui, sans-serif'; ctx.fillText('C1 · RBC', 14, 40);
-      ctx.font = '600 18px system-ui, sans-serif'; ctx.fillText('INSULATED CONTAINER', 14, 68);
+    const c1label = canvasTexture(512, 168, (ctx) => {
+      ctx.clearRect(0, 0, 512, 168);
+      ctx.fillStyle = '#2f6fe0'; ctx.fillRect(0, 0, 512, 168);
+      ctx.fillStyle = '#ffffff'; ctx.font = '800 68px system-ui, sans-serif'; ctx.fillText('C1 · RBC', 28, 80);
+      ctx.font = '600 36px system-ui, sans-serif'; ctx.fillText('INSULATED CONTAINER', 28, 136);
     });
     const c1labelMesh = add(c1, 'rbc', new THREE.PlaneGeometry(0.4, 0.13), decalMaterial(c1label.tex), -0.48, -0.62, 0.433, undefined, 'rbc-label');
     c1labelMesh.castShadow = false;
@@ -983,11 +983,11 @@ export function buildDrone(): DroneHandle {
     add(c2, 'platelets', rboxGeo(0.3, 0.05, 0.05, 0.02), mat('platelets', 'polymerDark'), 0.48, -0.36, -0.28, undefined, 'platelets-lid-handle');
     for (const s of [-0.2, 0.2]) add(c2, 'platelets', rboxGeo(0.09, 0.085, 0.03, 0.012), mat('platelets', 'aluDark'), 0.48 + s, -0.42, 0.435, undefined, 'platelets-lid-latch');
     add(c2, 'platelets', rboxGeo(0.7, 0.025, 0.86, 0.012), mat('platelets', 'c2Accent'), 0.48, -0.87, -0.03, undefined, 'platelets-agitator-pad');
-    const c2label = canvasTexture(256, 84, (ctx) => {
-      ctx.clearRect(0, 0, 256, 84);
-      ctx.fillStyle = '#d98a1f'; ctx.fillRect(0, 0, 256, 84);
-      ctx.fillStyle = '#20160a'; ctx.font = '800 32px system-ui, sans-serif'; ctx.fillText('C2 · PLT', 14, 40);
-      ctx.font = '600 18px system-ui, sans-serif'; ctx.fillText('INSULATED CONTAINER', 14, 68);
+    const c2label = canvasTexture(512, 168, (ctx) => {
+      ctx.clearRect(0, 0, 512, 168);
+      ctx.fillStyle = '#d98a1f'; ctx.fillRect(0, 0, 512, 168);
+      ctx.fillStyle = '#20160a'; ctx.font = '800 64px system-ui, sans-serif'; ctx.fillText('C2 · PLT', 28, 80);
+      ctx.font = '600 36px system-ui, sans-serif'; ctx.fillText('INSULATED CONTAINER', 28, 136);
     });
     const c2labelMesh = add(c2, 'platelets', new THREE.PlaneGeometry(0.4, 0.13), decalMaterial(c2label.tex), 0.48, -0.62, 0.433, undefined, 'platelets-label');
     c2labelMesh.castShadow = false;
@@ -1329,7 +1329,7 @@ export function buildDrone(): DroneHandle {
     object: root,
     partGroups,
     rotorUnits,cameraLenses,
-    setFlightLights(state){for(const item of flightLights){const front=item.mesh.name.includes('nose-nav');const on=state.master&&(item.beacon?state.strobe:front?state.front:state.rear);const gain=Math.max(.1,Math.min(1,state.brightness));item.material.emissiveIntensity=on?3*gain:0;item.light.intensity=on?1.7*gain:0;}},
+    setFlightLights(state){for(const item of flightLights){const on=state.master&&(item.kind==='beacon'?state.strobe:state[item.kind]);const gain=Math.max(.1,Math.min(1,state.brightness));item.material.emissiveIntensity=on?3*gain:0;item.light.intensity=on?1.7*gain:0;}},
     components,connections,
     configure(update){configurationDepth++;try{update();}finally{if(--configurationDepth===0&&transformsPending)applyTransforms();}},
     detailTarget(id){return detailObjects.get(id)??null},
@@ -1387,16 +1387,16 @@ export function buildDrone(): DroneHandle {
     setDisplayLines(lines) {
       const ctx = displayCanvas.ctx;
       if (!ctx) return;
-      ctx.fillStyle = '#06121d'; ctx.fillRect(0, 0, 512, 192);
-      ctx.fillStyle = '#102a3e'; ctx.fillRect(0, 0, 512, 40);
-      ctx.fillStyle = '#7fdcff'; ctx.font = '700 24px system-ui, sans-serif';
-      ctx.fillText('Penrose BloodlinkMw · SIM', 16, 28, 480);
-      ctx.fillStyle = '#d7ecff'; ctx.font = '600 24px system-ui, sans-serif';
-      ctx.fillText((lines[0] ?? 'MOTORS STOPPED').slice(0, 30), 16, 86);
-      ctx.fillStyle = '#9fc2e0'; ctx.font = '600 20px system-ui, sans-serif';
-      ctx.fillText((lines[1] ?? '').slice(0, 40), 16, 122);
-      ctx.fillStyle = '#8fa9c4'; ctx.font = '500 16px system-ui, sans-serif';
-      ctx.fillText((lines[2] ?? 'SIMULATED DISPLAY · NO REAL AIRCRAFT').slice(0, 52), 16, 172);
+      ctx.fillStyle = '#06121d'; ctx.fillRect(0, 0, 1024, 384);
+      ctx.fillStyle = '#102a3e'; ctx.fillRect(0, 0, 1024, 80);
+      ctx.fillStyle = '#7fdcff'; ctx.font = '700 48px system-ui, sans-serif';
+      ctx.fillText('Penrose BloodlinkMw · SIM', 32, 56, 960);
+      ctx.fillStyle = '#d7ecff'; ctx.font = '600 48px system-ui, sans-serif';
+      ctx.fillText((lines[0] ?? 'MOTORS STOPPED').slice(0, 30), 32, 172);
+      ctx.fillStyle = '#9fc2e0'; ctx.font = '600 40px system-ui, sans-serif';
+      ctx.fillText((lines[1] ?? '').slice(0, 40), 32, 244);
+      ctx.fillStyle = '#8fa9c4'; ctx.font = '500 32px system-ui, sans-serif';
+      ctx.fillText((lines[2] ?? 'SIMULATED DISPLAY · NO REAL AIRCRAFT').slice(0, 52), 32, 344);
       displayCanvas.tex.needsUpdate = true;
     },
     update(dt) {
