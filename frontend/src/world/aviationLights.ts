@@ -131,9 +131,11 @@ export function evaluateAviationLights(
     nav = 0.9; beacon = 0; strobe = 0; under = settings.underMotor ? 1 : 0;
   }
 
+  // Alternate red and green every half second in the virtual aircraft.
+  const redFlash = ((tSec % 1) + 1) % 1 < 0.5;
   return {
-    left: settings.left ? nav * level : 0,
-    right: settings.right ? nav * level : 0,
+    left: settings.left ? nav * level * (redFlash ? 1 : 0) : 0,
+    right: settings.right ? nav * level * (redFlash ? 0 : 1) : 0,
     front: settings.front ? nav * level : 0,
     rear: settings.rear ? nav * level : 0,
     beacon: settings.beacon ? beacon * level : 0,
