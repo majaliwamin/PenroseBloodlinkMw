@@ -1,21 +1,21 @@
 /**
  * Streaming geospatial environment for the unlimited Bloodlink flight world.
  *
- * Renders deterministic terrain chunks, instanced vegetation and settlement
- * buildings, carved water bodies, a bright daylight sky dome, clouds and rain.
+ * Renders deterministic terrain chunks, mapped campus buildings,
+ * carved water bodies, a bright daylight sky dome, clouds and rain.
  * Chunk generation is budgeted so the flight loop stays responsive. Positions
  * are kept in metres relative to a floating origin to retain precision during
  * effectively unlimited exploration.
  */
 import * as THREE from 'three';
 import {
-  CHUNK_SEGMENTS, CHUNK_SIZE_M, WATER_LEVEL_M, LAUNCH_CLEARING_M, createRegionProfile, terrainHeightAt, sampleTerrain, slopeAt,
+  CHUNK_SEGMENTS, CHUNK_SIZE_M, WATER_LEVEL_M, createRegionProfile, terrainHeightAt, sampleTerrain,
   type RegionProfile,
 } from './terrain';
 import {
   sampleWeather, skyPalette, sunDirection, weatherPreset, type WeatherPresetId,
 } from './weather';
-import { campusCoverage, campusClearOfStructures } from './mustCampus';
+import { campusCoverage } from './mustCampus';
 import { campusChunkMesh } from './mustCampusMeshes';
 import { ORIGIN_REBASE_M, localToGeo, type GeoPoint, type RegionKind } from './geo';
 
@@ -62,7 +62,6 @@ interface ChunkRecord {
   cz: number;
   group: THREE.Group;
   terrain: THREE.Mesh;
-  instanced: THREE.InstancedMesh[];
   trees: number;
   buildings: number;
   campusMesh?: THREE.Mesh;
@@ -121,10 +120,6 @@ export class WorldEnvironment {
 
   private readonly terrainTexture: THREE.DataTexture;
   private readonly terrainMaterial: THREE.MeshStandardMaterial;
-  private readonly wallMaterial: THREE.MeshStandardMaterial;
-  private readonly roofMaterial: THREE.MeshStandardMaterial;
-  private readonly boxGeometry: THREE.BufferGeometry;
-  private readonly roofGeometry: THREE.BufferGeometry;
 
   private readonly sky: THREE.Mesh;
   private readonly skyUniforms: {
@@ -152,14 +147,7 @@ export class WorldEnvironment {
   private readonly rainCount = 1200;
 
   private readonly tempColor = new THREE.Color();
-  private readonly tempQuat = new THREE.Quaternion();
-  private readonly tempPos = new THREE.Vector3();
-  private readonly tempScale = new THREE.Vector3();
-  private readonly tempEuler = new THREE.Euler();
 
-  private readonly wallColors = ['#d8c9ab', '#c4a882', '#b9865b', '#d7bda1', '#e3ddd0', '#a98b66', '#9e8d7a']
-    .map((hex) => new THREE.Color(hex));
-  private readonly roofColors = ['#8c4a34', '#a1553a', '#6f6a63', '#9c8a6c', '#7a4a3a', '#5e6a6c'].map((hex) => new THREE.Color(hex));
 
   constructor(
     scene: THREE.Scene,
@@ -185,11 +173,6 @@ export class WorldEnvironment {
     scene.add(this.group);
 
     // Shared geometry (instanced meshes keep local coordinates within one chunk).
-    this.boxGeometry = new THREE.BoxGeometry(1, 1, 1);
-    this.boxGeometry.translate(0, 0.5, 0);
-    this.roofGeometry = new THREE.ConeGeometry(1, 1, 4, 1);
-    this.roofGeometry.rotateY(Math.PI / 4);
-    this.roofGeometry.translate(0, 0.5, 0);
 
     const detailSize=64;
     const detailBytes=new Uint8Array(detailSize*detailSize*4);
@@ -206,8 +189,6 @@ export class WorldEnvironment {
     this.terrainTexture.anisotropy=4;
     this.terrainTexture.needsUpdate=true;
     this.terrainMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, map:this.terrainTexture, roughness: 0.96, metalness: 0 });
-    this.wallMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
-    this.roofMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86, metalness: 0, flatShading: true });
 
     // Daylight sky dome with a warm sun disc and horizon haze.
     this.skyUniforms = {
@@ -685,83 +666,7 @@ export class WorldEnvironment {
       group.add(water);
     }
 
-    // Keep the flight viewport clear of procedural tree meshes.
-    const seed = profile.seed;
-
-    // ---- Rural buildings (instanced walls + pitched roofs) ----
-    const wallMatrices: THREE.Matrix4[] = [];
-    const roofMatrices: THREE.Matrix4[] = [];
-    const wallColorList: THREE.Color[] = [];
-    const roofColorList: THREE.Color[] = [];
-    const houseCell = 26;
-    const housePerSide = Math.floor(size / houseCell);
-    let buildings = 0;
-    outer: for (let gz = 0; gz < housePerSide; gz += 1) {
-      for (let gx = 0; gx < housePerSide; gx += 1) {
-        const h1 = hash(cx * 61 + gx, cz * 67 + gz, seed + 401);
-        const h2 = hash(cx * 41 + gx, cz * 53 + gz, seed + 409);
-        const h3 = hash(cx * 31 + gx, cz * 47 + gz, seed + 419);
-        const h4 = hash(cx * 23 + gx, cz * 29 + gz, seed + 421);
-        const lx = (gx + h1) * houseCell;
-        const lz = (gz + h2) * houseCell;
-        const sample = samples[Math.min(n, Math.round(lz / size * n)) * (n + 1) + Math.min(n, Math.round(lx / size * n))];
-        if (sample.water || sample.road > 0.3) continue;
-        if (sample.buildingDensity <= 0.5) continue;
-        if (h3 > (sample.buildingDensity - 0.28) * 1.5) continue;
-        const wx = startX + lx;
-        const wz = startZ + lz;
-        if(profile.campus&&campusCoverage(wx,wz))continue;
-        if (Math.hypot(wx, wz) < LAUNCH_CLEARING_M || slopeAt(profile, wx, wz, 5) > 0.34) continue;
-        const ground = terrainHeightAt(profile, wx, wz);
-        if ((!profile.campus||!campusCoverage(wx,wz)) && ground <= WATER_LEVEL_M) continue;
-        if(profile.campus&&campusCoverage(wx,wz)&&!campusClearOfStructures(wx,wz,5))continue;
-        const width = 4.2 + h1 * 4.8;
-        const depth = 3.8 + h2 * 3.6;
-        const wallH = 2.5 + h3 * 2.5;
-        const roofH = 1.4 + h4 * 1.8;
-        const yaw = (Math.floor(h4 * 4) * Math.PI) / 2 + (h1 - 0.5) * 0.16;
-        this.tempQuat.setFromEuler(this.tempEuler.set(0, yaw, 0));
-        this.tempPos.set(lx, ground, lz);
-        this.tempScale.set(width, wallH, depth);
-        wallMatrices.push(new THREE.Matrix4().compose(this.tempPos, this.tempQuat, this.tempScale));
-        this.tempPos.set(lx, ground + wallH, lz);
-        this.tempScale.set(width * 0.78, roofH, depth * 0.78);
-        roofMatrices.push(new THREE.Matrix4().compose(this.tempPos, this.tempQuat, this.tempScale));
-        const wallColor = this.wallColors[Math.floor(h2 * this.wallColors.length) % this.wallColors.length];
-        wallColorList.push(wallColor.clone().multiplyScalar(0.86 + h4 * 0.24));
-        const roofColor = this.roofColors[Math.floor(h3 * this.roofColors.length) % this.roofColors.length];
-        roofColorList.push(roofColor.clone().multiplyScalar(0.84 + h1 * 0.24));
-        buildings += 1;
-        if (buildings >= 48) break outer;
-      }
-    }
-
-    const instanced: THREE.InstancedMesh[] = [];
-    const addInstanced = (
-      geometry: THREE.BufferGeometry,
-      material: THREE.Material,
-      matrices: THREE.Matrix4[],
-      instanceColors: THREE.Color[],
-      name: string,
-    ): void => {
-      if (!matrices.length) return;
-      const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
-      mesh.name = name;
-      for (let i = 0; i < matrices.length; i += 1) {
-        mesh.setMatrixAt(i, matrices[i]);
-        const instanceColor = instanceColors[i];
-        if (instanceColor) mesh.setColorAt(i, instanceColor);
-      }
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      if (typeof mesh.computeBoundingSphere === 'function') mesh.computeBoundingSphere();
-      else mesh.frustumCulled = false;
-      group.add(mesh);
-      instanced.push(mesh);
-    };
-    addInstanced(this.boxGeometry, this.wallMaterial, wallMatrices, wallColorList, 'Building walls');
-    addInstanced(this.roofGeometry, this.roofMaterial, roofMatrices, roofColorList, 'Building roofs');
-
+    // No procedural trees or houses: retain mapped campus geometry only.
     group.position.set(startX - this.origin.x, 0, startZ - this.origin.z);
     this.group.add(group);
     this.lastChunkMs = performance.now() - started;
@@ -774,9 +679,8 @@ export class WorldEnvironment {
       cz,
       group,
       terrain,
-      instanced,
       trees: 0,
-      buildings:buildings+(campus?.buildings??0),
+      buildings: campus?.buildings ?? 0,
     };
   }
 
@@ -784,7 +688,6 @@ export class WorldEnvironment {
     this.group.remove(record.group);
     record.terrain.geometry.dispose();
     if(record.campusMesh){record.campusMesh.geometry.dispose();(record.campusMesh.material as THREE.Material).dispose();}
-    for (const mesh of record.instanced) mesh.dispose();
     record.group.clear();
   }
 
@@ -810,10 +713,6 @@ export class WorldEnvironment {
     this.waterMaterial.dispose();
     this.terrainMaterial.dispose();
     this.terrainTexture.dispose();
-    this.wallMaterial.dispose();
-    this.roofMaterial.dispose();
-    this.boxGeometry.dispose();
-    this.roofGeometry.dispose();
     this.cloudTexture.dispose();
     for (const sprite of this.clouds) {
       (sprite.material as THREE.SpriteMaterial).dispose();
