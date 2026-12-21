@@ -67,3 +67,10 @@
 .vf-world-presets button{border:1px solid var(--line,#c9d1de);background:var(--card,#fff);color:var(--text);border-radius:6px;padding:6px 8px;font-size:10.5px;cursor:pointer}
 .vf-world-bar{display:flex;flex-wrap:wrap;gap:6px 16px;padding:8px 14px;border-top:1px solid var(--line);background:#f7fafc;color:var(--muted);font-size:11px;line-height:1.4}
 .vf-world-bar b{color:var(--text)}
+
+/* Flight-first layout: retain full aircraft framing and keep controls below canvas. */
+.vf-model .garage3d-with-controls>.garage3d-wrap{height:clamp(380px,58dvh,760px);min-height:380px}
+.vf-model .garage-lighting-panel:not([open]){width:max-content;max-width:calc(100% - 24px)}
+.vf-model .garage-lighting-panel[open]{max-height:75%;overflow:auto}
+.virtual-flight{gap:10px}.vf-stage-top{padding:8px 12px}
+@media(max-width:760px){.vf-model .garage3d-with-controls>.garage3d-wrap{height:clamp(280px,48dvh,520px);min-height:280px}}
