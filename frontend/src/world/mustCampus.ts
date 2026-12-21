@@ -66,3 +66,19 @@ export function campusClearOfStructures(x:number,z:number,margin=3):boolean{
   for(const b of CAMPUS_BUILDINGS){if(!nearBounds(x,z,b,margin))continue;if(pointInFootprint(x,z,b.points)||b.points.some((a,i)=>segmentDistance(x,z,a,b.points[(i+1)%b.points.length])<margin))return false;}
   return true;
 }
+
+/** Straight-line training corridor clearance relative to local terrain.
+ * Mapped building heights are estimated, so this is only a simulation guard. */
+export function campusRouteClearance(from:{x:number;z:number},to:{x:number;z:number},margin=3):number {
+  let required=10;
+  const steps=Math.max(1,Math.ceil(Math.hypot(to.x-from.x,to.z-from.z)/2));
+  for(let i=0;i<=steps;i++){
+    const x=from.x+(to.x-from.x)*i/steps,z=from.z+(to.z-from.z)*i/steps;
+    for(const b of CAMPUS_BUILDINGS){
+      if(!nearBounds(x,z,b,margin))continue;
+      if(pointInFootprint(x,z,b.points)||b.points.some((p,j)=>segmentDistance(x,z,p,b.points[(j+1)%b.points.length])<=margin))
+        required=Math.max(required,b.height+margin+3);
+    }
+  }
+  return required;
+}

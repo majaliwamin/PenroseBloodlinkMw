@@ -191,10 +191,10 @@ export function skyPalette(hours: number, weather: WeatherPreset): SkyPalette {
   const cloud = Math.max(0, Math.min(1, weather.cloudCover));
   const overcastGrey: [number, number, number] = [0.62, 0.67, 0.72];
   const stormGrey: [number, number, number] = [0.32, 0.36, 0.42];
-  const grey = mix3(overcastGrey, stormGrey, Math.max(weather.rain, weather.fog * 0.5));
+  const grey = daylight < .1 ? mix3([.06,.08,.13],[.035,.045,.07],weather.rain) : mix3(overcastGrey, stormGrey, Math.max(weather.rain, weather.fog * 0.5));
   const greyAmount = cloud * (0.25 + 0.5 * Math.max(weather.rain, weather.fog * 0.5));
   palette.top = mix3(palette.top, grey, greyAmount);
-  palette.horizon = mix3(palette.horizon, mix3(grey, [0.8, 0.84, 0.88], 0.3), greyAmount * 0.85);
+  palette.horizon = mix3(palette.horizon, mix3(grey, daylight < .1 ? [.08,.1,.16] : [0.8, 0.84, 0.88], 0.3), greyAmount * 0.85);
   palette.fog = mix3(palette.fog, grey, Math.min(0.85, cloud * 0.55 + weather.fog * 0.35));
   const lightLoss = Math.min(0.72, cloud * 0.28 + weather.rain * 0.2 + weather.fog * 0.14);
   palette.sunIntensity *= 1 - lightLoss;

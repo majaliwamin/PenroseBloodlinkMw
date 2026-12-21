@@ -20,3 +20,12 @@ describe('simulated clinic cargo flight',()=>{
    const e=launch();run(e,3);e.emergencyShutdown();expect(e.snapshot().medicalMission?.stage).toBe('aborted');e.reset();expect(e.snapshot().medicalMission).toBeNull();
  });
 });
+
+it('keeps the adjustable time-compressed mission at 20 simulated seconds with measured touchdown',()=>{
+ const s=new FlightSim();s.start();run(s,7);
+ expect(s.requestMedicalDelivery(MUST_ARRIVAL,MUST_CRUISE_HEIGHT,'Training cargo',20)).toBe(true);
+ run(s,19);expect(s.snapshot().medicalMission?.stage).toBe('landing');
+ run(s,1.02);const f=s.snapshot();expect(f.medicalMission?.stage).toBe('arrived');
+ expect(f.medicalMission?.touchdownErrorM).toBeLessThan(.2);
+ expect(f.medicalMission?.touchdownSpeedMS).toBe(0);
+});

@@ -207,7 +207,9 @@ describe('aviation lighting system', () => {
   it('supports master cutoff, manual toggles, brightness and automatic flight modes', () => {
     const base = DEFAULT_AVIATION_LIGHT_SETTINGS;
     const flight = evaluateAviationLights(0.5, { ...base, beacon: false }, 'FLYING');
-    expect(flight.left).toBeGreaterThan(0);
+    expect(flight.left).toBe(0);
+    expect(evaluateAviationLights(.25,base,'FLYING').left).toBeGreaterThan(0);
+    expect(evaluateAviationLights(.25,base,'FLYING').right).toBe(0);
     expect(flight.right).toBeGreaterThan(0);
     expect(flight.front).toBeGreaterThan(0);
     expect(flight.rear).toBeGreaterThan(0);
@@ -218,7 +220,7 @@ describe('aviation lighting system', () => {
     expect(Object.values(off).every((v) => v === 0)).toBe(true);
 
     const ground = evaluateAviationLights(0.5, { ...base, mode: 'ground' }, 'OFF');
-    expect(ground.left).toBeGreaterThan(0);
+    expect(ground.right).toBeGreaterThan(0);
     expect(ground.strobe).toBe(0);
     expect(ground.beacon).toBe(0);
 
@@ -232,7 +234,7 @@ describe('aviation lighting system', () => {
 
     const dim = evaluateAviationLights(0.5, { ...base, brightness: 0.2 }, 'FLYING');
     const bright = evaluateAviationLights(0.5, { ...base, brightness: 0.9 }, 'FLYING');
-    expect(bright.left).toBeGreaterThan(dim.left);
+    expect(bright.right).toBeGreaterThan(dim.right);
     expect(pointLightGain(1, true)).toBeGreaterThan(pointLightGain(1, false));
   });
 });

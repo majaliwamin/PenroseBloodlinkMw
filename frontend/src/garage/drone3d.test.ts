@@ -10,13 +10,13 @@ describe('Shared 3D concept assembly integrity',()=>{
   const surfaces:{width:number;height:number;lines:string[];getContext:()=>unknown}[]=[];
   vi.stubGlobal('document',{createElement:()=>{
     const lines:string[]=[];
-    const ctx={fillText:(text:string)=>lines.push(text),clearRect:()=>{},fillRect:()=>{},beginPath:()=>{},roundRect:()=>{},fill:()=>{}};
+    const ctx={scale:()=>{},fillText:(text:string)=>lines.push(text),clearRect:()=>{},fillRect:()=>{},beginPath:()=>{},roundRect:()=>{},fill:()=>{}};
     const canvas={width:0,height:0,lines,getContext:()=>ctx};surfaces.push(canvas);return canvas;
   }});
   try{
    const h=buildDrone();
-   const decal=surfaces.find(c=>c.width===640&&c.height===200)!;
-   expect(decal.lines).toContain('Penrose');expect(decal.lines).toContain('BloodlinkMw');
+   const decal=surfaces.find(c=>c.width===2048&&c.height===640)!;
+   expect(decal.lines).toContain('PENROSE');expect(decal.lines).toContain('BloodlinkMw');
    const console=surfaces.find(c=>c.width===1024&&c.height===384)!;
    expect(console.lines).toContain('Penrose BloodlinkMw · SIM');
    h.setDisplayLines(['MOTORS STOPPED','SIMULATED']);
@@ -33,7 +33,8 @@ describe('Shared 3D concept assembly integrity',()=>{
   const lamps:{mesh:THREE.Mesh;kind:string}[]=[];
   h.root.traverse(o=>{if(o instanceof THREE.Mesh&&o.name.startsWith('flight-light-'))lamps.push({mesh:o,kind:o.name.replace('flight-light-','')});});
   const by=(kind:string)=>lamps.filter(l=>l.kind===kind).map(l=>l.mesh);
-  expect(by('left')).toHaveLength(3);expect(by('right')).toHaveLength(3);
+  expect(by('left')).toHaveLength(7);expect(by('right')).toHaveLength(7);
+  expect(by('left').filter(m=>m.userData.bellyLight==='left')).toHaveLength(1);expect(by('right').filter(m=>m.userData.bellyLight==='right')).toHaveLength(1);
   expect(by('front')).toHaveLength(2);expect(by('rear')).toHaveLength(2);
   expect(by('beacon')).toHaveLength(1);expect(by('strobe')).toHaveLength(1);expect(by('underMotor')).toHaveLength(6);
   for(const m of by('left'))expect(m.getWorldPosition(new THREE.Vector3()).z).toBeGreaterThan(0);

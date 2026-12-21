@@ -117,7 +117,7 @@ export interface MotorState { index: number; name: string; position: string; ang
 export type FlightMode = 'Manual'|'Stabilised'|'Altitude hold'|'Position hold'|'Return to home'|'Autonomous delivery'|'Emergency landing';
 export const FLIGHT_MODES: FlightMode[]=['Manual','Stabilised','Altitude hold','Position hold','Return to home','Autonomous delivery','Emergency landing'];
 export type MedicalMissionStage='climb'|'transit'|'landing'|'arrived'|'delivered'|'aborted';
-export interface MedicalMission { stage:MedicalMissionStage; cargo:string; payloadKg:number; x:number; z:number; altitude:number; startedAt:number; reason:string; durationSec?:number; originX?:number; originZ?:number; }
+export interface MedicalMission { stage:MedicalMissionStage; cargo:string; payloadKg:number; x:number; z:number; altitude:number; startedAt:number; reason:string; durationSec?:number; originX?:number; originZ?:number; touchdownErrorM?:number; touchdownSpeedMS?:number; }
 export interface FlightSnapshot {
   medicalMission: MedicalMission|null;
   mode:FlightMode; armed:boolean; payloadKg:number; windMS:number; windDeg:number; windGustMS:number; unlimitedEndurance:boolean; voltage:number; current:number; powerW:number; enduranceMin:number; angularVelocity:number[];
@@ -394,6 +394,7 @@ export class FlightSim {
 
   private beginLanding() {
     const s = this.state;s.manualMotors=false;
+    s.holdX=s.xM;s.holdZ=s.zM;
     s.phase = 'LANDING';
     s.autoTakeoff = false; s.autoLand = true; s.assistForward = 0;
     s.altHoldM = null;
@@ -547,7 +548,7 @@ export class FlightSim {
         const limit=mission.stage==='transit'?Math.min(6,c.maxSpeedMS):2;
         const wx=this.windMS*Math.sin(this.windDeg*RAD),wz=-this.windMS*Math.cos(this.windDeg*RAD);
         vx=clamp((target.x-s.xM)*.75-.32*wx,-limit,limit);vz=clamp((target.z-s.zM)*.75-.32*wz,-limit,limit);
-      }else if(landing){vx=0;vz=0;}
+      }else if(landing){vx=clamp((s.holdX-s.xM)*.65-.32*this.windMS*Math.sin(this.windDeg*RAD),-2,2);vz=clamp((s.holdZ-s.zM)*.65+.32*this.windMS*Math.cos(this.windDeg*RAD),-2,2);}
       else if(s.mode==='Return to home'||s.mode==='Autonomous delivery'){
         const targetZ=s.mode==='Return to home'?0:-25;
         vx=clamp(-s.xM*.7,-c.maxSpeedMS,c.maxSpeedMS);vz=clamp((targetZ-s.zM)*.7,-c.maxSpeedMS,c.maxSpeedMS);
@@ -618,7 +619,8 @@ export class FlightSim {
           s.phase=emergency?'SAFE_STOP':this.autoStopOnLand?'STOPPING':'READY';
           s.autoTakeoff=false;s.autoLand=false;s.altHoldM=null;s.mode='Position hold';this.autoStopOnLand=false;
           if(mission?.stage==='landing'&&!emergency){
-            const arrived=Math.hypot(s.xM-mission.x,s.zM-mission.z)<=5&&contactSpeed<1;
+            mission.touchdownErrorM=Math.hypot(s.xM-mission.x,s.zM-mission.z);mission.touchdownSpeedMS=contactSpeed;
+            const arrived=mission.touchdownErrorM<=5&&contactSpeed<1;
             mission.stage=arrived?'arrived':'aborted';mission.reason=arrived?'':'Touchdown outside virtual pad or too fast';
             this.say(arrived?'Training delivery: touchdown at clinic pad. Confirm simulated handover.':'Training delivery unsuccessful: '+mission.reason);
           }else this.say(emergency?'Emergency ground contact. Reset required.':'Touchdown (simulated).');
@@ -649,7 +651,7 @@ export class FlightSim {
         s.vx=0;s.vz=0;s.speedMS=0;s.climbRateMS=0;s.pitchDeg=0;s.rollDeg=0;
         this.attitude.setFromAxisAngle(this.verticalAxis,-s.headingDeg*RAD);
         s.pitchRate=0;s.rollRate=0;s.yawRate=0;s.holdX=x;s.holdZ=z;
-        mission.stage='arrived';this.say('Timed training flight: touchdown at virtual clinic pad.');this.emit();
+        mission.touchdownErrorM=Math.hypot(s.xM-mission.x,s.zM-mission.z);mission.touchdownSpeedMS=s.speedMS;mission.stage='arrived';this.say('Timed training flight: touchdown at virtual clinic pad.');this.emit();
       }
     }
     // Approximate propulsive power scales with RPM cubed; voltage sags under load.
