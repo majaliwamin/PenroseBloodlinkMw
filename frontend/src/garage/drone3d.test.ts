@@ -38,7 +38,9 @@ describe('Shared 3D concept assembly integrity',()=>{
   for(const lamp of [front,rear,green,red])expect(lamp.intensity).toBeGreaterThan(0);
   expect(beacon.intensity).toBe(0);
   h.setFlightLights({master:true,front:false,rear:false,left:false,right:false,strobe:true,brightness:1});
-  expect(green.intensity).toBe(0);expect(beacon.intensity).toBeGreaterThan(0);
+  expect(front.intensity).toBe(0);expect(rear.intensity).toBe(0);expect(green.intensity).toBe(0);expect(red.intensity).toBe(0);expect(beacon.intensity).toBeGreaterThan(0);
+  h.setFlightLights({master:false,front:true,rear:true,left:true,right:true,strobe:true,brightness:1});
+  for(const lamp of [front,rear,green,red,beacon])expect(lamp.intensity).toBe(0);
   const relative=nose.getWorldPosition(new THREE.Vector3());h.root.rotation.y=.7;h.root.position.set(4,6,8);
   near(nose.getWorldPosition(new THREE.Vector3()),h.root.localToWorld(relative));h.dispose();
  });
