@@ -39,7 +39,7 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
     const meter=new FrameMeter(startedAt);
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     } catch {
       setAvailable(false);setLoading(false);
       return;
@@ -132,7 +132,7 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
       const w = Math.max(1, Math.round(rect.width)), h = Math.max(1, Math.round(rect.height));
-      const nextRatio=pixelRatioFor(w,h,quality.scale,smallDevice,propsRef.current.fullResolution);
+      const nextRatio=pixelRatioFor(w,h,quality.scale,smallDevice,propsRef.current.fullResolution,window.devicePixelRatio||1);
       if(w===width&&h===height&&Math.abs(nextRatio-ratio)<.005)return;
       if(Math.abs(nextRatio-ratio)>=.005){ratio=nextRatio;renderer.setPixelRatio(ratio);setRenderScale(ratio);}
       width=w;height=h;dirty=true;
