@@ -81,6 +81,7 @@ export function AppLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const [drawer, setDrawer] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [now, setNow] = useState(() => new Date());
@@ -137,6 +138,12 @@ export function AppLayout() {
   const isDashboard = location.pathname === '/';
   const meta = PAGE_META[location.pathname] ?? { title: 'Penrose BloodlinkMw', sub: 'Intelligent Medical Aerial Logistics' };
   const visibleNav = NAV_ITEMS.filter((n) => hasRole(user, n.roles));
+  const navGroups = [
+    { title: 'Overview', items: visibleNav.filter(n => n.to === '/') },
+    { title: 'Blood operations', items: visibleNav.filter(n => ['/inventory', '/requests', '/hospitals'].includes(n.to)) },
+    { title: 'Flight operations', items: visibleNav.filter(n => ['/missions', '/tracking', '/mobile-simulator', '/virtual-flight', '/cold-chain', '/aircraft', '/garage'].includes(n.to)) },
+    { title: 'Intelligence & administration', items: visibleNav.filter(n => ['/ai', '/reports', '/evidence', '/administration'].includes(n.to)) },
+  ].filter(group => group.items.length > 0);
   const activeNav = visibleNav.find((n) => (n.end ? location.pathname === n.to : location.pathname.startsWith(n.to)));
   const alerts = alertsApi.data?.alerts ?? [];
   const unread = alertsApi.data?.unread ?? 0;
@@ -164,36 +171,45 @@ export function AppLayout() {
   };
 
   return (
-    <div className={`app-shell${drawer ? ' menu-open' : ' menu-collapsed'}`}>
+    <div className={`app-shell${drawer ? ' menu-open' : ''}${sidebarCollapsed ? ' sidebar-collapsed' : ''}`}>
       {drawer && <div className="scrim" onClick={() => setDrawer(false)} aria-label="Close menu" />}
-      <aside className={`sidebar${drawer ? ' open' : ''}`} aria-label="Main navigation" aria-hidden={!drawer}>
+      <aside className={`sidebar${drawer ? ' open' : ''}${sidebarCollapsed ? ' collapsed' : ''}`} aria-label="Main navigation" aria-hidden={false}>
         <div className="side-logo">
           <button className="icon-btn side-close" onClick={() => setDrawer(false)} aria-label="Close menu" title="Close menu">
             <Icon name="close" size={20} />
           </button>
-          <Logo size={92} idPrefix="side" />
-          <div className="logo-line1">Penrose</div>
-          <div className="logo-line2">Bloodlink<span>Mw</span></div>
-          <div className="logo-sub">Intelligent Medical<br />Aerial Logistics</div>
+          <Logo size={42} idPrefix="side" />
+          <div className="side-brand-copy">
+            <div className="logo-wordmark">Penrose <strong>Bloodlink<span>Mw</span></strong></div>
+            <div className="logo-sub">Intelligent Medical Aerial Logistics</div>
+          </div>
         </div>
         <div className="side-divider" />
-        <nav className="nav">
-          {visibleNav.map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setDrawer(false)}>
-              <Icon name={item.icon} size={20} />
-              <span>{item.label}</span>
-            </NavLink>
+        <nav className="nav" aria-label="Application modules">
+          {navGroups.map(group => (
+            <section className="nav-group" key={group.title} aria-label={group.title}>
+              <div className="nav-group-title">{group.title}</div>
+              {group.items.map((item) => (
+                <NavLink key={item.to} to={item.to} end={item.end} title={sidebarCollapsed ? item.label : undefined} className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setDrawer(false)}>
+                  <Icon name={item.icon} size={18} />
+                  <span>{item.label}</span>
+                </NavLink>
+              ))}
+            </section>
           ))}
         </nav>
         <div className="side-foot">
-          <div className="side-status"><span className="dot-green" /> System Online</div>
+          <div className="side-status"><span className="dot-green" /> <span>System Online</span></div>
+          <button className="sidebar-collapse" type="button" onClick={() => setSidebarCollapsed(v => !v)} aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
+            <Icon name="chevronRight" size={16} /><span>{sidebarCollapsed ? 'Expand menu' : 'Collapse menu'}</span>
+          </button>
         </div>
       </aside>
 
       <div className="main">
         <header className="topbar">
           <div className="topbar-left">
-            <button className="icon-btn hamburger" onClick={() => setDrawer(true)} aria-label="Open menu" aria-expanded={drawer} title="Open menu"><Icon name="menu" size={20} /></button>
+            <button className="icon-btn hamburger" onClick={() => { if (window.matchMedia('(max-width: 760px)').matches) setDrawer(true); else setSidebarCollapsed(v => !v); }} aria-label={drawer ? 'Close menu' : sidebarCollapsed ? 'Expand navigation' : 'Collapse navigation'} aria-expanded={drawer || !sidebarCollapsed} title="Toggle navigation"><Icon name="menu" size={20} /></button>
             <div>
               {!isDashboard && activeNav && <div className="page-context">{activeNav.label}</div>}
               <h1 className="page-title">{isDashboard ? `Welcome, ${user.display_name}` : meta.title}</h1>
