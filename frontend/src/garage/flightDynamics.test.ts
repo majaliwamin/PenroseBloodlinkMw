@@ -1,9 +1,20 @@
-import { describe,expect,it } from 'vitest';
-import {FlightSim,MOTOR_LAYOUT} from './flight';
+import { describe,expect,it,vi } from 'vitest';
+import {FlightSim,MOTOR_LAYOUT,acquireFlightTicker} from './flight';
 import {mixThrust,rotorWrench,rotorPosition,MODEL_YAW} from './flightDynamics';
 const run=(s:FlightSim,t:number)=>{for(let i=0;i<Math.round(t*100);i++)s.step(.01);};
 function airborne(c1=.8,c2=.8){const s=new FlightSim();s.payload1Kg=c1;s.payload2Kg=c2;s.start();run(s,7);s.requestTakeoff();run(s,6);return s;}
 describe('Motor-driven concept aircraft',()=>{
+ it('advances the shared clock without relying on a WebGL render loop',()=>{
+  let frame:FrameRequestCallback|undefined;let id=0;
+  vi.stubGlobal('window',{});vi.stubGlobal('requestAnimationFrame',(fn:FrameRequestCallback)=>{frame=fn;return ++id;});
+  vi.stubGlobal('cancelAnimationFrame',()=>{frame=undefined;});
+  try{
+   const s=new FlightSim();s.start();
+   const release1=acquireFlightTicker(s),release2=acquireFlightTicker(s);
+   expect(id).toBe(1);frame!(performance.now()+50);expect(s.snapshot().simTimeSec).toBeGreaterThan(0);
+   release1();expect(frame).toBeDefined();release2();expect(frame).toBeUndefined();
+  }finally{vi.unstubAllGlobals();}
+ });
  it('allocates physical force and torque in the corrected frame',()=>{
   const f=mixThrust(60,-2,-.2,-1,MOTOR_LAYOUT,0,0,50);
   const w=rotorWrench(MOTOR_LAYOUT.map((m,i)=>({...m,thrustN:f[i]})),0,0);

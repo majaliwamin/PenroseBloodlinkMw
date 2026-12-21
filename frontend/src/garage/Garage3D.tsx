@@ -141,6 +141,10 @@ export function Garage3D(props: Garage3DProps) {
   const pickRef = useRef<((clientX: number, clientY: number) => void) | null>(null);
   const redrawRef = useRef<(() => void) | null>(null);
 
+  // Simulation time belongs to the shared store, not to the WebGL renderer.
+  // In a browser without WebGL the same controls and diagnostics must still run.
+  useEffect(() => acquireFlightTicker(props.simulation??flight), [props.simulation]);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -284,7 +288,6 @@ export function Garage3D(props: Garage3DProps) {
     const io = new IntersectionObserver((entries) => { inView = entries.some((e) => e.isIntersecting); }, { threshold: 0.01 });
     io.observe(canvas);
     const sim=propsRef.current.simulation??flight;
-    const releaseTicker = acquireFlightTicker(sim);
     let lastServiceClosed:boolean|undefined;
     const applied: { mode: string; section: number; explode: number; wireframe: boolean; hidden: string; isolate: string | null; parts: Assembly | undefined; visualEdits:VisualEdits|undefined; drawers: string; access:string; compC1: string; compC2: string; displayAt: number } = { mode: '', section: -1, explode: -1, wireframe: false, hidden: '', isolate: '', parts: undefined, visualEdits:undefined, drawers: '', access:'', compC1: '', compC2: '', displayAt: -1 };
     const rotors = new Array<number>(6).fill(0);
@@ -435,7 +438,6 @@ export function Garage3D(props: Garage3DProps) {
     return () => {
       cancelAnimationFrame(raf);
       redrawRef.current = null;
-      releaseTicker();
       observer.disconnect();
       io.disconnect();
       canvas.removeEventListener('wheel', onWheel);
@@ -544,7 +546,7 @@ export function Garage3D(props: Garage3DProps) {
         onLostPointerCapture={() => { drag.current = null; pointers.current.clear(); pinchDist.current = null; }}
         onKeyDown={onKeyDown}
       />
-      {!available && <div className="garage-canvas-fallback">3D WebGL view unavailable in this browser. The component list, inspector and engineering review remain available.</div>}
+      {!available && <div className="garage-canvas-fallback">3D WebGL view unavailable in this browser. The simulation controls and telemetry remain available; onboard views require WebGL.</div>}
       <div className="garage-scene-label"><span>Penrose BloodlinkMw</span><small>3D ENGINEERING MODEL · SIMULATION ONLY</small></div>
       <div className="garage-scene-hint">Drag to orbit · Scroll or pinch to zoom · Click a part</div>
       <div className="garage-body-orientation" aria-label="Aircraft body orientation"><svg width="102" height="75" viewBox="0 0 110 80" role="img" aria-label="Front at top, rear at bottom, payload side left"><path d="M55 17V63M19 40H91" stroke="currentColor" strokeWidth="1.5"/><path d="M55 17l-4 7h8z" fill="#42d589"/><rect x="45" y="32" width="20" height="16" rx="3" fill="none" stroke="currentColor"/><rect x="40" y="34" width="5" height="5" fill="#dba64d"/><rect x="40" y="41" width="5" height="5" fill="#dba64d"/><g fill="currentColor" fontSize="9" textAnchor="middle"><text x="55" y="11">FRONT</text><text x="55" y="75">REAR</text><text x="16" y="35">LEFT</text><text x="92" y="35">RIGHT</text></g></svg><small>Body axes · C1/C2 left</small></div>
