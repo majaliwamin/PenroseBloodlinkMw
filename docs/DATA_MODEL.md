@@ -1,6 +1,6 @@
 # Data model
 
-ORM: `backend/app/models.py`. Portable SQL migrations: `backend/migrations/001_initial.sql` through `004_active_mission_constraints.sql`. IDs are application-generated text (`usr_`, `unit_`, `dreq_`, `ms_`, `alr_`, ...). Timestamps are ISO-8601 UTC text (`2026-12-01T10:24:00Z`). Booleans are stored as 0/1 integers.
+ORM: `backend/app/models.py` (22 ORM tables; `garage_revisions` and `mobile_pairing_sessions` are managed directly by their routers). Portable SQL migrations: `backend/migrations/001_initial.sql` through `008_correct_aircraft_branding.sql` (including `002_ai_acknowledgements.sql` and `002_mobile_pairing_sessions.sql`). The schema contains 24 tables. IDs are application-generated text (`usr_`, `unit_`, `dreq_`, `ms_`, `alr_`, ...). Timestamps are ISO-8601 UTC text (`2026-12-01T10:24:00Z`). Booleans are stored as 0/1 integers.
 
 ## Tables
 
@@ -19,10 +19,19 @@ ORM: `backend/app/models.py`. Portable SQL migrations: `backend/migrations/001_i
 | `compartments` | Carrier compartments | aircraft_id, code (`C1`, `C2`), label, product, min_temp_c, max_temp_c, current_temp_c, sensor_id, sensor_connected, agitation, last_reading_at |
 | `compartment_readings` | Sensor history | compartment_id, at, temperature_c, sensor_connected, source |
 | `alerts` | Notifications | at, severity, category, title, message, source_ref, read, acknowledged_by, acknowledged_at |
-| `audit_logs` | Audit trail | at, actor, actor_role, action, entity, entity_id, detail |
+| `audit_log` | Audit trail with hash chain | at, actor, actor_role, action, entity, entity_id, detail, prev_hash, entry_hash |
+| `audit_chain_state` | Audit chain anchor | singleton state for the signed hash chain |
+| `login_attempts` | Database-backed login throttling | username, attempted_at, success |
 | `settings` | Runtime flags (read-only facts) | key, value, description |
 | `schema_migrations` | Applied SQL files | name, applied_at |
 | `ai_acknowledgements` | Human acknowledgement of advisory insights | insight_key, at, actor, note |
+| `mobile_pairing_sessions` | Durable phone pairing and flight relay | pair_id, purpose, device hash/label, expiry, latest telemetry/control JSON |
+| `garage_revisions` | Saved Garage project revisions | project, revision, payload JSON, timestamps |
+| `custody_events` | Blood-unit custody evidence | unit_ref, event type, actor, at, metadata |
+| `hardware_devices` | Simulated hardware-device registry | device identifiers, commissioning fields, metadata |
+| `sensor_calibrations` | Sensor identity and calibration metadata | compartment/sensor, calibration fields |
+| `temperature_excursions` | Temperature excursion evidence and review | compartment, readings, review disposition |
+| `readiness_assessments` | Non-authorising mission readiness | mission_ref, checks, verdict, metadata |
 
 ## KPI definitions (dashboard)
 

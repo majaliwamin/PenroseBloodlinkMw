@@ -49,9 +49,9 @@ def test_public_demo_is_read_only_and_ignores_admin_tokens(client, monkeypatch):
 def test_public_demo_database_is_isolated():
     env = {**os.environ, "AUTH_MODE": "public_demo", "DATABASE_URL": "postgresql://not-used/real-data"}
     subprocess.run([sys.executable, "-c",
-                    "from app.config import DATABASE_URL, _PUBLIC_DEMO_DIR; "
+                    "from pathlib import Path; from app.config import DATABASE_URL, _PUBLIC_DEMO_DIR; "
                     "assert DATABASE_URL.startswith('sqlite:///'); "
-                    "assert _PUBLIC_DEMO_DIR.name in DATABASE_URL; "
+                    "assert Path(_PUBLIC_DEMO_DIR.name).as_posix() in DATABASE_URL; "
                     "assert 'real-data' not in DATABASE_URL"], env=env, check=True)
 
 
@@ -77,7 +77,7 @@ def test_development_mode_uses_synthetic_admin_and_allows_demo_writes(client, mo
 def test_development_mode_uses_an_isolated_sqlite_database():
     env = {**os.environ, "AUTH_MODE": "development", "DATABASE_URL": "postgresql://not-used/real-data"}
     subprocess.run([sys.executable, "-c",
-                    "from app.config import DATABASE_URL, _PUBLIC_DEMO_DIR; "
+                    "from pathlib import Path; from app.config import DATABASE_URL, _PUBLIC_DEMO_DIR; "
                     "assert DATABASE_URL.startswith('sqlite:///'); "
-                    "assert _PUBLIC_DEMO_DIR.name in DATABASE_URL; "
+                    "assert Path(_PUBLIC_DEMO_DIR.name).as_posix() in DATABASE_URL; "
                     "assert 'real-data' not in DATABASE_URL"], env=env, check=True)

@@ -55,6 +55,9 @@
 .garage-light-toggle input{accent-color:#69c9a3;width:16px;height:16px}
 .garage-light-toggle input:disabled{opacity:.45}
 .garage-light-range{display:grid;grid-template-columns:1fr auto;gap:5px;align-items:center}
+.garage-light-select{display:grid;gap:5px;color:#dbe8f7}
+.garage-light-select select{width:100%;min-height:32px;border:1px solid #5c7188;border-radius:6px;background:#1c3045;color:#eef5ff;font:inherit;padding:4px 6px}
+.garage-light-select select:disabled{opacity:.5}
 .garage-light-range output{font-variant-numeric:tabular-nums;color:#c9d8e8}
 .garage-light-range input{grid-column:1/-1;width:100%;accent-color:#83b9e8}
 .garage-light-presets{display:grid;grid-template-columns:1fr 1fr;gap:6px}

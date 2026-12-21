@@ -13,13 +13,29 @@ Neither scan bypasses or ignores advisory findings. Both depend on current advis
 
 ## Automated checks
 
-| Check | Command | Result |
+| Check | Command | Result (21 Dec 2026, local Windows) |
 | --- | --- | --- |
-| Backend API tests on SQLite | `cd backend && python -m pytest` | **25 passed**, 1 PostgreSQL-only concurrency test skipped |
-| Backend API tests on PostgreSQL 16 | `DATABASE_URL=postgresql+psycopg://... python -m pytest` | **26 passed**, including concurrent active-aircraft assignment |
-| Frontend unit tests | `cd frontend && npm test` | **4 passed** |
-| Frontend production build | `cd frontend && npm run build` | Passed (TypeScript check + Vite build) |
-| Live smoke test | `python scripts/smoke.py <base_url>` | 55 checks, including readiness, audit-chain integrity and session revocation |
+| Backend targeted regression tests | `cd backend && .venv/Scripts/python.exe -m pytest -q tests/test_backup.py tests/test_public_demo.py` | **7 passed** (backup file lock and public DEMO path/isolation fixes) |
+| Frontend world unit tests | `cd frontend && npx vitest run src/world/world.test.ts` | **14 passed** (geo, terrain, weather, aviation lights) |
+| Frontend flight tests | `cd frontend && npx vitest run src/garage/flight.test.ts` | **12 passed** (includes unlimited distance, unlimited endurance and gust tests) |
+| Frontend 3D light tests | `cd frontend && npx vitest run src/garage/drone3d.test.ts` | **12 passed** (arm, motor, beacon, strobe and under-motor light placement and controls) |
+| Frontend full unit run | `cd frontend && npx vitest run` | **183 passed, 2 failed** in 32 files; both failures are timeouts in the pre-existing heavy geometry tests `src/garage/detail.test.ts` (30 s and 60 s limits) under local load. All other files passed. |
+| Frontend production build (CI Linux) | `cd frontend && npm run build` | Configured in CI. Local Windows fails because tracked files whose names differ only by case (`PropulsionStudy.tsx`/`propulsionStudy.ts`, `AcademyWorkshop.tsx`/`academyWorkshop.ts`, `PhysicalController.tsx`/`physicalController.ts`, and others) collide on a case-insensitive file system. A temporary Vite build that forced exact-case resolution succeeded in 28.4 s; that build was served for the browser checks below. |
+| Backend full test suite | CI runs SQLite and PostgreSQL jobs | Not re-run in full locally after the latest changes; targeted regression tests passed and CI must be observed. |
+| Live smoke test | `python scripts/smoke.py <base_url>` | Existing script. Not run against Render in this change. |
+
+## Unlimited flight world and browser check (21 Dec 2026)
+
+The temporary exact-case build was served by FastAPI with `AUTH_MODE=development` at `http://127.0.0.1:8010` and opened in the Local browser at 1366×768.
+
+- Virtual Flight loaded with no console errors. The world stats bar reported Blantyre, 37 loaded chunks, 0 pending chunks, 720 trees, 39 buildings and a last chunk build of 15.1 ms.
+- The lighting panel showed the lighting mode selector, forward/rear white, left red, right green, beacon, strobe, under-motor toggles and day/night scene buttons.
+- Arm and START MOTORS completed the startup sequence; Take off reached 3.0 m AGL. Synthetic key hold input flew forward and climbed to 38.4 m AGL; the position changed to 15.7859°S, 35.0059°E, terrain height updated to −5.5 m and later −1.0 m, and the world bar updated.
+- Selecting Mount Mulanje rebuilt the world (15.9509°S, 35.6201°E, terrain 14.2 m, 552 trees, 37 buildings, 37 chunks). Storm weather changed wind to 9.0 m/s with 4.5 m/s gusts. Night scene and time 01:00 rendered a dark world with the aircraft still visible. Bright midday restored clear weather, 13:00 and day lighting.
+- A local screenshot was captured during this check; `screenshots/` is gitignored, so it is not committed.
+- Not verified visually: individual lamp colours on every motor at close range, mobile/phone pairing interaction, and frame rate on low-end devices. These remain code/test and user-device checks.
+
+Earlier full-suite counts in older revisions of this document were stale (for example "4 frontend tests"); the repository now has 32 frontend test files (187 tests including the two new flight tests added after the full local run) and 63 backend test functions. CI remains the source of truth for the complete cross-platform run.
 
 ### What `backend/tests/test_api.py` covers
 

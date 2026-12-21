@@ -2,10 +2,12 @@
 import * as THREE from 'three';
 import {batchRigidMeshes} from './renderBatch';
 import {buildDrone,type DroneHandle} from './drone3d';
-import {GROUND_Y,closedAccess,type ViewMode} from './droneModelTypes';
+import {GROUND_Y,ROTOR_RADIUS,closedAccess,type ViewMode} from './droneModelTypes';
 import {clamp,type Assembly,type PartId} from './model';
 import {flight,PHASE_LABEL} from './flight';
-import {MODEL_YAW} from './flightDynamics';
+import {ARM_M,MODEL_YAW} from './flightDynamics';
+import {DEFAULT_AVIATION_LIGHT_SETTINGS,evaluateAviationLights,type AviationLightSettings} from '../world/aviationLights';
+import {WorldEnvironment} from '../world/environment';
 import {flightPresentation} from './flightPresentation';
 import type {VisualEdits} from './visualEdits';
 import type {Garage3DProps} from './Garage3D';
@@ -50,22 +52,25 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
     renderer.setPixelRatio(1);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.14;
+    renderer.toneMappingExposure = 1.18;
     renderer.shadowMap.enabled = false;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.localClippingEnabled = true;
 
     const scene = new THREE.Scene();
-    // Lift the studio backdrop slightly so dark propulsion parts remain distinct at the default zoom.
-    scene.background = new THREE.Color(0x26394d);
-    scene.fog = new THREE.Fog(0x26394d, 70, 800);
+    // Bright daylight studio backdrop; the flight world replaces it with sky and terrain.
+    const studioBackground = new THREE.Color(0x7fa8cc);
+    const studioFog = new THREE.Fog(0x7fa8cc, 130, 1500);
+    scene.background = studioBackground.clone();
+    scene.fog = studioFog;
 
 
-    const cam = new THREE.PerspectiveCamera(34, 1.6, 0.03, 1000);
+    const cam = new THREE.PerspectiveCamera(34, 1.6, 0.03, 20000);
 
     // ---------- lighting: key with shadows, cool fill, rim and hemisphere ----------
-    scene.add(new THREE.HemisphereLight(0xd8e8f8, 0x3a4654, 1.2));
-    const key = new THREE.DirectionalLight(0xffffff, 2.8);
+    const hemi = new THREE.HemisphereLight(0xd8e8f8, 0x586674, 1.35);
+    scene.add(hemi);
+    const key = new THREE.DirectionalLight(0xffffff, 2.9);
     key.position.set(7, 12, 8);
     key.castShadow = false;
     const mapSize = 512;
@@ -77,12 +82,18 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
     key.shadow.normalBias = 0.025;
     key.shadow.radius = 3;
     scene.add(key);
-    const fill = new THREE.DirectionalLight(0xa9cbed, 0.95);
+    scene.add(key.target);
+    const fill = new THREE.DirectionalLight(0xa9cbed, 1.0);
     fill.position.set(-8, 5, -4);
     scene.add(fill);
-    const rim = new THREE.DirectionalLight(0xe8f3ff, 1.2);
+    scene.add(fill.target);
+    const rim = new THREE.DirectionalLight(0xe8f3ff, 1.25);
     rim.position.set(-4, 7, -10);
     scene.add(rim);
+    scene.add(rim.target);
+    const unitsPerMeter = ROTOR_RADIUS / ARM_M;
+    const world = new WorldEnvironment(scene, renderer, unitsPerMeter, { hemi, key, fill, rim });
+    world.setStatsCallback((stats) => propsRef.current.onWorldStats?.(stats));
 
     // ---------- studio floor, grid and contact shadow ----------
     const floor = new THREE.Mesh(
@@ -200,9 +211,17 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       const fit = clamp(1.5 / Math.max(0.55, aspect), 1, 2.3);
       const dist = (13.2 * fit) / clamp(c.zoom, 0.45, 2.6);
       const s=sim.getState();
+      const env=p.flightBound?p.environment:undefined;
+      const worldActive=Boolean(env?.enabled);
+      let originX=s.xM,originZ=s.zM,groundM=0;
+      if(worldActive&&env){const frame=world.update(env,s.xM,s.zM,s.simTimeSec,cam);originX=frame.originX;originZ=frame.originZ;groundM=frame.groundM;}else world.deactivate();
       const pose=flightPresentation(s.xM,s.zM,s.altitudeM);
-      const cx=p.flightBound?pose.cameraX:0,cz=p.flightBound?pose.cameraZ:0;
-      const ty = -0.08+(p.flightBound?pose.cameraY:0);
+      const ax=worldActive?(s.xM-originX)*unitsPerMeter:pose.x;
+      const az=worldActive?(s.zM-originZ)*unitsPerMeter:pose.z;
+      const groundY=worldActive?groundM*unitsPerMeter:0;
+      const ay=worldActive?groundY-GROUND_Y+pose.y:pose.y;
+      const cx=p.flightBound?ax:0,cz=p.flightBound?az:0;
+      const ty=p.flightBound?(worldActive?ay-0.08:-0.08+pose.cameraY):-0.08;
       cam.position.set(
         cx+Math.cos(c.pitch) * Math.sin(c.yaw) * dist,
         ty + Math.sin(c.pitch) * dist,
@@ -269,7 +288,7 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       let altitudeM = 0;
       if (p.flightBound) {
         altitudeM = s.altitudeM;
-        handle.root.position.set(pose.x,pose.y,pose.z);
+        handle.root.position.set(ax,ay,az);
         handle.root.rotation.set(s.pitchDeg * DEG, -s.headingDeg * DEG, s.rollDeg * DEG, 'YXZ');
         handle.root.quaternion.multiply(bodyYaw);
       } else {
@@ -277,30 +296,45 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
         handle.root.rotation.set(0, 0, 0);
       }
       
-      const lighting=propsRef.current.lighting??{master:true,front:true,rear:true,left:true,right:true,strobe:true,brightness:1,night:false};
-      handle.setFlightLights({master:lighting.master,front:lighting.front,rear:lighting.rear,left:lighting.left,right:lighting.right,strobe:lighting.strobe&&(s.simTimeSec*sim.flashHz)%1<.25,brightness:lighting.brightness});
-      const sceneGain=lighting.night ? 0.72 : 1;key.intensity=2.8*sceneGain;fill.intensity=.95*sceneGain;rim.intensity=1.2*sceneGain;
-      if(p.flightBound){
-        // Keep the skid envelope above the floor even when banked.
-        // Cache skid bounds in aircraft coordinates; transform only eight corners per frame.
-        if(boundsDirty){
-          handle.root.updateMatrixWorld(true);inverse.copy(handle.root.matrixWorld).invert();landingLocal.makeEmpty();
-          handle.partGroups.landing.traverse(obj=>{
-            if(!(obj instanceof THREE.Mesh))return;
-            if(!obj.geometry.boundingBox)obj.geometry.computeBoundingBox();
-            if(obj.geometry.boundingBox)landingLocal.union(landingBox.copy(obj.geometry.boundingBox).applyMatrix4(inverse.clone().multiply(obj.matrixWorld)));
-          });boundsDirty=false;
-        }
-        if(!landingLocal.isEmpty()){
-          handle.root.updateMatrix();let minY=Infinity;
-          for(const x of [landingLocal.min.x,landingLocal.max.x])for(const y of [landingLocal.min.y,landingLocal.max.y])for(const z of [landingLocal.min.z,landingLocal.max.z])minY=Math.min(minY,corner.set(x,y,z).applyMatrix4(handle.root.matrix).y);
-          if(minY<GROUND_Y)handle.root.position.y+=GROUND_Y-minY;
-        }
-        floor.position.x=pose.x;floor.position.z=pose.z;grid.position.x=Math.round(pose.x/2)*2;grid.position.z=Math.round(pose.z/2)*2;
-        key.position.set(pose.x+7,pose.y+12,pose.z+8);key.target.position.set(pose.x,pose.y,pose.z);
-        if(!key.target.parent)scene.add(key.target);
+      const lighting: AviationLightSettings = propsRef.current.lighting ?? DEFAULT_AVIATION_LIGHT_SETTINGS;
+      const evaluated = evaluateAviationLights(s.simTimeSec, lighting, s.phase);
+      handle.setFlightLights({ ...evaluated, night: lighting.night });
+      floor.visible = !worldActive; grid.visible = !worldActive; home.visible = !worldActive;
+      if (!worldActive) {
+        hemi.color.setHex(0xd8e8f8); hemi.groundColor.setHex(0x586674); hemi.intensity = 1.35;
+        key.color.setHex(0xffffff); fill.color.setHex(0xa9cbed); rim.color.setHex(0xe8f3ff);
+        const sceneGain = lighting.night ? 0.72 : 1;
+        key.intensity = 2.9 * sceneGain; fill.intensity = 1.0 * sceneGain; rim.intensity = 1.25 * sceneGain;
+        scene.background = studioBackground; scene.fog = studioFog;
+        renderer.toneMappingExposure = lighting.night ? 1.02 : 1.18;
       }
-      contact.position.set(handle.root.position.x, GROUND_Y + 0.008, handle.root.position.z);
+      if(p.flightBound){
+        if(worldActive){
+          const sun=world.getSunDirection();
+          key.position.set(ax+sun.x*120,ay+sun.y*120,az+sun.z*120);key.target.position.set(ax,ay,az);
+          fill.position.set(ax-60,ay+40,az-30);fill.target.position.set(ax,ay,az);
+          rim.position.set(ax-40,ay+52,az-90);rim.target.position.set(ax,ay,az);
+        } else {
+          // Keep the skid envelope above the floor even when banked.
+          // Cache skid bounds in aircraft coordinates; transform only eight corners per frame.
+          if(boundsDirty){
+            handle.root.updateMatrixWorld(true);inverse.copy(handle.root.matrixWorld).invert();landingLocal.makeEmpty();
+            handle.partGroups.landing.traverse(obj=>{
+              if(!(obj instanceof THREE.Mesh))return;
+              if(!obj.geometry.boundingBox)obj.geometry.computeBoundingBox();
+              if(obj.geometry.boundingBox)landingLocal.union(landingBox.copy(obj.geometry.boundingBox).applyMatrix4(inverse.clone().multiply(obj.matrixWorld)));
+            });boundsDirty=false;
+          }
+          if(!landingLocal.isEmpty()){
+            handle.root.updateMatrix();let minY=Infinity;
+            for(const x of [landingLocal.min.x,landingLocal.max.x])for(const y of [landingLocal.min.y,landingLocal.max.y])for(const z of [landingLocal.min.z,landingLocal.max.z])minY=Math.min(minY,corner.set(x,y,z).applyMatrix4(handle.root.matrix).y);
+            if(minY<GROUND_Y)handle.root.position.y+=GROUND_Y-minY;
+          }
+          floor.position.x=pose.x;floor.position.z=pose.z;grid.position.x=Math.round(pose.x/2)*2;grid.position.z=Math.round(pose.z/2)*2;
+          key.position.set(pose.x+7,pose.y+12,pose.z+8);key.target.position.set(pose.x,pose.y,pose.z);
+        }
+      }
+      contact.position.set(handle.root.position.x, (worldActive ? groundY + 0.08 : GROUND_Y + 0.008), handle.root.position.z);
       const spread = 1 + altitudeM * 0.018;
       contact.scale.set(8.6 * spread, 6.2 * spread, 1);
       (contact.material as THREE.MeshBasicMaterial).opacity = 1 / (1 + altitudeM * 0.22);
@@ -356,8 +390,10 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       raf = requestAnimationFrame(loop);
       if(contextLost||document.hidden||!inView){last=now;if(previousActive){quality.reset();setMetrics(meter.idle());}previousActive=false;return;}
       const s=sim.getState();
-      const visualState=[s.phase,s.armed,s.altitudeM,s.xM,s.zM,s.headingDeg,s.pitchDeg,s.rollDeg,s.batteryPct.toFixed(0),sim.navLights,sim.beaconEnabled,sim.flashHz,(s.simTimeSec*sim.flashHz)%1<.25&&s.armed&&sim.beaconEnabled].join('|');
-      if(!dirty&&!serviceAnimating&&!s.motors.some(m=>m.rpm>0)&&visualState===lastVisualState){if(previousActive){quality.reset();setMetrics(meter.idle());}previousActive=false;return;}
+      const props=propsRef.current;
+      const worldDriven=Boolean(props.flightBound&&props.environment?.enabled);
+      const visualState=[s.phase,s.armed,s.altitudeM,s.xM,s.zM,s.headingDeg,s.pitchDeg,s.rollDeg,s.batteryPct.toFixed(0),sim.navLights,sim.beaconEnabled,sim.flashHz,(s.simTimeSec*sim.flashHz)%1<.25&&s.armed&&sim.beaconEnabled,JSON.stringify(props.lighting??null),props.environment?`${props.environment.weatherId}|${props.environment.timeHours}|${props.environment.lat}|${props.environment.lng}|${props.environment.kind}`:''].join('|');
+      if(!dirty&&!serviceAnimating&&!s.motors.some(m=>m.rpm>0)&&visualState===lastVisualState&&!worldDriven){if(previousActive){quality.reset();setMetrics(meter.idle());}previousActive=false;return;}
       if(now-last<1000/30-1)return;
       const interval=now-last,dt=Math.min(.1,Math.max(0,interval/1000));last=now;
       const wasDirty=dirty,start=performance.now();
@@ -378,6 +414,7 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('webglcontextlost',onContextLost);canvas.removeEventListener('webglcontextrestored',onContextRestored);
       pickRef.current = null;
+      world.dispose();
       batch?.dispose();
       handle.dispose();
       outline.geometry.dispose();

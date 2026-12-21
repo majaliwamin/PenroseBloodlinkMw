@@ -17,8 +17,9 @@ os.environ["CORS_ORIGINS"] = "http://testserver"
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.database import SessionLocal  # noqa: E402
+from app.database import SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
+from app.migrate import run_migrations  # noqa: E402
 from app.seed import seed_demo  # noqa: E402
 
 
@@ -30,6 +31,9 @@ def client():
 
 @pytest.fixture(autouse=True)
 def fresh_db():
+    # Ensure the schema exists even when a test does not start the app lifespan
+    # through the session client (for example backup or static-file tests).
+    run_migrations(engine)
     with SessionLocal() as db:
         seed_demo(db)
     yield

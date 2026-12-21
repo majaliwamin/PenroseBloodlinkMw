@@ -12,6 +12,10 @@ COPY backend/requirements.txt /app/backend/requirements.txt
 RUN python -m pip install --no-cache-dir -r /app/backend/requirements.txt
 COPY backend/ /app/backend/
 COPY --from=frontend /app/frontend/dist /app/frontend/dist
+RUN useradd --create-home --uid 10001 appuser \
+    && mkdir -p /data \
+    && chown -R appuser:appuser /app /data
+USER appuser
 WORKDIR /app/backend
 EXPOSE 8000
 # An explicit opt-in public DEMO uses the isolated, read-only app startup.
