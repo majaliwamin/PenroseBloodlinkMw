@@ -7,6 +7,7 @@ import {clamp,type Assembly,type PartId} from './model';
 import {flight,PHASE_LABEL} from './flight';
 import {ARM_M,MODEL_YAW} from './flightDynamics';
 import {DEFAULT_AVIATION_LIGHT_SETTINGS,evaluateAviationLights,type AviationLightSettings} from '../world/aviationLights';
+import {GroundLights} from '../world/groundLights';
 import {WorldEnvironment} from '../world/environment';
 import {flightPresentation} from './flightPresentation';
 import type {VisualEdits} from './visualEdits';
@@ -117,7 +118,8 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
     scene.add(rim);
     scene.add(rim.target);
     const unitsPerMeter = ROTOR_RADIUS / ARM_M;
-    const world = new WorldEnvironment(scene, renderer, unitsPerMeter, { hemi, key, fill, rim });
+    const pools=new GroundLights(unitsPerMeter);
+    const world = new WorldEnvironment(scene, renderer, unitsPerMeter, { hemi, key, fill, rim },pools);
     world.setStatsCallback((stats) => propsRef.current.onWorldStats?.(stats));
 
     // ---------- studio floor, grid and contact shadow ----------
@@ -125,6 +127,7 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       new THREE.CircleGeometry(42, 64),
       new THREE.MeshStandardMaterial({ color: 0x304358, roughness: 0.94, metalness: 0.02 }),
     );
+    pools.attach(floor.material);
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = GROUND_Y;
     floor.receiveShadow = true;
@@ -153,6 +156,9 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
     // ---------- drone model ----------
     const handle: DroneHandle = buildDrone();
     scene.add(handle.root);
+    let redBelly:THREE.Object3D|undefined,greenBelly:THREE.Object3D|undefined;
+    handle.root.traverse(o=>{if(o.userData.bellyLight==='left')redBelly=o;if(o.userData.bellyLight==='right')greenBelly=o;});
+    const redPosition=new THREE.Vector3(),greenPosition=new THREE.Vector3();
     const reflection=aircraftReflection();
     const aircraftMaterials=new Set<THREE.MeshStandardMaterial>();
     handle.root.traverse(object=>{
@@ -393,7 +399,7 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       }
       
       const lighting: AviationLightSettings = propsRef.current.lighting ?? DEFAULT_AVIATION_LIGHT_SETTINGS;
-      const evaluated = evaluateAviationLights(s.simTimeSec, lighting, s.phase);
+      const evaluated = evaluateAviationLights(now/1000, lighting, s.phase);
       handle.setFlightLights({ ...evaluated, night: lighting.night });
       floor.visible = !worldActive; grid.visible = !worldActive; home.visible = !worldActive;
       if (!worldActive) {
@@ -431,6 +437,10 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
           floor.position.x=pose.x;floor.position.z=pose.z;grid.position.x=Math.round(pose.x/2)*2;grid.position.z=Math.round(pose.z/2)*2;
           key.position.set(pose.x+7,pose.y+12,pose.z+8);key.target.position.set(pose.x,pose.y,pose.z);
         }
+      }
+      if(redBelly&&greenBelly){
+        redBelly.getWorldPosition(redPosition);greenBelly.getWorldPosition(greenPosition);
+        pools.update(redPosition,greenPosition,p.flightBound&&visibleChain(redBelly)?evaluated.left:0,p.flightBound&&visibleChain(greenBelly)?evaluated.right:0,lighting.night);
       }
       contact.position.set(handle.root.position.x, (worldActive ? groundY + 0.08 : GROUND_Y + 0.008), handle.root.position.z);
       const spread = 1 + altitudeM * 0.018;
@@ -484,8 +494,14 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       }
       cam.up.set(0,1,0);cam.lookAt(worldCenter);
       const view=p.onboardView;
-      const fov=view&&view!=='orbit'?p.onboardFov??70:ORBIT_FOV;const near=campusOverview?2:.05;if(cam.fov!==fov||cam.near!==near){cam.fov=fov;cam.near=near;cam.updateProjectionMatrix();}
-      if(p.flightBound&&view&&view!=='orbit'){
+      if(p.flightBound&&view==='chase'){
+        const heading=s.headingDeg*DEG;
+        cam.position.set(worldCenter.x-Math.sin(heading)*fitted*.8,worldCenter.y+fitted*.4,worldCenter.z+Math.cos(heading)*fitted*.8);
+        if(worldActive)cam.position.y=Math.max(cam.position.y,unitsPerMeter*world.groundHeightM(originX+cam.position.x/unitsPerMeter,originZ+cam.position.z/unitsPerMeter)+unitsPerMeter);
+        cam.lookAt(worldCenter);
+      }
+      const fov=view==='front'||view==='down'?p.onboardFov??70:ORBIT_FOV;const near=campusOverview?2:.05;if(cam.fov!==fov||cam.near!==near){cam.fov=fov;cam.near=near;cam.updateProjectionMatrix();}
+      if(p.flightBound&&(view==='front'||view==='down')){
         const lens=handle.cameraLenses[view==='front'?0:1];
         if(lens&&visibleChain(lens)){
           const origin=lens.getWorldPosition(lensOrigin);
@@ -514,15 +530,15 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       const props=propsRef.current;
       const worldDriven=Boolean(props.flightBound&&props.environment?.enabled);
       const visualState=[s.phase,s.armed,s.altitudeM,s.xM,s.zM,s.headingDeg,s.pitchDeg,s.rollDeg,s.batteryPct.toFixed(0),sim.navLights,sim.beaconEnabled,sim.flashHz,(s.simTimeSec*sim.flashHz)%1<.25&&s.armed&&sim.beaconEnabled,JSON.stringify(props.lighting??null),props.environment?`${props.environment.weatherId}|${props.environment.timeHours}|${props.environment.lat}|${props.environment.lng}|${props.environment.kind}`:''].join('|');
-      if(!dirty&&!serviceAnimating&&!s.motors.some(m=>m.rpm>0)&&visualState===lastVisualState&&!worldDriven){if(previousActive){quality.reset();setMetrics(meter.idle());}previousActive=false;return;}
+      if(!dirty&&!serviceAnimating&&!s.motors.some(m=>m.rpm>0)&&visualState===lastVisualState&&!worldDriven&&!props.lighting?.night){if(previousActive){quality.reset();setMetrics(meter.idle());}previousActive=false;return;}
       const spinning=s.motors.some(m=>m.rpm>0);
-      const intervalTarget=worldDriven&&!spinning&&s.phase==='OFF'&&!dirty&&!serviceAnimating&&!world.hasPendingChunks()?1000/8:1000/30;
+      const intervalTarget=worldDriven&&!spinning&&s.phase==='OFF'&&!dirty&&!serviceAnimating&&!world.hasPendingChunks()?1000/12:1000/(smallDevice?30:60);
       if(now-last<intervalTarget-1)return;
       const interval=now-last,dt=Math.min(.1,Math.max(0,interval/1000));last=now;
       const wasDirty=dirty,start=performance.now();
       dirty=false;lastVisualState=visualState;draw(now,dt);
       // Ignore initial shader construction, idle gaps and edits. Adjust only display resolution.
-      if(spinning&&previousActive&&!wasDirty&&!propsRef.current.fullResolution&&interval<250&&quality.observe(performance.now()-start,interval))resize();
+      if((spinning||worldDriven&&s.phase!=='OFF')&&previousActive&&!wasDirty&&!propsRef.current.fullResolution&&interval<250&&quality.observe(performance.now()-start,interval))resize();
       previousActive=true;
     };
     // Draw once on demand so view changes (mode, explode, drawers, camera) show even when the loop is paused.

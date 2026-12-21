@@ -32,3 +32,13 @@ describe('MUST campus snapshot',()=>{
     for(const chunk of chunks){expect(chunk.mesh).not.toBeNull();expect(Array.from(chunk.mesh!.geometry.getAttribute('position').array).every(Number.isFinite)).toBe(true);chunk.mesh!.geometry.dispose();}
   });
 });
+
+it('renders the actual clinic as part of batched geometry, not a photo billboard',()=>{
+ const profile=createRegionProfile(locationById(MUST_LOCATION_ID));
+ const clinic=CAMPUS_BUILDINGS.find(b=>b.id===MUST_CLINIC.id)!;
+ const x=(clinic.minX+clinic.maxX)/2,z=(clinic.minZ+clinic.maxZ)/2;
+ const chunk=campusChunkMesh(profile,Math.floor(x/CHUNK_SIZE_M)*CHUNK_SIZE_M,Math.floor(z/CHUNK_SIZE_M)*CHUNK_SIZE_M);
+ expect(chunk.mesh?.children).toHaveLength(0);
+ expect(chunk.mesh?.geometry.getAttribute('position').count).toBeGreaterThan(1000);
+ chunk.mesh?.geometry.dispose();
+});

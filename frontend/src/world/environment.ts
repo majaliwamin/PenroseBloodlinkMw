@@ -13,9 +13,10 @@ import {
   type RegionProfile,
 } from './terrain';
 import {
-  sampleWeather, skyPalette, sunDirection, weatherPreset, type WeatherPresetId,
+  sampleWeather, skyPalette, sunDirection, daylightFactor, weatherPreset, type WeatherPresetId,
 } from './weather';
 import { campusCoverage } from './mustCampus';
+import type { GroundLights } from './groundLights';
 import { campusChunkMesh } from './mustCampusMeshes';
 import { ORIGIN_REBASE_M, localToGeo, type GeoPoint, type RegionKind } from './geo';
 
@@ -122,11 +123,15 @@ export class WorldEnvironment {
   private readonly terrainMaterial: THREE.MeshStandardMaterial;
 
   private readonly sky: THREE.Mesh;
+  private readonly groundLights?: GroundLights;
   private readonly skyUniforms: {
     topColor: { value: THREE.Color };
     horizonColor: { value: THREE.Color };
     sunColor: { value: THREE.Color };
     sunDirection: { value: THREE.Vector3 };
+    night: {value:number};
+    moonDirection: {value:THREE.Vector3};
+    stars: {value:number};
   };
   private readonly fog: THREE.Fog;
   private readonly sunVector = { x: 0.4, y: 0.8, z: 0.3 };
@@ -159,11 +164,13 @@ export class WorldEnvironment {
       fill: THREE.DirectionalLight;
       rim: THREE.DirectionalLight;
     },
+    groundLights?:GroundLights,
   ) {
     this.scene = scene;
     this.renderer = renderer;
     this.unitsPerMeter = unitsPerMeter;
     this.lights = lights;
+    this.groundLights=groundLights;
 
     this.group.name = 'Streaming world';
     // Every child (terrain, trees, buildings, water and rebased positions)
@@ -190,12 +197,15 @@ export class WorldEnvironment {
     this.terrainTexture.needsUpdate=true;
     this.terrainMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, map:this.terrainTexture, roughness: 0.96, metalness: 0 });
 
+    groundLights?.attach(this.terrainMaterial);
     // Daylight sky dome with a warm sun disc and horizon haze.
     this.skyUniforms = {
       topColor: { value: new THREE.Color() },
       horizonColor: { value: new THREE.Color() },
       sunColor: { value: new THREE.Color() },
       sunDirection: { value: new THREE.Vector3(0.4, 0.8, 0.3) },
+      night:{value:0}, stars:{value:0},
+      moonDirection:{value:new THREE.Vector3(Math.random()-.5,.35+Math.random()*.4,Math.random()-.5).normalize()},
     };
     const skyGeometry = new THREE.SphereGeometry(16000, 32, 18);
     const skyMaterial = new THREE.ShaderMaterial({
@@ -215,6 +225,9 @@ export class WorldEnvironment {
         uniform vec3 horizonColor;
         uniform vec3 sunColor;
         uniform vec3 sunDirection;
+        uniform vec3 moonDirection;
+        uniform float night,stars;
+        float starHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
         varying vec3 vDirection;
         void main() {
           vec3 dir = normalize(vDirection);
@@ -224,7 +237,15 @@ export class WorldEnvironment {
           float sunDot = max(dot(dir, normalize(sunDirection)), 0.0);
           float disc = pow(sunDot, 900.0);
           float halo = pow(sunDot, 28.0) * 0.22;
-          col += sunColor * (disc * 1.6 + halo);
+          col += sunColor * (disc * 1.6 + halo)*(1.0-night);
+          if(night>0.0 && dir.y>0.0){
+            vec2 uv=vec2(atan(dir.z,dir.x)/6.283185,asin(dir.y)/3.14159)*vec2(480.0,240.0);
+            vec2 cell=floor(uv), offset=vec2(starHash(cell+9.0),starHash(cell+25.0))*.6+.2;
+            float star=step(.985,starHash(cell))*(1.0-smoothstep(.025,.16,length(fract(uv)-offset)));
+            col+=vec3(.72,.83,1.0)*star*stars*night*1.8;
+            float moonDot=dot(dir,moonDirection);
+            col+=vec3(.85,.89,1.0)*night*stars*(smoothstep(.99965,.99982,moonDot)*1.5+pow(max(moonDot,0.0),450.0)*.035);
+          }
           if (dir.y < 0.0) col = mix(col, horizonColor * 0.82, clamp(-dir.y * 4.0, 0.0, 1.0));
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
@@ -443,8 +464,11 @@ export class WorldEnvironment {
     toColor(palette.horizon, this.skyUniforms.horizonColor.value);
     toColor(palette.sun, this.skyUniforms.sunColor.value);
     this.skyUniforms.sunDirection.value.set(sun.x, sun.y, sun.z);
+    const night=daylightFactor(settings.timeHours)<.1;
+    this.skyUniforms.night.value=night?1:0;
+    this.skyUniforms.stars.value=1-weather.cloudCover*.82;
 
-    this.scene.background = toColor(palette.horizon, new THREE.Color());
+    this.scene.background = this.skyUniforms.horizonColor.value;
     const fogFarM = Math.max(180, Math.min(900, preset.visibilityM * 0.12));
     this.fog.color.setRGB(palette.fog[0], palette.fog[1], palette.fog[2], THREE.SRGBColorSpace);
     this.fog.near = fogFarM * 0.24 * this.unitsPerMeter;
@@ -555,6 +579,7 @@ export class WorldEnvironment {
       const material = sprite.material as THREE.SpriteMaterial;
       material.color.copy(this.cloudColors.color).lerp(this.cloudColors.shadow, 0.25 + (1 - palette.sunIntensity / 3.1) * 0.4);
       material.opacity = Math.min(0.92, 0.22 + cover * 0.78) * field.shade;
+      if(palette.sunIntensity<.5)material.color.multiplyScalar(.22);
       material.rotation = (i % 7) * 0.2;
     }
   }
@@ -671,7 +696,7 @@ export class WorldEnvironment {
     this.group.add(group);
     this.lastChunkMs = performance.now() - started;
     const campus=profile.campus?campusChunkMesh(profile,startX,startZ):null;
-    if(campus?.mesh)group.add(campus.mesh);
+    if(campus?.mesh){this.groundLights?.attach(campus.mesh.material as THREE.MeshStandardMaterial);group.add(campus.mesh);}
     return {
       campusMesh:campus?.mesh??undefined,
       key: `${cx},${cz}`,

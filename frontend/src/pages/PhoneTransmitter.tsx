@@ -13,14 +13,14 @@ export function PhoneTransmitter(){
   const [dashboard,setDashboard]=useState<DashboardStatus|null>(null),[rtt,setRtt]=useState<number|null>(null);
   const [frame,setFrame]=useState(initial),ref=useRef(initial());
   const wake=useRef<(urgent?:boolean)=>void>(()=>{});
-  const update=(p:Partial<PhoneFrame>)=>{ref.current={...ref.current,...p};setFrame({...ref.current});wake.current(p.command!==undefined||((p.pitch===0&&p.roll===0)||(p.yaw===0&&p.climb===0)));};
+  const update=(p:Partial<PhoneFrame>)=>{ref.current={...ref.current,...p};setFrame({...ref.current});wake.current(p.command!==undefined&&['stop','land','emergency'].includes(p.command));};
   const command=(c:PhoneCommand)=>update({pitch:0,roll:0,climb:0,yaw:0,command:c,command_id:ref.current.command_id+1});
   useEffect(()=>{
     let active=true,timer:number|undefined,token='',abort:AbortController|undefined,inFlight=false,lastSuccess=performance.now(),lastSent=0,lastMetric=0,serverEpoch=0,pairedAt=0,expired=false,preempted=false;
     const code=new URLSearchParams(location.hash.slice(1)).get('code');
 
     const captured=()=>Math.round(serverEpoch+Date.now()-pairedAt);
-    const neutralize=()=>{if(!ref.current.pitch&&!ref.current.roll&&!ref.current.climb&&!ref.current.yaw)return;ref.current={...ref.current,pitch:0,roll:0,climb:0,yaw:0};setFrame({...ref.current});};
+    const neutralize=()=>{if(!ref.current.pitch&&!ref.current.roll&&!ref.current.climb&&!ref.current.yaw)return;ref.current={...ref.current,pitch:0,roll:0,climb:0,yaw:0};setFrame({...ref.current});wake.current();};
     const leave=()=>{
       neutralize();if(!token||expired)return;
       ref.current={...ref.current,command:'stop',command_id:ref.current.command_id+1};
@@ -43,6 +43,7 @@ export function PhoneTransmitter(){
         if(!r.ok)throw Error('Control update delayed.');
         const data=await r.json() as {accepted:boolean;dashboard?:DashboardStatus|null;server_time_ms?:number};
         if(data.server_time_ms){serverEpoch=data.server_time_ms;pairedAt=Date.now();}
+        if(!data.accepted&&!preempted){const reply=await resumePhone('flight',token);if(active)apply(reply);return;}
         if(active&&!preempted){
           const now=performance.now();lastSuccess=now;
           const d=data.dashboard&&data.dashboard.age_ms<6500?data.dashboard:null;

@@ -1,6 +1,5 @@
 import * as THREE from 'three';
-import { MUST_CLINIC_PHOTO } from './mustClinicPhoto';
-import { CAMPUS_BUILDINGS, CAMPUS_ROADS, MUST_CLINIC, MUST_ARRIVAL, MUST_PAD_RADIUS } from './mustCampus';
+import { CAMPUS_BUILDINGS, CAMPUS_ROADS, MUST_CLINIC, MUST_ARRIVAL, MUST_PAD_RADIUS, campusClearOfStructures, segmentDistance } from './mustCampus';
 import { CHUNK_SIZE_M, terrainHeightAt, type RegionProfile } from './terrain';
 
 type P = [number,number,number];
@@ -37,17 +36,17 @@ export function campusChunkMesh(profile:RegionProfile,startX:number,startZ:numbe
     const points=b.points;
     if(points.length<3)continue;
     const clinic=b.id===MUST_CLINIC.id;
-    if(clinic)continue;
+
     const winding=points.reduce((sum,p,i)=>{const q=points[(i+1)%points.length];return sum+p[0]*q[1]-q[0]*p[1];},0)>=0?-1:1;
     const base=Math.max(...points.map(p=>ground(p[0],p[1]))),roof=base+b.height;
-    const wall=clinic?'#a96959':b.name?'#e4bd9e':'#aa8767';
+    const wall=clinic?'#bd8c83':b.name?'#d5b5aa':'#aa8767';
     for(let i=0;i<points.length;i++){
       const a=points[i],c=points[(i+1)%points.length],dx=c[0]-a[0],dz=c[1]-a[1],length=Math.hypot(dx,dz);
       if(length<.05)continue;
       const along=(t:number,y:number,offset=0):P=>[a[0]+dx*t-dz/length*offset*winding,y,a[1]+dz*t+dx/length*offset*winding];
       quad(along(0,ground(a[0],a[1])-.25),along(1,ground(c[0],c[1])-.25),along(1,roof),along(0,roof),wall);
       if(clinic){
-        // A photo-informed facade: light horizontal floor bands, red-brick panels,
+        // A code-campus-informed facade: light horizontal floor bands, red-brick panels,
         // repeated glazed windows. No fabricated survey or image texture.
         for(const floor of [0,1,2]){
           const h=base+floor*b.height/3;
@@ -92,8 +91,34 @@ export function campusChunkMesh(profile:RegionProfile,startX:number,startZ:numbe
     }
     const outline=points.map(p=>new THREE.Vector2(p[0],p[1]));
     const faces=THREE.ShapeUtils.triangulateShape(outline,[]);
-    for(const [a,c,d] of faces)tri([points[a][0],roof,points[a][1]],[points[c][0],roof,points[c][1]],[points[d][0],roof,points[d][1]],clinic?'#d8d6cb':'#756c63');
+    for(const [a,c,d] of faces)tri([points[a][0],roof,points[a][1]],[points[c][0],roof,points[c][1]],[points[d][0],roof,points[d][1]],clinic?'#9b918a':b.name&&b.height>=8?'#436ea2':'#756c63');
+    // The supplied campus drawing depicts white bands, blue roofs and pink blocks.
+    // For mapped rectangular blocks add shallow hip roofs; footprints remain unchanged.
+    if(!clinic&&b.name&&b.height>=8&&points.length===4){
+      const center=[cx,roof+Math.min(2.8,b.height*.22),cz] as P;
+      for(let i=0;i<4;i++){
+        const a=points[i],d=points[(i+1)%4];
+        tri([a[0],roof+.015,a[1]],[d[0],roof+.015,d[1]],center,i%2?'#537eaf':'#37669c');
+      }
+    }
     buildings++;
+  }
+  // Sparse, low-poly landscaped trees inspired by the reference courtyards.
+  // Locations are illustrative, never placed on mapped roads, structures, pads or flight corridor.
+  for(let z=Math.max(-110,Math.ceil(startZ/15)*15);z<Math.min(endZ,125);z+=15){
+    for(let x=Math.max(-75,Math.ceil(startX/15)*15);x<Math.min(endX,180);x+=15){
+      if(!owns(x,z)||!campusClearOfStructures(x,z,4)||segmentDistance(x,z,[0,0],[MUST_ARRIVAL.x,MUST_ARRIVAL.z])<10)continue;
+      const seed=Math.abs(Math.sin(x*17.13+z*3.57)*43758.54)%1;
+      if(seed>.42)continue;
+      const y=ground(x,z),h=3.5+seed*3,r=1.6+seed;
+      for(let i=0;i<6;i++){
+        const a=i*Math.PI/3,b=(i+1)*Math.PI/3;
+        const at=(angle:number,height:number,rad:number):P=>[x+Math.cos(angle)*rad,y+height,z+Math.sin(angle)*rad];
+        quad(at(a,0,.15),at(b,0,.15),at(b,h*.6,.11),at(a,h*.6,.11),'#775d43');
+        tri(at(a,h*.45,r),at(b,h*.45,r),[x,y+h,z],i%2?'#527e3a':'#38652f');
+        tri(at(b,h*.45,r),at(a,h*.45,r),[x,y+h*.27,z],'#315c2c');
+      }
+    }
   }
   // Simulated training pads, distinct from the real map: rings and cross markings.
   for(const pad of [{x:0,z:0},MUST_ARRIVAL]){
@@ -112,12 +137,5 @@ export function campusChunkMesh(profile:RegionProfile,startX:number,startZ:numbe
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geometry.computeVertexNormals();geometry.computeBoundingSphere();
   const material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.92,side:THREE.DoubleSide});
   const mesh=new THREE.Mesh(geometry,material);mesh.name='Mapped MUST campus and virtual pads';
-  if(owns(MUST_ARRIVAL.x,MUST_ARRIVAL.z)&&typeof document!=='undefined'){
-    const tex=new THREE.TextureLoader().load(MUST_CLINIC_PHOTO);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=8;
-    const width=42,height=width*323/618;
-    const photo=new THREE.Mesh(new THREE.PlaneGeometry(width,height),new THREE.MeshBasicMaterial({map:tex,side:THREE.DoubleSide,toneMapped:false}));
-    const x=MUST_ARRIVAL.x+14,z=MUST_ARRIVAL.z;
-    photo.position.set(x-startX,ground(x,z)+height/2,z-startZ);photo.rotation.y=-Math.PI/2;photo.name='Original MUST Clinic photograph';mesh.add(photo);
-  }
   return {mesh,buildings};
 }
