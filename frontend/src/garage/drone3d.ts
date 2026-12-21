@@ -225,7 +225,10 @@ export function buildDrone(): DroneHandle {
     if (ctx) draw(ctx);
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 8;
+    tex.anisotropy = 16;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = true;
     textures.add(tex);
     return { canvas, ctx, tex };
   };
@@ -344,7 +347,8 @@ export function buildDrone(): DroneHandle {
     const base=add(g,'frame',cylGeo(BODY_R*1.01,BODY_R*1.01,.04,8,false,Math.PI/8),metal,0,.385,0,undefined,'frame-sealed-bay-floor');base.scale.z=BODY_Z;
     const bottom=add(g,'frame',cylGeo(.95,.95,.045,8,false,Math.PI/8),mat('frame','serviceCover'),0,-.137,0,undefined,'frame-lower-service-floor');bottom.scale.z=BODY_Z;
     // Front identification decal
-    const decal = canvasTexture(1024, 320, (ctx) => {
+    const decal = canvasTexture(2048, 640, (ctx) => {
+      ctx.scale(2,2);
       ctx.fillStyle = '#ffffff'; ctx.fillRect(0,0,1024,320);
       ctx.fillStyle = '#142333'; ctx.font = '900 132px Arial, sans-serif';
       ctx.fillText('PENROSE', 28, 132, 968);
@@ -353,7 +357,7 @@ export function buildDrone(): DroneHandle {
       ctx.font = '700 46px Arial, sans-serif';
       ctx.fillText('MEDICAL LOGISTICS UAV · SIM', 28, 305, 968);
     });
-    const decalMesh = add(g, 'frame', new THREE.PlaneGeometry(1.24, 0.388), decalMaterial(decal.tex), 0, 0.665, BODY_A * BODY_Z + 0.052, undefined, 'frame-decal');
+    const decalMesh = add(g, 'frame', new THREE.PlaneGeometry(0.62, 0.195), decalMaterial(decal.tex), 0, 0.665, BODY_A * BODY_Z + 0.052, undefined, 'frame-decal');
     decalMesh.castShadow = false;
     decalMesh.receiveShadow = false;
     // Internal structural chassis ring and cross beams
@@ -929,7 +933,7 @@ export function buildDrone(): DroneHandle {
         ctx.fillStyle = '#e3ebf5';
         ctx.fillText(code === 'C1' ? '2–10 °C · INSULATED' : '20–24 °C · AGITATED', 36, 168);
       });
-      const bandMesh = add(drawer, 'carrier', new THREE.PlaneGeometry(0.68, 0.13), decalMaterial(label.tex), x, CARRIER_Y + 0.21, 0.765, undefined, `carrier-drawer-${code}-label`);
+      const bandMesh = add(drawer, 'carrier', new THREE.PlaneGeometry(0.6, 0.105), decalMaterial(label.tex), x, CARRIER_Y + 0.21, 0.765, undefined, `carrier-drawer-${code}-label`);
       bandMesh.castShadow = false;
       // temperature display (simulated / DEMO value only)
       add(drawer, 'carrier', rboxGeo(0.4, 0.17, 0.035, 0.02), mat('carrier', 'polymerDark'), x, CARRIER_Y - 0.17, 0.748, undefined, `carrier-drawer-${code}-display-bezel`);
