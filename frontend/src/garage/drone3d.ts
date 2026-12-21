@@ -224,7 +224,7 @@ export function buildDrone(): DroneHandle {
     if (ctx) draw(ctx);
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
+    tex.anisotropy = 8;
     textures.add(tex);
     return { canvas, ctx, tex };
   };
@@ -889,23 +889,23 @@ export function buildDrone(): DroneHandle {
       add(drawer, 'carrier', rboxGeo(.93,.79,.075,.028), shell, x, CARRIER_Y, 0.7, undefined, `carrier-drawer-${code}-front`);
       // compartment ID band with printed label
       add(drawer, 'carrier', rboxGeo(0.64, 0.115, 0.025, 0.02), accent, x, CARRIER_Y + 0.21, 0.75, undefined, `carrier-drawer-${code}-id-band`);
-      const label = canvasTexture(512, 92, (ctx) => {
-        ctx.clearRect(0, 0, 512, 92);
+      const label = canvasTexture(1024, 184, (ctx) => {
+        ctx.clearRect(0, 0, 1024, 184);
         ctx.fillStyle = '#ffffff';
-        ctx.font = '800 40px system-ui, sans-serif';
-        ctx.fillText(code === 'C1' ? 'C1 · RED CELLS' : 'C2 · PLATELETS', 16, 58);
-        ctx.font = '600 20px system-ui, sans-serif';
+        ctx.font = '800 80px system-ui, sans-serif';
+        ctx.fillText(code === 'C1' ? 'C1 · RED CELLS' : 'C2 · PLATELETS', 32, 116);
+        ctx.font = '600 40px system-ui, sans-serif';
         ctx.fillStyle = '#e3ebf5';
-        ctx.fillText(code === 'C1' ? '2–10 °C · INSULATED' : '20–24 °C · AGITATED', 18, 84);
+        ctx.fillText(code === 'C1' ? '2–10 °C · INSULATED' : '20–24 °C · AGITATED', 36, 168);
       });
       const bandMesh = add(drawer, 'carrier', new THREE.PlaneGeometry(0.6, 0.105), decalMaterial(label.tex), x, CARRIER_Y + 0.21, 0.765, undefined, `carrier-drawer-${code}-label`);
       bandMesh.castShadow = false;
       // temperature display (simulated / DEMO value only)
       add(drawer, 'carrier', rboxGeo(0.4, 0.17, 0.035, 0.02), mat('carrier', 'polymerDark'), x, CARRIER_Y - 0.17, 0.748, undefined, `carrier-drawer-${code}-display-bezel`);
-      const disp = canvasTexture(320, 112, (ctx) => {
-        ctx.fillStyle = '#06121d'; ctx.fillRect(0, 0, 320, 112);
-        ctx.fillStyle = '#e9c46a'; ctx.font = '700 30px system-ui, sans-serif';
-        ctx.fillText('SIM — no sensor', 10, 70);
+      const disp = canvasTexture(640, 224, (ctx) => {
+        ctx.fillStyle = '#06121d'; ctx.fillRect(0, 0, 640, 224);
+        ctx.fillStyle = '#e9c46a'; ctx.font = '700 60px system-ui, sans-serif';
+        ctx.fillText('SIM — no sensor', 20, 140);
       });
       displayLabels[code] = { ctx: disp.ctx, tex: disp.tex, value: { text: 'SIM — no sensor', ok: false } };
       const dispMesh = add(drawer, 'carrier', new THREE.PlaneGeometry(0.34, 0.12), screenMaterial(disp.tex), x, CARRIER_Y - 0.17, 0.768, undefined, `carrier-drawer-${code}-display`);
@@ -961,11 +961,11 @@ export function buildDrone(): DroneHandle {
     add(c1, 'rbc', rboxGeo(0.3, 0.05, 0.05, 0.02), mat('rbc', 'polymerDark'), -0.48, -0.34, -0.28, undefined, 'rbc-lid-handle');
     for (const s of [-0.2, 0.2]) add(c1, 'rbc', rboxGeo(0.09, 0.085, 0.03, 0.012), mat('rbc', 'aluDark'), -0.48 + s, -0.4, 0.435, undefined, 'rbc-lid-latch');
     add(c1, 'rbc', rboxGeo(0.7, 0.06, 0.86, 0.02), mat('rbc', 'c1Accent'), -0.48, -0.77, -0.03, undefined, 'rbc-cold-pack');
-    const c1label = canvasTexture(256, 84, (ctx) => {
-      ctx.clearRect(0, 0, 256, 84);
-      ctx.fillStyle = '#2f6fe0'; ctx.fillRect(0, 0, 256, 84);
-      ctx.fillStyle = '#ffffff'; ctx.font = '800 34px system-ui, sans-serif'; ctx.fillText('C1 · RBC', 14, 40);
-      ctx.font = '600 18px system-ui, sans-serif'; ctx.fillText('INSULATED CONTAINER', 14, 68);
+    const c1label = canvasTexture(512, 168, (ctx) => {
+      ctx.clearRect(0, 0, 512, 168);
+      ctx.fillStyle = '#2f6fe0'; ctx.fillRect(0, 0, 512, 168);
+      ctx.fillStyle = '#ffffff'; ctx.font = '800 68px system-ui, sans-serif'; ctx.fillText('C1 · RBC', 28, 80);
+      ctx.font = '600 36px system-ui, sans-serif'; ctx.fillText('INSULATED CONTAINER', 28, 136);
     });
     const c1labelMesh = add(c1, 'rbc', new THREE.PlaneGeometry(0.4, 0.13), decalMaterial(c1label.tex), -0.48, -0.62, 0.433, undefined, 'rbc-label');
     c1labelMesh.castShadow = false;
@@ -983,11 +983,11 @@ export function buildDrone(): DroneHandle {
     add(c2, 'platelets', rboxGeo(0.3, 0.05, 0.05, 0.02), mat('platelets', 'polymerDark'), 0.48, -0.36, -0.28, undefined, 'platelets-lid-handle');
     for (const s of [-0.2, 0.2]) add(c2, 'platelets', rboxGeo(0.09, 0.085, 0.03, 0.012), mat('platelets', 'aluDark'), 0.48 + s, -0.42, 0.435, undefined, 'platelets-lid-latch');
     add(c2, 'platelets', rboxGeo(0.7, 0.025, 0.86, 0.012), mat('platelets', 'c2Accent'), 0.48, -0.87, -0.03, undefined, 'platelets-agitator-pad');
-    const c2label = canvasTexture(256, 84, (ctx) => {
-      ctx.clearRect(0, 0, 256, 84);
-      ctx.fillStyle = '#d98a1f'; ctx.fillRect(0, 0, 256, 84);
-      ctx.fillStyle = '#20160a'; ctx.font = '800 32px system-ui, sans-serif'; ctx.fillText('C2 · PLT', 14, 40);
-      ctx.font = '600 18px system-ui, sans-serif'; ctx.fillText('INSULATED CONTAINER', 14, 68);
+    const c2label = canvasTexture(512, 168, (ctx) => {
+      ctx.clearRect(0, 0, 512, 168);
+      ctx.fillStyle = '#d98a1f'; ctx.fillRect(0, 0, 512, 168);
+      ctx.fillStyle = '#20160a'; ctx.font = '800 64px system-ui, sans-serif'; ctx.fillText('C2 · PLT', 28, 80);
+      ctx.font = '600 36px system-ui, sans-serif'; ctx.fillText('INSULATED CONTAINER', 28, 136);
     });
     const c2labelMesh = add(c2, 'platelets', new THREE.PlaneGeometry(0.4, 0.13), decalMaterial(c2label.tex), 0.48, -0.62, 0.433, undefined, 'platelets-label');
     c2labelMesh.castShadow = false;
