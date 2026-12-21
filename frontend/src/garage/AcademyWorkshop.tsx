@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Garage3D} from './Garage3D';
 import {HOME_CAMERA,VIEWS} from './DroneViewport';
-import {closedAccess,type ServiceAccess} from './drone3d';
+import {closedAccess,type ServiceAccess} from './droneModelTypes';
 import {PARTS,standard,type Assembly,type PartId} from './model';
 import {FlightSim,type FlightInputs} from './flight';
 import {patchVisual,visualDefault,type VisualComponent,type VisualEdits} from './visualEdits';

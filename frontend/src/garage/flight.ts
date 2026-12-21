@@ -1,4 +1,6 @@
-import {Euler, Quaternion, Vector3} from 'three';
+import {Euler} from 'three/src/math/Euler.js';
+import {Quaternion} from 'three/src/math/Quaternion.js';
+import {Vector3} from 'three/src/math/Vector3.js';
 import {G,RAD,THRUST_PER_RPM2,BATTERY_AH,massProperties,mixThrust,rotorWrench,thrustDirection} from './flightDynamics';
 /**
  * Shared virtual-flight state for the Penrose BloodlinkMw Garage drone.
@@ -198,6 +200,10 @@ export class FlightSim {
   payload1Kg=0.8; payload2Kg=0.8; windMS=0; windDeg=0;
   navLights=true; beaconEnabled=true; flashHz=1.5;
   private attitude=new Quaternion();
+  private omega=new Vector3();
+  private deltaAttitude=new Quaternion();
+  private attitudeEuler=new Euler();
+  private verticalAxis=new Vector3(0,1,0);
   private startupT = 0;
   private autoStopOnLand = false;
   private groundCollectiveArmed = false;
@@ -529,15 +535,15 @@ export class FlightSim {
       s.pitchRate+=( (wrench.tx+(mp.iy-mp.iz)*wy*wz)/mp.ix-.35*wx)*dt;
       s.yawRate+=( (wrench.ty+(mp.iz-mp.ix)*wz*wx)/mp.iy-.35*wy)*dt;
       s.rollRate+=( (wrench.tz+(mp.ix-mp.iy)*wx*wy)/mp.iz-.35*wz)*dt;
-      const omega=new Vector3(s.pitchRate,s.yawRate,s.rollRate),rate=omega.length();
-      if(rate>1e-9)this.attitude.multiply(new Quaternion().setFromAxisAngle(omega.multiplyScalar(1/rate),rate*dt)).normalize();
-      const euler=new Euler().setFromQuaternion(this.attitude,'YXZ');
+      const omega=this.omega.set(s.pitchRate,s.yawRate,s.rollRate),rate=omega.length();
+      if(rate>1e-9)this.attitude.multiply(this.deltaAttitude.setFromAxisAngle(omega.multiplyScalar(1/rate),rate*dt)).normalize();
+      const euler=this.attitudeEuler.setFromQuaternion(this.attitude,'YXZ');
       s.pitchDeg=euler.x/RAD;s.rollDeg=euler.z/RAD;s.headingDeg=((-euler.y/RAD)%360+360)%360;
       s.altitudeM+=s.climbRateMS*dt;
       s.xM+=s.vx*dt;s.zM+=s.vz*dt;s.speedMS=Math.hypot(s.vx,s.vz);
       if(s.altitudeM<=0){
         s.altitudeM=0;s.climbRateMS=0;s.vx=0;s.vz=0;s.speedMS=0;
-        s.pitchDeg=0;s.rollDeg=0;this.attitude.setFromAxisAngle(new Vector3(0,1,0),-s.headingDeg*RAD);s.pitchRate=0;s.rollRate=0;s.yawRate=0;
+        s.pitchDeg=0;s.rollDeg=0;this.attitude.setFromAxisAngle(this.verticalAxis,-s.headingDeg*RAD);s.pitchRate=0;s.rollRate=0;s.yawRate=0;
         s.pitchIntegral=0;s.rollIntegral=0;s.yawIntegral=0;
         // Ground reaction supports weight during spool-up rather than cancelling takeoff.
         if(emergency||landing||(flying&&!s.autoTakeoff&&s.inputs.collective<-.05)){

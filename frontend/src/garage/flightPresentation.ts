@@ -1,5 +1,5 @@
 import { ARM_M } from './flightDynamics';
-import { ROTOR_RADIUS } from './drone3d';
+import { ROTOR_RADIUS } from './droneModelTypes';
 /** Convert physical metres into the existing visual-model scene units uniformly. */
 export function flightPresentation(xM:number,zM:number,altitudeM:number){
  const scale=ROTOR_RADIUS/ARM_M;
