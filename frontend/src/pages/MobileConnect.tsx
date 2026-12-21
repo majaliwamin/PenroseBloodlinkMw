@@ -2,7 +2,7 @@ import './MobileConnect.css';
 import {PhoneTransmitter} from './PhoneTransmitter';
 import { useEffect, useRef, useState } from 'react';
 
-type PairReply = { pair_id: string; device_token: string; expires_in_seconds: number };
+import {openPhone,forgetPhone,PairingError,pairingGone,timedFetch,resumePhone} from '../lib/mobilePairing';
 type Orientation = { alpha: number | null; beta: number | null; gamma: number | null };
 
 function FieldConnectPage() {
@@ -30,24 +30,29 @@ function FieldConnectPage() {
     };
     window.addEventListener('deviceorientation', onOrientation);
     window.addEventListener('devicemotion', onMotion);
-    let active = true;
+    let active = true, expired=false, sendingGPS=false, clockOffset=0;
+    let retry:number|undefined;
+    const resetControls=()=>{controlRef.current={pitch:0,roll:0,throttle:0,engineStarted:false,throttlePct:0};setControl({...controlRef.current});};
+    const fail=(status:number,kind:string)=>{
+      if(pairingGone(status)){expired=true;forgetPhone('field');setConnected(false);resetControls();setStatus('Pairing expired or revoked');setError('Scan a new QR code.');}
+      else {setError(kind+' temporarily delayed. Retrying existing pairing.');}
+    };
+    const hidden=()=>{if(document.hidden)resetControls();};
+    document.addEventListener('visibilitychange',hidden);
+    window.addEventListener('blur',resetControls);
     const connect = async () => {
       const code = new URLSearchParams(window.location.hash.slice(1)).get('code');
-      if (!code) { setStatus('No pairing code found'); setError('Scan a fresh QR code from the desktop dashboard.'); return; }
       try {
-        const response = await fetch('/api/mobile-pairing/connect', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pairing_code: code, device_label: navigator.userAgent.includes('Android') ? 'Android phone' : 'Mobile device' }),
-        });
-        const data = await response.json() as PairReply & { detail?: string };
-        if (!response.ok) throw new Error(data.detail || 'Pairing failed.');
-        if (!active) return;
-        token.current = data.device_token;
-        // Remove the one-time pairing secret from the address bar immediately.
-        window.history.replaceState(null, '', window.location.pathname);
+        const data=await openPhone('field',code,navigator.userAgent.includes('Android')?'Android phone':'Mobile device');
+        if(!active)return;
+        token.current=data.device_token;clockOffset=data.server_time_ms-Date.now();
+        telemetrySequence.current=data.telemetry_sequence+1;controlSequence.current=data.sequence+1;
+        window.history.replaceState(null,'',window.location.pathname+'?mode=field');
         setConnected(true);
         setStatus('Paired · waiting for GPS permission');
         const send = async (position: GeolocationPosition) => {
+          if(!active||expired||sendingGPS)return;
+          sendingGPS=true;
           lastPosition.current = position;
           const c = position.coords;
           const o = orientation.current;
@@ -59,16 +64,18 @@ function FieldConnectPage() {
             device_heading_deg: o.alpha, pitch_deg: controlRef.current.pitch !== 0 ? controlRef.current.pitch * 30 : o.beta, roll_deg: controlRef.current.roll !== 0 ? controlRef.current.roll * 30 : o.gamma,
             acceleration_x_mps2: a.x, acceleration_y_mps2: a.y, acceleration_z_mps2: controlRef.current.throttle !== 0 ? controlRef.current.throttle * 3 : a.z,
             engine_started: controlRef.current.engineStarted, throttle_pct: controlRef.current.throttlePct,
-            captured_at_ms: Date.now(), sequence: telemetrySequence.current++, source: 'PHONE_BROWSER_GPS',
+            captured_at_ms: Math.round(Date.now()+clockOffset), sequence: telemetrySequence.current++, source: 'PHONE_BROWSER_GPS',
           };
           setLatest({ latitude: c.latitude, longitude: c.longitude, altitude: c.altitude });
           lastSent.current = Date.now();
-          const sent = await fetch('/api/mobile-pairing/telemetry', {
+          try{const sent = await timedFetch('/api/mobile-pairing/telemetry', {
             method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token.current}` },
             body: JSON.stringify(payload),
-          });
-          if (!sent.ok) throw new Error('Phone telemetry session expired. Generate a new QR code.');
-          setStatus('Connected · sending live phone measurements');
+          },8000);
+          if(!active)return;
+          if(!sent.ok){fail(sent.status,'GPS telemetry');return;}
+          setError('');setStatus('Connected · sending live phone measurements');
+          }catch{if(active)fail(0,'GPS telemetry');}finally{sendingGPS=false;}
         };
         if (navigator.geolocation) {
           watch.current = navigator.geolocation.watchPosition((p) => {
@@ -80,33 +87,34 @@ function FieldConnectPage() {
           setStatus('Paired · GPS unavailable; remote controls active');
         }
         // Remote inputs are sent independently: GPS permission is not required to fly the software simulation.
-        heartbeat.current = window.setInterval(() => {
-          void fetch('/api/mobile-pairing/control', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token.current}` },
-            body: JSON.stringify({
-              pitch: controlRef.current.pitch,
-              roll: controlRef.current.roll,
-              climb: controlRef.current.throttle,
-              engine_started: controlRef.current.engineStarted,
-              throttle_pct: controlRef.current.throttlePct,
-              captured_at_ms: Date.now(),
-              sequence: controlSequence.current++,
-            }),
-          }).then((response) => {
-            if (!response.ok) throw new Error('Phone remote session expired. Generate a new QR code.');
-            setStatus('Connected · remote controls active');
-          }).catch((e: unknown) => setError(e instanceof Error ? e.message : 'Remote control update failed.'));
-        }, 200);
-      } catch (e) { setStatus('Connection failed'); setError(e instanceof Error ? e.message : 'Unable to pair phone.'); }
+        const heartbeatTick=async()=>{
+          if(!active||expired)return;
+          try{
+            const response=await timedFetch('/api/mobile-pairing/control',{
+              method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token.current},
+              body:JSON.stringify({pitch:controlRef.current.pitch,roll:controlRef.current.roll,climb:controlRef.current.throttle,engine_started:controlRef.current.engineStarted,throttle_pct:controlRef.current.throttlePct,captured_at_ms:Math.round(Date.now()+clockOffset),sequence:controlSequence.current++}),
+            },8000);
+            if(!active)return;
+            if(response.status===422){const resumed=await resumePhone('field',token.current);clockOffset=resumed.server_time_ms-Date.now();telemetrySequence.current=resumed.telemetry_sequence+1;controlSequence.current=resumed.sequence+1;resetControls();}
+            else if(!response.ok){fail(response.status,'Remote control');resetControls();}
+            else{setError('');setStatus('Connected · remote controls active');}
+          }catch(e){if(active){fail(e instanceof PairingError?e.status:0,'Remote control');resetControls();}}
+          finally{if(active&&!expired)heartbeat.current=window.setTimeout(heartbeatTick,200);}
+        };
+        void heartbeatTick();
+      }catch(e){
+        if(!active)return;
+        if(e instanceof PairingError&&pairingGone(e.status)){forgetPhone('field');setStatus('Not paired');setError(e.message);}
+        else{setStatus('Connecting · retrying');setError('Temporary connection delay. Retrying existing pairing.');retry=window.setTimeout(connect,2000);}
+      }
     };
     void connect();
     return () => {
-      active = false;
+      active = false;clearTimeout(retry);document.removeEventListener('visibilitychange',hidden);window.removeEventListener('blur',resetControls);
       window.removeEventListener('deviceorientation', onOrientation);
       window.removeEventListener('devicemotion', onMotion);
       if (watch.current !== null) navigator.geolocation.clearWatch(watch.current);
-      if (heartbeat.current !== null) window.clearInterval(heartbeat.current);
+      if (heartbeat.current !== null) window.clearTimeout(heartbeat.current);
       token.current = '';
     };
   }, []);

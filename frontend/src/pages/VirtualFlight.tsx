@@ -6,6 +6,7 @@ import { HOME_CAMERA, type Camera } from '../garage/DroneViewport';
 import { PARTS, standard, clamp, type Assembly, type PartId } from '../garage/model';
 import { flight, FLIGHT_MODES, type FlightMode, type FlightSnapshot } from '../garage/flight';
 import './VirtualFlight.css';
+import {restoreDesktop,rememberDesktop} from '../lib/mobilePairing';
 import {MobileFlightSession,freshPhone,type PhoneStatus} from '../garage/mobileFlight';
 import {PhysicalController,usePhysicalController} from '../garage/PhysicalController';
 import {historyPoints} from '../garage/flightHistory';
@@ -47,14 +48,14 @@ export function VirtualFlightPage(){
   const [onboardView,setOnboardView]=useState<'orbit'|'front'|'down'>('orbit');
   const [onboardFov,setOnboardFov]=useState(70);
   const [onboardAngle,setOnboardAngle]=useState(0);
-  const [pair,setPair]=useState<PairSession|null>(null);
+  const [pair,setPair]=useState<PairSession|null>(()=>restoreDesktop('flight'));
   const [remote,setRemote]=useState<PairStatus|null>(null);
   const remoteRef=useRef<PairStatus|null>(null);
   const [linkMetric,setLinkMetric]=useState<{rtt:number;age:number|null}|null>(null);
   const remoteAt=useRef(0);const phoneSession=useRef(new MobileFlightSession());
   const [phoneUi,setPhoneUi]=useState({active:false,reason:phoneSession.current.reason,live:false});
   const missingRef=useRef(missingCore);missingRef.current=missingCore;
-  const pairRef=useRef<PairSession|null>(null);
+  const pairRef=useRef<PairSession|null>(pair);
   const syncPhone=()=>{const session=phoneSession.current,live=freshPhone(remoteRef.current,remoteAt.current,performance.now());setPhoneUi(old=>old.active===session.active&&old.reason===session.reason&&old.live===live?old:{active:session.active,reason:session.reason,live});};
   const disablePhone=(reason:string)=>{phoneSession.current.disable(flight,reason);syncPhone();};
   const [snap,setSnap]=useState<FlightSnapshot>(()=>flight.snapshot());
@@ -68,7 +69,7 @@ export function VirtualFlightPage(){
   const [keys,setKeys]=useState<string[]>([]);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
-  const [mode,setMode]=useState<'computer'|'mobile'|'controller'>('computer');
+  const [mode,setMode]=useState<'computer'|'mobile'|'controller'>(()=>pair?'mobile':'computer');
   const modeRef=useRef(mode);modeRef.current=mode;
   const controller=usePhysicalController(mode==='controller',missingCore);
   const held=useRef(new Set<string>());
@@ -113,7 +114,7 @@ export function VirtualFlightPage(){
     },50);
     return()=>window.clearInterval(timer);
   },[]);
-  useEffect(()=>():void=>{held.current.clear();phoneSession.current.disable(flight,'Page closed.');const oldPair=pairRef.current;pairRef.current=null;if(oldPair)void api('/mobile-pairing/'+oldPair.pair_id,{method:'DELETE'}).catch(()=>{});flight.releaseInputs();flight.disarm();},[]);
+  useEffect(()=>():void=>{held.current.clear();phoneSession.current.disable(flight,'Page closed.');flight.releaseInputs();flight.disarm();},[]);
   useEffect(()=>{
     if(!pair?.pair_id)return;
     let active=true,timer:number|undefined,abort:AbortController|undefined,lastMetric=0;
@@ -130,14 +131,14 @@ export function VirtualFlightPage(){
           if(now-lastMetric>=1000){lastMetric=now;setLinkMetric({rtt:Math.round(now-started),age:s.control_age_ms});}
         }
       }catch(e){if(active&&pairRef.current?.pair_id===pair.pair_id){
-        if(e instanceof ApiError&&[401,403,404].includes(e.status)){remoteRef.current=null;setRemote(null);disablePhone('Pairing expired or revoked. Pair again.');active=false;}
+        if(e instanceof ApiError&&e.status===404){remoteRef.current=null;setRemote(null);disablePhone('Pairing expired or revoked. Pair again.');rememberDesktop('flight',null);pairRef.current=null;setPair(null);active=false;}else if(e instanceof ApiError&&[401,403].includes(e.status)){disablePhone('Desktop authentication interrupted. Sign in again to resume pairing.');}
         setError(active?'Connection delayed; retrying. Stale stick inputs are neutralized.':'Pairing expired or revoked.');
       }}finally{clearTimeout(timeout);if(active&&pairRef.current?.pair_id===pair.pair_id)timer=window.setTimeout(poll,140);}
     };
     void poll();return()=>{active=false;clearTimeout(timer);abort?.abort();};
   },[pair?.pair_id]);
-  const disconnectPhone=async()=>{disablePhone('Phone disconnected. Pair again.');const old=pairRef.current;pairRef.current=null;setPair(null);setLinkMetric(null);remoteRef.current=null;setRemote(null);if(old)try{await api('/mobile-pairing/'+old.pair_id,{method:'DELETE'});}catch{setError('Could not revoke old session; remote control is disabled locally.');}};
-  const pairPhone=async()=>{setBusy(true);setError('');try{await disconnectPhone();const s=await apiPost<PairSession>('/mobile-pairing/create',{purpose:'flight'});pairRef.current=s;setPair(s);}catch{setError('Could not create phone pairing.');}finally{setBusy(false);}};
+  const disconnectPhone=async()=>{disablePhone('Phone disconnected. Pair again.');const old=pairRef.current;pairRef.current=null;rememberDesktop('flight',null);setPair(null);setLinkMetric(null);remoteRef.current=null;setRemote(null);if(old)try{await api('/mobile-pairing/'+old.pair_id,{method:'DELETE'});}catch{setError('Could not revoke old session; remote control is disabled locally.');}};
+  const pairPhone=async()=>{setBusy(true);setError('');try{await disconnectPhone();const s=await apiPost<PairSession>('/mobile-pairing/create',{purpose:'flight'});pairRef.current=s;rememberDesktop('flight',s);setPair(s);}catch{setError('Could not create phone pairing.');}finally{setBusy(false);}};
   const enablePhone=()=>{phoneSession.current.enable(remoteRef.current,remoteAt.current,performance.now(),flight,missingCore);syncPhone();};
   const release=()=>{if(modeRef.current==='mobile')disablePhone('Controls released. Re-enable after motors stop.');if(modeRef.current==='controller')controller.disable('Controls released. Controlled stop/landing.');held.current.clear();setKeys([]);flight.releaseInputs();};
   const hold=(key:string,on:boolean)=>{if(on)held.current.add(key);else held.current.delete(key);setKeys([...held.current]);};
@@ -173,7 +174,7 @@ export function VirtualFlightPage(){
     </section>
     <div className="vf-layout">
       <section className="vf-panel"><div className="vf-panel-head"><h3>Control source</h3><div className="vf-toggle"><button className={mode==='computer'?'active':''} onClick={()=>changeMode('computer')}>Computer</button><button className={mode==='mobile'?'active':''} onClick={()=>changeMode('mobile')}>Mobile</button><button className={mode==='controller'?'active':''} onClick={()=>changeMode('controller')}>Controller{controller.pads.length>0?' · '+controller.pads.length:''}</button></div></div>
-        {mode==='computer'?<p>Use the flight controller directly below the 3D aircraft. Hold a direction to move; release to stop. W / ↑ forward · S / ↓ reverse · A / D lateral · ← / → yaw · E / Q climb or descend · R / F collective trim.</p>:mode==='controller'?<PhysicalController control={controller} phase={phase} missingCore={missingCore}/>:<><p>Use your phone as a wireless dual-stick transmitter. Scan the QR code, center both sticks and enable here. No GPS permission needed.</p><button className="vf-primary" onClick={pairPhone} disabled={busy}>{busy?'Creating QR…':pair?'Pair a new phone':'Pair remote phone'}</button>{pair&&<div className="vf-qr">{!remote?.connected&&<img src={pair.qr_svg_data} alt="Phone transmitter pairing QR code"/>}<span>{remote?.connected?remote.device_label+' paired':'Scan with your phone camera · expires in 3 minutes'}</span>{!remote?.connected&&<a href={pair.connect_url} target="_blank" rel="noreferrer">Open pairing link</a>}<button onClick={()=>void disconnectPhone()}>Disconnect phone</button></div>}<div className={phoneUi.live?'vf-connected':'vf-disconnected'}>{phoneUi.active?(phoneUi.live?'PHONE CONTROL ENABLED':'SIGNAL DELAYED · NEUTRAL STICKS'):phoneUi.live?'PHONE SIGNAL LIVE · DISABLED':'WAITING FOR PHONE SIGNAL'}</div><button className="vf-primary" disabled={!phoneUi.active&&(!phoneUi.live||phase!=='OFF'||missingCore)} onClick={()=>phoneUi.active?disablePhone('Controller disabled. Controlled stop/landing.'):enablePhone()}>{phoneUi.active?'Disable phone control':'Enable phone control'}</button><p role="status">{phoneUi.reason}</p>{linkMetric&&<small>Last sync round trip: {linkMetric.rtt} ms · received frame age: {linkMetric.age??"—"} ms</small>}{error&&<p className="vf-error">{error}</p>}</>}
+        {mode==='computer'?<p>Use the flight controller directly below the 3D aircraft. Hold a direction to move; release to stop. W / ↑ forward · S / ↓ reverse · A / D lateral · ← / → yaw · E / Q climb or descend · R / F collective trim.</p>:mode==='controller'?<PhysicalController control={controller} phase={phase} missingCore={missingCore}/>:<><p>Use your phone as a wireless dual-stick transmitter. Scan the QR code, center both sticks and enable here. No GPS permission needed.</p><button className="vf-primary" onClick={pairPhone} disabled={busy}>{busy?'Creating QR…':pair?'Pair a new phone':'Pair remote phone'}</button>{pair&&<div className="vf-qr">{!remote?.connected&&pair.qr_svg_data&&<img src={pair.qr_svg_data} alt="Phone transmitter pairing QR code"/>}<span>{remote?.connected?remote.device_label+' paired':pair.qr_svg_data?'Scan with your phone camera · code expires in 3 minutes':'Restoring pairing… If not paired, create a new QR code.'}</span>{!remote?.connected&&pair.connect_url&&<a href={pair.connect_url} target="_blank" rel="noreferrer">Open pairing link</a>}<button onClick={()=>void disconnectPhone()}>Disconnect phone</button></div>}<div className={phoneUi.live?'vf-connected':'vf-disconnected'}>{phoneUi.active?(phoneUi.live?'PHONE CONTROL ENABLED':'SIGNAL DELAYED · NEUTRAL STICKS'):phoneUi.live?'PHONE SIGNAL LIVE · DISABLED':'WAITING FOR PHONE SIGNAL'}</div><button className="vf-primary" disabled={!phoneUi.active&&(!phoneUi.live||phase!=='OFF'||missingCore)} onClick={()=>phoneUi.active?disablePhone('Controller disabled. Controlled stop/landing.'):enablePhone()}>{phoneUi.active?'Disable phone control':'Enable phone control'}</button><p role="status">{phoneUi.reason}</p>{linkMetric&&<small>Last sync round trip: {linkMetric.rtt} ms · received frame age: {linkMetric.age??"—"} ms</small>}{error&&<p className="vf-error">{error}</p>}</>}
         <div className="vf-engine-controls"><h3>Motor diagnostics</h3>{phase==='STARTING'&&<progress max={100} value={Math.round(snap.startupProgress*100)} aria-label="Propulsion startup progress"/>}
           <label className="vf-override"><input type="checkbox" checked={snap.manualMotors} disabled={phase!=='READY'||mode!=='computer'} onChange={e=>toggleManual(e.target.checked)}/> Independent motor test mode</label>
           {snap.manualMotors&&<div className="vf-motor-grid">{motorRpm.map((rpm,i)=><label key={i}>Motor {i+1} · {snap.motors[i].position}<b>{rpm} RPM target</b><input type="range" min="0" max="6200" step="50" value={rpm} disabled={!running} onChange={e=>changeMotor(i,Number(e.target.value))}/></label>)}</div>}
