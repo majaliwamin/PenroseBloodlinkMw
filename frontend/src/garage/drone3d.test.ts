@@ -17,7 +17,7 @@ describe('Shared 3D concept assembly integrity',()=>{
    const h=buildDrone();
    const decal=surfaces.find(c=>c.width===640&&c.height===200)!;
    expect(decal.lines).toContain('Penrose');expect(decal.lines).toContain('BloodlinkMw');
-   const console=surfaces.find(c=>c.width===512&&c.height===192)!;
+   const console=surfaces.find(c=>c.width===1024&&c.height===384)!;
    expect(console.lines).toContain('Penrose BloodlinkMw · SIM');
    h.setDisplayLines(['MOTORS STOPPED','SIMULATED']);
    expect(console.lines.filter(line=>line==='Penrose BloodlinkMw · SIM')).toHaveLength(2);
