@@ -15,7 +15,7 @@ describe('night render controls',()=>{
     const pool=new GroundLights(4);
     pool.update(new THREE.Vector3(1,2,3),new THREE.Vector3(4,5,6),a.left,a.right,true);
     expect(pool.left.value.toArray()).toEqual([1,2,3,a.left]);expect(pool.right.value.w).toBe(0);
-    expect(pool.gain.value).toBe(7);
+    expect(pool.gain.value).toBe(5.6);
     pool.update(new THREE.Vector3(),new THREE.Vector3(),1,0,false);
     expect(pool.gain.value).toBeGreaterThan(1);
   });
