@@ -1,3 +1,5 @@
+import {Euler, Quaternion, Vector3} from 'three';
+import {G,RAD,THRUST_PER_RPM2,BATTERY_AH,massProperties,mixThrust,rotorWrench,thrustDirection} from './flightDynamics';
 /**
  * Shared virtual-flight state for the Penrose BloodlinkMw Garage drone.
  *
@@ -96,19 +98,23 @@ export const DEFAULT_FLIGHT_CONFIG: FlightConfig = {
 
 /** Six-rotor hexa layout that matches the Garage concept model (angles in degrees, from +X towards +Z). */
 export const MOTOR_LAYOUT: readonly { angleDeg: number; position: string; dir: 1 | -1 }[] = [
-  { angleDeg: 30, position: 'Rear right', dir: 1 },
-  { angleDeg: 90, position: 'Rear centre', dir: -1 },
-  { angleDeg: 150, position: 'Rear left', dir: 1 },
-  { angleDeg: 210, position: 'Front left', dir: -1 },
-  { angleDeg: 270, position: 'Nose', dir: 1 },
-  { angleDeg: 330, position: 'Front right', dir: -1 },
+  { angleDeg: 30, position: 'Rear left', dir: 1 },
+  { angleDeg: 90, position: 'Left centre', dir: -1 },
+  { angleDeg: 150, position: 'Front left', dir: 1 },
+  { angleDeg: 210, position: 'Front right', dir: -1 },
+  { angleDeg: 270, position: 'Right centre', dir: 1 },
+  { angleDeg: 330, position: 'Rear right', dir: -1 },
 ];
 
 export const MOTOR_COUNT = MOTOR_LAYOUT.length;
 
-export interface MotorState { index: number; name: string; position: string; angleDeg: number; dir: number; rpm: number; targetRpm: number; }
+export interface MotorState { index: number; name: string; position: string; angleDeg: number; dir: number; rpm: number; targetRpm: number; escPct: number; thrustN: number; }
 
+export type FlightMode = 'Manual'|'Stabilised'|'Altitude hold'|'Position hold'|'Return to home'|'Autonomous delivery'|'Emergency landing';
+export const FLIGHT_MODES: FlightMode[]=['Manual','Stabilised','Altitude hold','Position hold','Return to home','Autonomous delivery','Emergency landing'];
 export interface FlightSnapshot {
+  mode:FlightMode; armed:boolean; payloadKg:number; windMS:number; windDeg:number; voltage:number; current:number; powerW:number; enduranceMin:number; angularVelocity:number[];
+  history:{t:number;altitude:number;speed:number;battery:number}[];
   phase: FlightPhase;
   phaseLabel: string;
   grounded: boolean;
@@ -157,6 +163,9 @@ export function mapRemoteControl(latest: Record<string, unknown> | null | undefi
 }
 
 interface InternalState {
+  mode:FlightMode; armed:boolean; voltage:number; current:number; powerW:number;
+  pitchRate:number; rollRate:number; yawRate:number; pitchIntegral:number; rollIntegral:number; yawIntegral:number;
+  holdX:number; holdZ:number; history:FlightSnapshot['history'];
   phase: FlightPhase;
   motors: MotorState[];
   inputs: FlightInputs;
@@ -186,6 +195,9 @@ interface InternalState {
 export class FlightSim {
   config: FlightConfig = { ...DEFAULT_FLIGHT_CONFIG };
   private state: InternalState = this.freshState();
+  payload1Kg=0.8; payload2Kg=0.8; windMS=0; windDeg=0;
+  navLights=true; beaconEnabled=true; flashHz=1.5;
+  private attitude=new Quaternion();
   private startupT = 0;
   private autoStopOnLand = false;
   private groundCollectiveArmed = false;
@@ -193,8 +205,9 @@ export class FlightSim {
 
   private freshState(): InternalState {
     return {
-      phase: 'OFF',
-      motors: MOTOR_LAYOUT.map((m, index) => ({ index, name: `Motor ${index + 1}`, position: m.position, angleDeg: m.angleDeg, dir: m.dir, rpm: 0, targetRpm: 0 })),
+      phase: 'OFF', mode:'Position hold',armed:false,voltage:50.4,current:0,powerW:0,
+      pitchRate:0,rollRate:0,yawRate:0,pitchIntegral:0,rollIntegral:0,yawIntegral:0,holdX:0,holdZ:0,history:[],
+      motors: MOTOR_LAYOUT.map((m, index) => ({ index, name: `Motor ${index + 1}`, position: m.position, angleDeg: m.angleDeg, dir: m.dir, rpm: 0, targetRpm: 0, escPct:0, thrustN:0 })),
       inputs: { forward: 0, strafe: 0, collective: 0, yaw: 0 },
       altitudeM: 0, climbRateMS: 0, speedMS: 0, xM: 0, zM: 0, vx: 0, vz: 0,
       headingDeg: 0, pitchDeg: 0, rollDeg: 0,
@@ -221,6 +234,9 @@ export class FlightSim {
     const s = this.state;
     const c = this.config;
     return {
+      mode:s.mode,armed:s.armed,payloadKg:this.payload1Kg+this.payload2Kg,windMS:this.windMS,windDeg:this.windDeg,
+      voltage:s.voltage,current:s.current,powerW:s.powerW,enduranceMin:s.current>0?BATTERY_AH*s.batteryPct/100/s.current*60:0,
+      angularVelocity:[s.pitchRate/RAD,s.yawRate/RAD,s.rollRate/RAD],history:s.history.slice(),
       phase: s.phase, phaseLabel: PHASE_LABEL[s.phase],
       grounded: s.altitudeM <= 0.001 && !['FLYING', 'LANDING', 'EMERGENCY'].includes(s.phase),
       altitudeM: s.altitudeM, climbRateMS: s.climbRateMS, speedMS: s.speedMS, xM: s.xM, zM: s.zM,
@@ -243,6 +259,7 @@ export class FlightSim {
     if (patch.yaw !== undefined) i.yaw = clamp(finite(patch.yaw), -1, 1);
     if (Math.abs(i.forward) > 0.05 || Math.abs(i.strafe) > 0.05 || Math.abs(i.collective) > 0.05 || Math.abs(i.yaw) > 0.05) {
       this.state.assistForward = 0;
+      if(this.state.mode==='Return to home'||this.state.mode==='Autonomous delivery')this.setFlightMode('Position hold');
     }
     if (Math.abs(i.collective) > 0.05) this.state.altHoldM = null;
   }
@@ -264,6 +281,7 @@ export class FlightSim {
       this.say(`Start blocked: simulated battery ${s.batteryPct.toFixed(0)}% is below ${this.config.minStartBatteryPct}%.`);
       this.emit(); return false;
     }
+    s.armed=true;
     s.phase = 'STARTING';
     this.startupT = 0;
     s.startupProgress = 0;
@@ -279,7 +297,8 @@ export class FlightSim {
   /** STOP: controlled deceleration on the ground, or a controlled landing followed by shutdown in flight. */
   stop(): boolean {
     const s = this.state;
-    if (s.phase === 'OFF' || s.phase === 'STOPPING') return false;
+    if (s.phase === 'OFF'){s.armed=false;this.emit();return false;}
+    if (s.phase === 'STOPPING') return false;
     if (s.phase === 'SAFE_STOP' || s.phase === 'EMERGENCY') { this.say('Emergency stop is latched. Press RESET.'); this.emit(); return false; }
     if (s.phase === 'FLYING' || s.phase === 'LANDING') {
       this.autoStopOnLand = true;
@@ -288,7 +307,7 @@ export class FlightSim {
       this.emit();
       return true;
     }
-    s.phase = 'STOPPING';
+    s.phase = 'STOPPING';s.manualMotors=false;
     s.startupStep = '';
     s.autoTakeoff = false; s.autoLand = false; s.altHoldM = null; s.assistForward = 0;
     this.groundCollectiveArmed = false;
@@ -299,7 +318,7 @@ export class FlightSim {
 
   reset() {
     this.config.batterySimStartPct = clamp(this.config.batterySimStartPct, 0, 100);
-    this.state = this.freshState();
+    this.state = this.freshState();this.attitude.identity();
     this.startupT = 0;
     this.autoStopOnLand = false;
     this.groundCollectiveArmed = false;
@@ -335,7 +354,7 @@ export class FlightSim {
     const s = this.state;
     if (s.phase !== 'FLYING') return false;
     s.autoTakeoff = false; s.autoLand = false; s.assistForward = 0;
-    s.altHoldM = s.altitudeM;
+    s.altHoldM = s.altitudeM; s.holdX=s.xM;s.holdZ=s.zM;s.mode='Position hold';
     this.say(`Hover hold at ${s.altitudeM.toFixed(1)} m (simulated).`);
     this.emit();
     return true;
@@ -353,7 +372,7 @@ export class FlightSim {
   }
 
   private beginLanding() {
-    const s = this.state;
+    const s = this.state;s.manualMotors=false;
     s.phase = 'LANDING';
     s.autoTakeoff = false; s.autoLand = true; s.assistForward = 0;
     s.altHoldM = null;
@@ -381,16 +400,17 @@ export class FlightSim {
     const airborne = s.altitudeM > this.config.touchdownAltM || s.phase === 'FLYING' || s.phase === 'LANDING' || s.phase === 'EMERGENCY';
     s.autoTakeoff = false; s.autoLand = false; s.altHoldM = null; s.assistForward = 0;
     s.manualMotors = false;
+    s.armed=false;
     s.phase = airborne ? 'EMERGENCY' : 'SAFE_STOP';
     this.say(airborne ? `${reason}: all six motors cut. Emergency descent (simulated).` : `${reason}: all six motors cut. Reset the simulator to restart.`);
-    for (const m of s.motors) m.targetRpm = 0;
+    for (const m of s.motors) {m.targetRpm = 0;m.escPct=0;}
     this.emit();
     return true;
   }
 
   setManualMotors(on: boolean, targets?: number[]) {
     const s = this.state;
-    s.manualMotors = on;
+    s.manualMotors = on && s.phase==='READY';
     if (targets) s.manualTargets = s.manualTargets.map((v, i) => clamp(finite(targets[i] ?? v), 0, this.config.maxRpm));
     if (!on) s.manualTargets = MOTOR_LAYOUT.map(() => this.config.idleRpm);
     if (on && s.phase === 'READY') this.say('Independent motor test active. Take-off is blocked until it is switched off.');
@@ -402,9 +422,18 @@ export class FlightSim {
     this.state.manualTargets[index] = clamp(finite(rpm), 0, this.config.maxRpm);
   }
 
+  arm(){if(this.state.phase==='OFF'&&this.state.batteryPct>=this.config.minStartBatteryPct){this.state.armed=true;this.emit();return true;}return false;}
+  disarm(){if(this.state.phase==='OFF'){this.state.armed=false;this.emit();return true;}return this.stop();}
+  setFlightMode(mode:FlightMode){
+    const s=this.state;s.mode=mode;s.holdX=s.xM;s.holdZ=s.zM;s.altHoldM=s.altitudeM;
+    if(mode==='Emergency landing'&&s.phase==='FLYING')this.stop();
+    this.emit();
+  }
   step(dtRaw: number) {
-    const dt = clamp(dtRaw, 0, 0.1);
-    if (dt <= 0) return;
+    let remaining=clamp(finite(dtRaw),0,.1);
+    while(remaining>1e-9){const dt=Math.min(.01,remaining);this.integrate(dt);remaining-=dt;}
+  }
+  private integrate(dt:number) {
     const s = this.state;
     const c = this.config;
     s.simTimeSec += dt;
@@ -445,174 +474,97 @@ export class FlightSim {
       }
     }
 
-    const flying = s.phase === 'FLYING';
-    const hoverRpm = c.idleRpm + c.hoverRpmFraction * (c.maxRpm - c.idleRpm);
-    if (flying) {
-      if (s.manualMotors) {
-        targets = MOTOR_LAYOUT.map((_, i) => clamp(s.manualTargets[i], 0, c.maxRpm));
-      } else {
-        const fwd = s.assistForward !== 0 ? s.assistForward : s.inputs.forward;
-        const col = s.inputs.collective;
-        const base = hoverRpm + col * (col >= 0 ? (c.maxRpm - hoverRpm) * 0.8 : (hoverRpm - c.minFlightRpm) * 0.8);
-        targets = MOTOR_LAYOUT.map((m, i) => {
-          const a = (m.angleDeg * Math.PI) / 180;
-          const frontness = -Math.sin(a);
-          const rightness = Math.cos(a);
-          return clamp(
-            base - frontness * fwd * c.mixerPitchRpm - rightness * s.inputs.strafe * c.mixerRollRpm + m.dir * s.inputs.yaw * c.mixerYawRpm,
-            c.minFlightRpm, c.maxRpm,
-          );
-        });
+    const flying=s.phase==='FLYING', landing=s.phase==='LANDING', emergency=s.phase==='EMERGENCY';
+    const airborne=flying||landing||emergency;
+    const mp=massProperties(clamp(this.payload1Kg,0,3),clamp(this.payload2Kg,0,3));
+    const h=s.headingDeg*RAD,p=s.pitchDeg*RAD,r=s.rollDeg*RAD;
+    if(flying||landing){
+      const col=s.inputs.collective, f=s.assistForward||s.inputs.forward, side=s.inputs.strafe;
+      let vx=(Math.sin(h)*f+Math.cos(h)*side)*c.maxSpeedMS;
+      let vz=(-Math.cos(h)*f+Math.sin(h)*side)*c.maxSpeedMS;
+      if(landing){vx=0;vz=0;}
+      else if(s.mode==='Return to home'||s.mode==='Autonomous delivery'){
+        const targetZ=s.mode==='Return to home'?0:-25;
+        vx=clamp(-s.xM*.7,-c.maxSpeedMS,c.maxSpeedMS);vz=clamp((targetZ-s.zM)*.7,-c.maxSpeedMS,c.maxSpeedMS);
+        if(Math.hypot(s.xM,s.zM-targetZ)<.7&&s.speedMS<.5)this.beginLanding();
+      }else if(s.mode==='Position hold'){
+        if(Math.abs(f)+Math.abs(side)>.05){s.holdX=s.xM;s.holdZ=s.zM;}
+        else {vx=clamp((s.holdX-s.xM)*.8,-3,3);vz=clamp((s.holdZ-s.zM)*.8,-3,3);}
       }
-    } else if (s.phase === 'LANDING') {
-      targets = MOTOR_LAYOUT.map(() => hoverRpm);
+      const accelX=(vx-s.vx)*1.1,accelZ=(vz-s.vz)*1.1;
+      const limit=c.maxTiltDeg*RAD;
+      const angleMode=!landing&&(s.mode==='Manual'||s.mode==='Stabilised');
+      const pitchTarget=angleMode?-f*limit:clamp((accelZ*Math.cos(h)-accelX*Math.sin(h))/G,-limit,limit);
+      const rollTarget=angleMode?-side*limit:clamp(-(accelX*Math.cos(h)+accelZ*Math.sin(h))/G,-limit,limit);
+      if(!landing&&s.altHoldM===null&&Math.abs(col)<.05&&s.mode!=='Manual'&&s.mode!=='Stabilised')s.altHoldM=s.altitudeM;
+      const vertical=landing?-Math.min(c.landingDescentMS,Math.max(.18,s.altitudeM*.9)):
+        s.altHoldM!==null?clamp((s.altHoldM-s.altitudeM)*1.5,-c.maxSinkRateMS,c.maxClimbRateMS):
+        col*(col>=0?c.maxClimbRateMS:c.maxSinkRateMS);
+      const desiredVy=Math.min(vertical,Math.max(0,(c.maxAltitudeM-s.altitudeM)*1.2));
+      const lift=s.mode==='Manual'&&!landing&&!s.autoTakeoff?mp.mass*G*(1+.65*col):mp.mass*Math.max(0,G+clamp((desiredVy-s.climbRateMS)*4,-5,5))/Math.max(.65,thrustDirection(p,r,h).y);
+      const pe=pitchTarget-p,re=rollTarget-r,ye=-s.inputs.yaw*c.maxYawRateDegS*RAD-s.yawRate;
+      s.pitchIntegral=clamp(s.pitchIntegral+pe*dt,-.2,.2);
+      s.rollIntegral=clamp(s.rollIntegral+re*dt,-.2,.2);
+      s.yawIntegral=clamp(s.yawIntegral+ye*dt,-.5,.5);
+      const tx=mp.ix*(18*pe-7*s.pitchRate+2*s.pitchIntegral);
+      const tz=mp.iz*(18*re-7*s.rollRate+2*s.rollIntegral);
+      const ty=mp.iy*(3*ye+.6*s.yawIntegral);
+      targets=mixThrust(lift,tx,ty,tz,MOTOR_LAYOUT,mp.cx,mp.cz,THRUST_PER_RPM2*c.maxRpm**2).map(t=>Math.sqrt(t/THRUST_PER_RPM2));
     }
-
-    s.motors.forEach((m, i) => {
-      m.targetRpm = targets[i];
-      const emergency = s.phase === 'EMERGENCY' || s.phase === 'SAFE_STOP';
-      const rate = m.targetRpm > m.rpm ? c.spoolUpRpmPerSec : emergency ? c.emergencySpoolDownRpmPerSec : c.spoolDownRpmPerSec;
-      m.rpm = approach(m.rpm, m.targetRpm, rate * dt);
-      if (Math.abs(m.rpm) < 0.5 && m.targetRpm === 0) m.rpm = 0;
+    s.motors.forEach((m,i)=>{
+      m.targetRpm=targets[i];m.escPct=100*m.targetRpm/c.maxRpm;
+      const rate=m.targetRpm>m.rpm?c.spoolUpRpmPerSec:emergency||s.phase==='SAFE_STOP'?c.emergencySpoolDownRpmPerSec:c.spoolDownRpmPerSec;
+      // Faster closed-loop response above ground; on-ground diagnostics retain the configured slew.
+      m.rpm=approach(m.rpm,m.targetRpm,rate*dt*(flying||landing?5:1));
+      m.thrustN=THRUST_PER_RPM2*m.rpm**2;
     });
-
-    // ---- Vertical, horizontal and attitude motion ----
-    let desiredVz = 0;
-    let desiredVx = 0;
-    let desiredVzWorld = 0;
-    if (flying) {
-      if (s.manualMotors) {
-        const avg = s.motors.reduce((sum, m) => sum + m.rpm, 0) / MOTOR_COUNT;
-        const lift = (avg - c.idleRpm) / Math.max(1, c.maxRpm - c.idleRpm);
-        desiredVz = clamp((lift - c.hoverRpmFraction) * 2 * c.maxClimbRateMS, -c.maxSinkRateMS, c.maxClimbRateMS);
-        if (s.altHoldM !== null) desiredVz = clamp((s.altHoldM - s.altitudeM) * 1.2, -c.maxSinkRateMS, c.maxClimbRateMS * 0.8);
-      } else if (s.altHoldM !== null) {
-        desiredVz = clamp((s.altHoldM - s.altitudeM) * 1.2, -c.maxSinkRateMS, c.maxClimbRateMS * 0.8);
-      } else {
-        const col = s.inputs.collective;
-        desiredVz = col >= 0 ? col * c.maxClimbRateMS : col * c.maxSinkRateMS;
-      }
-      const h = (s.headingDeg * Math.PI) / 180;
-      const ef = s.assistForward !== 0 ? s.assistForward : s.inputs.forward;
-      const es = s.inputs.strafe;
-      // Heading 0 points to -Z. Forward = (sin h, -cos h); right = (cos h, sin h).
-      desiredVx = (Math.sin(h) * ef + Math.cos(h) * es) * c.maxSpeedMS;
-      desiredVzWorld = (-Math.cos(h) * ef + Math.sin(h) * es) * c.maxSpeedMS;
-      s.vx = approach(s.vx, desiredVx, c.horizontalAccelMS2 * dt);
-      s.vz = approach(s.vz, desiredVzWorld, c.horizontalAccelMS2 * dt);
-      if (s.manualMotors) {
-        const avg = Math.max(1, s.motors.reduce((sum, m) => sum + m.rpm, 0) / MOTOR_COUNT);
-        let pitchSum = 0, rollSum = 0, yawSum = 0;
-        for (const m of s.motors) {
-          const a = (m.angleDeg * Math.PI) / 180;
-          pitchSum += (m.rpm - avg) * -Math.sin(a);
-          rollSum += (m.rpm - avg) * Math.cos(a);
-          yawSum += m.dir * (m.rpm - avg);
+    if(airborne){
+      const wrench=rotorWrench(s.motors,mp.cx,mp.cz);
+      const up=thrustDirection(p,r,h);
+      const windX=this.windMS*Math.sin(this.windDeg*RAD),windZ=-this.windMS*Math.cos(this.windDeg*RAD);
+      s.vx+=(wrench.lift*up.x/mp.mass-.35*(s.vx-windX))*dt;
+      s.vz+=(wrench.lift*up.z/mp.mass-.35*(s.vz-windZ))*dt;
+      s.climbRateMS+=(wrench.lift*up.y/mp.mass-G-.18*s.climbRateMS)*dt;
+      const wx=s.pitchRate,wy=s.yawRate,wz=s.rollRate;
+      s.pitchRate+=( (wrench.tx+(mp.iy-mp.iz)*wy*wz)/mp.ix-.35*wx)*dt;
+      s.yawRate+=( (wrench.ty+(mp.iz-mp.ix)*wz*wx)/mp.iy-.35*wy)*dt;
+      s.rollRate+=( (wrench.tz+(mp.ix-mp.iy)*wx*wy)/mp.iz-.35*wz)*dt;
+      const omega=new Vector3(s.pitchRate,s.yawRate,s.rollRate),rate=omega.length();
+      if(rate>1e-9)this.attitude.multiply(new Quaternion().setFromAxisAngle(omega.multiplyScalar(1/rate),rate*dt)).normalize();
+      const euler=new Euler().setFromQuaternion(this.attitude,'YXZ');
+      s.pitchDeg=euler.x/RAD;s.rollDeg=euler.z/RAD;s.headingDeg=((-euler.y/RAD)%360+360)%360;
+      s.altitudeM+=s.climbRateMS*dt;
+      s.xM+=s.vx*dt;s.zM+=s.vz*dt;s.speedMS=Math.hypot(s.vx,s.vz);
+      if(s.altitudeM<=0){
+        s.altitudeM=0;s.climbRateMS=0;s.vx=0;s.vz=0;s.speedMS=0;
+        s.pitchDeg=0;s.rollDeg=0;this.attitude.setFromAxisAngle(new Vector3(0,1,0),-s.headingDeg*RAD);s.pitchRate=0;s.rollRate=0;s.yawRate=0;
+        s.pitchIntegral=0;s.rollIntegral=0;s.yawIntegral=0;
+        // Ground reaction supports weight during spool-up rather than cancelling takeoff.
+        if(emergency||landing||(flying&&!s.autoTakeoff&&s.inputs.collective<-.05)){
+          s.phase=emergency?'SAFE_STOP':this.autoStopOnLand?'STOPPING':'READY';
+          s.autoTakeoff=false;s.autoLand=false;s.altHoldM=null;s.mode='Position hold';this.autoStopOnLand=false;
+          this.say(emergency?'Emergency ground contact. Reset required.':'Touchdown (simulated).');this.emit();
         }
-        s.headingDeg = (s.headingDeg + clamp(yawSum / (avg * 10), -1, 1) * c.maxYawRateDegS * dt + 360) % 360;
-        desiredVx = s.vx; desiredVzWorld = s.vz;
-      } else {
-        s.headingDeg = (s.headingDeg + s.inputs.yaw * c.maxYawRateDegS * dt + 360) % 360;
       }
-      s.xM += s.vx * dt;
-      s.zM += s.vz * dt;
-      const radial = Math.hypot(s.xM, s.zM);
-      if (radial > c.positionLimitM) {
-        const k = c.positionLimitM / radial;
-        s.xM *= k; s.zM *= k;
-        const nx = s.xM / c.positionLimitM, nz = s.zM / c.positionLimitM;
-        const outward = s.vx * nx + s.vz * nz;
-        if (outward > 0) { s.vx -= outward * nx; s.vz -= outward * nz; }
-      }
-      s.speedMS = Math.hypot(s.vx, s.vz);
-    } else if (s.phase === 'LANDING') {
-      desiredVz = -c.landingDescentMS;
-      s.vx = approach(s.vx, 0, c.horizontalAccelMS2 * dt);
-      s.vz = approach(s.vz, 0, c.horizontalAccelMS2 * dt);
-      s.xM += s.vx * dt; s.zM += s.vz * dt;
-      s.speedMS = Math.hypot(s.vx, s.vz);
-    } else if (s.phase === 'EMERGENCY') {
-      desiredVz = -c.emergencyDescentMS;
-      s.vx = approach(s.vx, 0, c.horizontalAccelMS2 * 2 * dt);
-      s.vz = approach(s.vz, 0, c.horizontalAccelMS2 * 2 * dt);
-      s.xM += s.vx * dt; s.zM += s.vz * dt;
-      s.speedMS = Math.hypot(s.vx, s.vz);
-    } else {
-      s.vx = 0; s.vz = 0; s.speedMS = 0; s.climbRateMS = 0;
-    }
-
-    const airbornePhase = flying || s.phase === 'LANDING' || s.phase === 'EMERGENCY';
-    if (airbornePhase) {
-      s.climbRateMS = approach(s.climbRateMS, desiredVz, c.verticalAccelMS2 * dt);
-      s.altitudeM += s.climbRateMS * dt;
-      if (s.altitudeM >= c.maxAltitudeM) { s.altitudeM = c.maxAltitudeM; s.climbRateMS = Math.min(s.climbRateMS, 0); }
-      if (s.altitudeM <= 0) {
-        s.altitudeM = 0; s.climbRateMS = 0; s.vx = 0; s.vz = 0; s.speedMS = 0;
-        if (s.phase === 'EMERGENCY') {
-          s.phase = 'SAFE_STOP';
-          s.autoTakeoff = false; s.autoLand = false;
-          this.say('Emergency landing complete. Motors are cut. Press RESET to restart.');
-          this.emit();
-        } else if (s.phase === 'LANDING') {
-          s.autoLand = false;
-          if (this.autoStopOnLand) {
-            this.autoStopOnLand = false;
-            s.phase = 'STOPPING';
-            this.say('Touchdown. Motors spooling down (controlled stop).');
-          } else {
-            s.phase = 'READY';
-            this.say('Touchdown. Ground idle reached.');
-          }
-          this.emit();
-        } else if (s.phase === 'FLYING') {
-          s.phase = 'READY';
-          s.autoTakeoff = false; s.altHoldM = null;
-          this.say('Touchdown. Ground idle reached.');
-          this.emit();
-        }
-      } else if (flying && s.autoTakeoff && s.altHoldM !== null && Math.abs(s.altHoldM - s.altitudeM) < 0.06) {
-        s.autoTakeoff = false;
-        this.say(`Hover at ${s.altitudeM.toFixed(1)} m (simulated).`);
-        this.emit();
+      if(flying&&s.autoTakeoff&&s.altHoldM!==null&&Math.abs(s.altHoldM-s.altitudeM)<.1){
+        s.autoTakeoff=false;this.say('Take-off complete; altitude hold (simulated).');this.emit();
       }
     }
-
-    // ---- Attitude ----
-    let pitchTarget = 0, rollTarget = 0;
-    if (flying) {
-      if (s.manualMotors) {
-        const avg = Math.max(1, s.motors.reduce((sum, m) => sum + m.rpm, 0) / MOTOR_COUNT);
-        let pitchSum = 0, rollSum = 0;
-        for (const m of s.motors) {
-          const a = (m.angleDeg * Math.PI) / 180;
-          pitchSum += (m.rpm - avg) * -Math.sin(a);
-          rollSum += (m.rpm - avg) * Math.cos(a);
-        }
-        pitchTarget = clamp(-pitchSum / (avg * 0.3), -1, 1) * c.maxTiltDeg;
-        rollTarget = clamp(-rollSum / (avg * 0.3), -1, 1) * c.maxTiltDeg;
-      } else {
-        const ef = s.assistForward !== 0 ? s.assistForward : s.inputs.forward;
-        pitchTarget = -ef * c.maxTiltDeg;
-        rollTarget = -s.inputs.strafe * c.maxTiltDeg;
-      }
-    }
-    const k = Math.min(1, dt / Math.max(0.02, c.attitudeTauSec));
-    s.pitchDeg += (pitchTarget - s.pitchDeg) * k;
-    s.rollDeg += (rollTarget - s.rollDeg) * k;
-
-    // ---- Simulated battery ----
-    const drain = flying || s.phase === 'LANDING' || s.phase === 'EMERGENCY'
-      ? c.batteryDrainFlightPctPerMin
-      : s.phase === 'STARTING' || s.phase === 'READY' || s.phase === 'STOPPING' ? c.batteryDrainIdlePctPerMin : 0;
-    if (drain > 0 && s.batteryPct > 0) {
-      s.batteryPct = Math.max(0, s.batteryPct - (drain * dt) / 60);
-      if (s.batteryPct <= 0 && (flying || s.phase === 'LANDING' || s.phase === 'EMERGENCY')) {
-        this.emergencyShutdown('Simulated battery depleted');
-      }
+    // Approximate propulsive power scales with RPM cubed; voltage sags under load.
+    s.powerW=(s.armed?12:0)+s.motors.reduce((sum,m)=>sum+(m.escPct>0?180*(m.rpm/4500)**3:0),0);
+    const openV=39.6+10.8*s.batteryPct/100;
+    s.current=s.powerW/Math.max(36,s.voltage);
+    s.voltage=Math.max(36,openV-.035*s.current);
+    s.batteryPct=Math.max(0,s.batteryPct-s.current*dt/(BATTERY_AH*3600)*100);
+    if(s.batteryPct<=0&&airborne&&!emergency)this.emergencyShutdown('Simulated battery depleted');
+    else if(s.batteryPct<10&&flying){this.autoStopOnLand=true;this.beginLanding();this.say('Low simulated battery: controlled landing.');}
+    if(!s.history.length||s.simTimeSec-s.history[s.history.length-1].t>=1){
+      s.history.push({t:s.simTimeSec,altitude:s.altitudeM,speed:s.speedMS,battery:s.batteryPct});
+      if(s.history.length>300)s.history.shift();
     }
 
     if (s.phase === 'STOPPING' && s.motors.every((m) => m.rpm === 0)) {
-      s.phase = 'OFF';
+      s.phase = 'OFF';s.armed=false;
       this.say('Motors stopped.');
       this.emit();
     }

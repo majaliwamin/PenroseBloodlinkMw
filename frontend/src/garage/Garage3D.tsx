@@ -12,6 +12,7 @@ import { acquireFlightTicker, flight, PHASE_LABEL, type FlightSim } from './flig
 import { HOME_CAMERA, type Camera } from './DroneViewport';
 import type {VisualComponent,VisualEdits} from './visualEdits';
 import './Garage3D.css';
+import {MODEL_YAW} from './flightDynamics';
 import {flightPresentation} from './flightPresentation';
 import {enterViewportFullscreen} from './viewportFullscreen';
 
@@ -40,6 +41,9 @@ export interface Garage3DProps extends ModelOptions {
   /** Isolated training store. Default remains the shared Garage flight store. */
   simulation?:FlightSim;
   flightControls?:ReactNode;
+  onboardView?:'orbit'|'front'|'down';
+  onboardFov?:number;
+  onboardAngle?:number;
 }
 
 const DEG = Math.PI / 180;
@@ -159,14 +163,14 @@ export function Garage3D(props: Garage3DProps) {
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x16212f);
-    scene.fog = new THREE.Fog(0x16212f, 22, 48);
+    scene.fog = new THREE.Fog(0x16212f, 70, 800);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envRT.texture;
     scene.environmentIntensity = 0.5;
 
-    const cam = new THREE.PerspectiveCamera(34, 1.6, 0.1, 140);
+    const cam = new THREE.PerspectiveCamera(34, 1.6, 0.03, 1000);
 
     // ---------- lighting: key with shadows, cool fill, rim and hemisphere ----------
     scene.add(new THREE.HemisphereLight(0xbfd6f2, 0x27313f, 0.5));
@@ -304,7 +308,7 @@ export function Garage3D(props: Garage3DProps) {
         ty + Math.sin(c.pitch) * dist,
         cz+Math.cos(c.pitch) * Math.cos(c.yaw) * dist,
       );
-      cam.lookAt(cx, ty, cz);
+      cam.up.set(0,1,0);cam.lookAt(cx, ty, cz);
 
       // viewing mode and visibility
       const mode: ViewMode = p.viewMode ?? (p.cutaway ? 'section' : p.explode > 0 ? 'exploded' : 'standard');
@@ -355,11 +359,22 @@ export function Garage3D(props: Garage3DProps) {
         altitudeM = s.altitudeM;
         handle.root.position.set(pose.x,pose.y,pose.z);
         handle.root.rotation.set(s.pitchDeg * DEG, -s.headingDeg * DEG, s.rollDeg * DEG, 'YXZ');
+        handle.root.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),MODEL_YAW));
       } else {
         handle.root.position.set(0, 0, 0);
         handle.root.rotation.set(0, 0, 0);
       }
       
+      handle.setFlightLights(sim.navLights&&s.armed,sim.beaconEnabled&&s.armed&&(s.simTimeSec*sim.flashHz)%1<.25);
+      if(p.flightBound){
+        // Keep the skid envelope above the floor even when banked.
+        handle.root.updateMatrixWorld(true);
+        const box=new THREE.Box3().setFromObject(handle.partGroups.landing);
+        if(box.min.y<GROUND_Y)handle.root.position.y+=GROUND_Y-box.min.y;
+        floor.position.x=pose.x;floor.position.z=pose.z;grid.position.x=Math.round(pose.x/2)*2;grid.position.z=Math.round(pose.z/2)*2;
+        key.position.set(pose.x+7,pose.y+12,pose.z+8);key.target.position.set(pose.x,pose.y,pose.z);
+        if(!key.target.parent)scene.add(key.target);
+      }
       contact.position.set(handle.root.position.x, GROUND_Y + 0.008, handle.root.position.z);
       const spread = 1 + altitudeM * 0.018;
       contact.scale.set(8.6 * spread, 6.2 * spread, 1);
@@ -389,6 +404,21 @@ export function Garage3D(props: Garage3DProps) {
         outline.visible = false;
       }
 
+      const view=p.onboardView;
+      cam.fov=view&&view!=='orbit'?p.onboardFov??70:34;cam.updateProjectionMatrix();
+      if(p.flightBound&&view&&view!=='orbit'){
+        const lens=handle.cameraLenses[view==='front'?0:1];
+        if(lens&&visibleChain(lens)){
+          handle.root.updateMatrixWorld(true);
+          const origin=lens.getWorldPosition(new THREE.Vector3());
+          const local=view==='front'?new THREE.Vector3(-1,0,0):new THREE.Vector3(0,-1,0);
+          const angle=(p.onboardAngle??0)*DEG;
+          local.applyAxisAngle(new THREE.Vector3(0,0,1),angle).applyQuaternion(handle.root.quaternion);
+          cam.position.copy(origin).addScaledVector(local,.075);
+          cam.up.set(0,view==='front'?1:0,view==='front'?0:1).applyQuaternion(handle.root.quaternion);
+          cam.lookAt(cam.position.clone().add(local));
+        }
+      }else cam.up.set(0,1,0);
       renderer.render(scene, cam);
     };
     const loop = (now: number) => {
@@ -517,6 +547,7 @@ export function Garage3D(props: Garage3DProps) {
       {!available && <div className="garage-canvas-fallback">3D WebGL view unavailable in this browser. The component list, inspector and engineering review remain available.</div>}
       <div className="garage-scene-label"><span>Penrose BloodlinkMw</span><small>3D ENGINEERING MODEL · SIMULATION ONLY</small></div>
       <div className="garage-scene-hint">Drag to orbit · Scroll or pinch to zoom · Click a part</div>
+      <div className="garage-body-orientation" aria-label="Aircraft body orientation"><svg width="102" height="75" viewBox="0 0 110 80" role="img" aria-label="Front at top, rear at bottom, payload side left"><path d="M55 17V63M19 40H91" stroke="currentColor" strokeWidth="1.5"/><path d="M55 17l-4 7h8z" fill="#42d589"/><rect x="45" y="32" width="20" height="16" rx="3" fill="none" stroke="currentColor"/><rect x="40" y="34" width="5" height="5" fill="#dba64d"/><rect x="40" y="41" width="5" height="5" fill="#dba64d"/><g fill="currentColor" fontSize="9" textAnchor="middle"><text x="55" y="11">FRONT</text><text x="55" y="75">REAR</text><text x="16" y="35">LEFT</text><text x="92" y="35">RIGHT</text></g></svg><small>Body axes · C1/C2 left</small></div>
       {props.onAccessChange&&props.onDrawersChange&&<div className="garage-service-controls" aria-label="Service access controls">
         <details><summary>Service access</summary><div className="garage-service-actions">
           <button disabled={props.serviceLocked} aria-pressed={!!props.access?.avionics} onClick={()=>props.onAccessChange?.({...closedAccess(),...props.access,avionics:!props.access?.avionics,battery:false})}>{props.access?.avionics?'Close avionics roof':'Open avionics roof'}</button>

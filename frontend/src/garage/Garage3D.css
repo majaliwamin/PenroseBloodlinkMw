@@ -38,3 +38,5 @@
 .garage-flight-help{font-size:11px;color:#b8cbe1;margin:0}
 @media(max-width:760px){.garage-flight-directions{grid-template-columns:repeat(4,minmax(0,1fr))}.garage-flight-dock{padding:8px;gap:5px}.garage-flight-actions button{min-height:44px;font-size:11px}}
 @media(max-width:360px){.garage-flight-actions button{padding:4px 5px}.garage-flight-dock{padding:6px}}
+.garage-body-orientation{position:absolute;bottom:1.6rem;left:.5rem;display:flex;flex-direction:column;align-items:center;color:#e0ecf5;background:#0f172aa8;border-radius:6px;padding:3px;pointer-events:none;font-size:10px}
+.garage-body-orientation small{font-size:9px}
