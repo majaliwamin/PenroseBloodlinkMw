@@ -169,7 +169,8 @@ export function Garage3D(props: Garage3DProps) {
     const cam = new THREE.PerspectiveCamera(34, 1.6, 0.1, 140);
 
     // ---------- lighting: key with shadows, cool fill, rim and hemisphere ----------
-    scene.add(new THREE.HemisphereLight(0xbfd6f2, 0x27313f, 0.5));
+    const hemi = new THREE.HemisphereLight(0xbfd6f2, 0x27313f, 0.5);
+    scene.add(hemi);
     const key = new THREE.DirectionalLight(0xffffff, 2.5);
     key.position.set(7, 12, 8);
     key.castShadow = true;
@@ -188,6 +189,23 @@ export function Garage3D(props: Garage3DProps) {
     const rim = new THREE.DirectionalLight(0xd8e6ff, 0.8);
     rim.position.set(-4, 7, -10);
     scene.add(rim);
+
+    const applyEnvironment = (timeOfDay: string) => {
+      const presets: Record<string,{bg:number;fog:number;hemiSky:number;hemiGround:number;hemi:number;key:number;fill:number;rim:number;exposure:number;ambient:number}> = {
+        day:   {bg:0x8fb3d9,fog:0x8fb3d9,hemiSky:0xcfe7ff,hemiGround:0x6a7a66,hemi:0.75,key:2.8,fill:0.75, rim:0.7, exposure:1.08, ambient:0.25},
+        dusk:  {bg:0x5a4a63,fog:0x5a4a63,hemiSky:0xf2b07a,hemiGround:0x2a2430,hemi:0.32,key:1.1,fill:0.35, rim:0.45,exposure:0.82, ambient:0.18},
+        night: {bg:0x0a1220,fog:0x0a1220,hemiSky:0x243a66,hemiGround:0x05080d,hemi:0.12,key:0.25,fill:0.12, rim:0.22,exposure:0.55, ambient:0.08},
+        dawn:  {bg:0x7a8ea8,fog:0x7a8ea8,hemiSky:0xffd7b0,hemiGround:0x3a3f3a,hemi:0.45,key:1.5,fill:0.45, rim:0.5, exposure:0.92, ambient:0.2},
+      };
+      const p = presets[timeOfDay] || presets.day;
+      scene.background = new THREE.Color(p.bg);
+      scene.fog = new THREE.Fog(p.fog, 22, 52);
+      hemi.color.setHex(p.hemiSky); hemi.groundColor.setHex(p.hemiGround); hemi.intensity = p.hemi;
+      key.intensity = p.key; fill.intensity = p.fill; rim.intensity = p.rim;
+      renderer.toneMappingExposure = p.exposure;
+      (floor.material as THREE.MeshStandardMaterial).color.setHex(timeOfDay==='night'?0x141b24:timeOfDay==='dusk'?0x2a2733:0x1f2b3a);
+      (grid.material as THREE.Material & {opacity:number}).opacity = timeOfDay==='night'?0.18:0.42;
+    };
 
     // ---------- studio floor, grid and contact shadow ----------
     const floor = new THREE.Mesh(
@@ -223,10 +241,10 @@ export function Garage3D(props: Garage3DProps) {
     const handle: DroneHandle = buildDrone();
     scene.add(handle.root);
     propsRef.current.onComponents?.(handle.components);
-    const outline = new THREE.BoxHelper(handle.root, 0xbca7ff);
+    const outline = new THREE.BoxHelper(handle.root, 0x8fd3ff);
     outline.material.depthTest = false;
     outline.material.transparent = true;
-    outline.material.opacity = 0.9;
+    outline.material.opacity = 0.35;
     outline.renderOrder = 999;
     outline.visible = false;
     scene.add(outline);
@@ -282,7 +300,9 @@ export function Garage3D(props: Garage3DProps) {
     const sim=propsRef.current.simulation??flight;
     const releaseTicker = acquireFlightTicker(sim);
     let lastServiceClosed:boolean|undefined;
-    const applied: { mode: string; section: number; explode: number; wireframe: boolean; hidden: string; isolate: string | null; parts: Assembly | undefined; visualEdits:VisualEdits|undefined; drawers: string; access:string; compC1: string; compC2: string; displayAt: number } = { mode: '', section: -1, explode: -1, wireframe: false, hidden: '', isolate: '', parts: undefined, visualEdits:undefined, drawers: '', access:'', compC1: '', compC2: '', displayAt: -1 };
+    const applied: { mode: string; section: number; explode: number; wireframe: boolean; hidden: string; isolate: string | null; parts: Assembly | undefined; visualEdits:VisualEdits|undefined; drawers: string; access:string; compC1: string; compC2: string; displayAt: number; env: string } = { mode: '', section: -1, explode: -1, wireframe: false, hidden: '', isolate: '', parts: undefined, visualEdits:undefined, drawers: '', access:'', compC1: '', compC2: '', displayAt: -1, env: '' };
+    applyEnvironment(sim.snapshot().environment.timeOfDay);
+    applied.env = sim.snapshot().environment.timeOfDay;
     const rotors = new Array<number>(6).fill(0);
     const dirs = [1, -1, 1, -1, 1, -1];
     const tmpBox = new THREE.Box3();
@@ -348,7 +368,9 @@ export function Garage3D(props: Garage3DProps) {
       const serviceClosed=handle.isServiceClosed();if(serviceClosed!==lastServiceClosed){lastServiceClosed=serviceClosed;p.onServiceClosedChange?.(serviceClosed);}
 
       // shared flight state: rotors always follow the store; pose only in Flight Control
-      
+      const snap = sim.snapshot();
+      handle.setLighting(snap.lighting);
+      if (applied.env !== snap.environment.timeOfDay) { applyEnvironment(snap.environment.timeOfDay); applied.env = snap.environment.timeOfDay; }
       handle.spinRotors(s.motors.map((m) => m.rpm), s.motors.map((m) => m.dir), dt);
       let altitudeM = 0;
       if (p.flightBound) {

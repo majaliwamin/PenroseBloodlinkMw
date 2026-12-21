@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+﻿import { describe, expect, it } from 'vitest';
 import { FlightSim, MOTOR_LAYOUT, mapRemoteControl, type FlightInputs } from './flight';
 
 const run = (sim: FlightSim, seconds: number, dt = 0.02) => {
@@ -83,13 +83,13 @@ describe('Shared Garage flight simulator', () => {
     run(sim, 0.2);
     expect(sim.snapshot().speedMS).toBeGreaterThan(0.2);
     expect(sim.snapshot().speedMS).toBeLessThan(sim.config.maxSpeedMS * 0.3);
-    expect(sim.snapshot().pitchDeg).toBeLessThan(0);
+    expect(sim.snapshot().pitchDeg).toBeGreaterThan(0);
     run(sim, 3);
     const cruise = sim.snapshot();
     expect(cruise.speedMS).toBeGreaterThan(sim.config.maxSpeedMS * 0.8);
-    expect(cruise.pitchDeg).toBeLessThan(-sim.config.maxTiltDeg * 0.8);
-    // Forward flight: the nose motor (index 4) runs slower than the rear motor (index 1).
-    expect(cruise.motors[4].rpm).toBeLessThan(cruise.motors[1].rpm);
+    expect(cruise.pitchDeg).toBeGreaterThan(sim.config.maxTiltDeg * 0.8);
+    // Forward flight (+Z physical front): nose/front motor (index 1, 90deg) runs slower than rear-centre motor (index 4, 270deg).
+    expect(cruise.motors[1].rpm).toBeLessThan(cruise.motors[4].rpm);
 
     sim.setInputs({ forward: 0, strafe: 1 });
     run(sim, 1.5);
@@ -266,4 +266,52 @@ describe('Shared Garage flight simulator', () => {
     expect(new Set(motors.map((m) => m.name)).size).toBe(6);
     expect(new Set(motors.map((m) => m.position)).size).toBe(6);
   });
+
+  it('applies lighting presets, scenarios, and low-light warnings as shared simulation state', () => {
+    const sim = new FlightSim();
+    let snap = sim.snapshot();
+    expect(snap.lighting.preset).toBe('day');
+    expect(snap.lighting.nav).toBe(true);
+    expect(snap.environment.timeOfDay).toBe('day');
+    expect(snap.environment.scenario).toBe('day_delivery');
+
+    sim.applyLightingPreset('night');
+    snap = sim.snapshot();
+    expect(snap.lighting.preset).toBe('night');
+    expect(snap.lighting.landing).toBe(true);
+    expect(snap.lighting.beacon).toBe(true);
+
+    sim.setLighting({ nav: false });
+    snap = sim.snapshot();
+    expect(snap.lighting.preset).toBe('custom');
+    expect(snap.lighting.nav).toBe(false);
+
+    sim.applyScenario('night_landing');
+    snap = sim.snapshot();
+    expect(snap.environment.timeOfDay).toBe('night');
+    expect(snap.environment.scenario).toBe('night_landing');
+    expect(snap.lighting.landing).toBe(true);
+    expect(snap.lighting.downward).toBe(true);
+    expect(sim.lightingWarning()).toBeNull();
+
+    sim.setLighting({ landing: false, downward: false, preset: 'custom' });
+    expect(sim.lightingWarning()).toMatch(/landing\/downward/i);
+
+    sim.applyScenario('low_visibility_night');
+    expect(sim.snapshot().environment.visibility).toBeLessThan(0.3);
+    expect(sim.lightingWarning()).toBeNull();
+  });
+
+  it('exposes beacon/strobe flash phases from simulation time (no random flicker)', () => {
+    const sim = new FlightSim();
+    sim.applyLightingPreset('night');
+    sim.step(0.05);
+    const a = sim.snapshot().lighting;
+    sim.step(0.2);
+    const b = sim.snapshot().lighting;
+    expect(typeof a.beaconOn).toBe('boolean');
+    expect(typeof a.strobeOn).toBe('boolean');
+    expect(a.beaconOn !== b.beaconOn || a.strobeOn !== b.strobeOn).toBe(true);
+  });
 });
+

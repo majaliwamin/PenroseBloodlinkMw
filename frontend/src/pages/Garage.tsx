@@ -1,4 +1,4 @@
-import {DynamicsStudio} from '../garage/DynamicsStudio';
+﻿import {DynamicsStudio} from '../garage/DynamicsStudio';
 import {ContactStudio} from '../garage/ContactStudio';
 import {PrecisionStudio} from '../garage/Precision.tsx';
 import {AdvancedCadStudio} from '../garage/AdvancedCad';
@@ -19,7 +19,7 @@ import {flight,PHASE_LABEL} from '../garage/flight';
 import type {CompartmentDisplay} from '../garage/drone3d';
 import {PARTS,clamp,type PartId} from '../garage/model';
 import './Garage.css';
-import {PropulsionStudy} from '../garage/PropulsionStudy';
+import {PropulsionStudy} from '../garage/PropulsionStudy.tsx';
 import {ModernReferences} from '../garage/ModernReferences';
 import {VisualEditor} from '../garage/VisualEditor';
 import type {VisualComponent} from '../garage/visualEdits';
@@ -51,7 +51,7 @@ export function GaragePage(){
   const fleet=useApi<{aircraft:FleetAircraft[]}>('/aircraft');
   const [aircraftId,setAircraftId]=useState('');
   const aircraft=fleet.data?.aircraft.find(a=>a.id===aircraftId)??fleet.data?.aircraft[0];
-  if(fleet.loading&&!fleet.data)return <p>Loading laboratory…</p>;
+  if(fleet.loading&&!fleet.data)return <p>Loading laboratoryâ€¦</p>;
   return <Bench key={aircraft?.id??'concept'} {...{aircraft,fleet,setAircraftId}}/>;
 }
 function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:ReturnType<typeof useApi<{aircraft:FleetAircraft[]}>>;setAircraftId:(v:string)=>void}){
@@ -116,24 +116,24 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
   const compartment=aircraft?.compartments.find(c=>c.code===(selected==='rbc'?'C1':selected==='platelets'?'C2':''));
   const compartmentDisplay=(code:'C1'|'C2'):CompartmentDisplay=>{
     const c=aircraft?.compartments.find(item=>item.code===code);
-    if(!c)return {text:'SIM — no link',ok:false};
-    if(!c.sensor_connected||c.current_temp_c===null)return {text:'SIM — no sensor',ok:false};
-    return {text:`${c.current_temp_c.toFixed(1)} °C DEMO`,ok:true,label:c.sensor_id};
+    if(!c)return {text:'SIM â€” no link',ok:false};
+    if(!c.sensor_connected||c.current_temp_c===null)return {text:'SIM â€” no sensor',ok:false};
+    return {text:`${c.current_temp_c.toFixed(1)} Â°C DEMO`,ok:true,label:c.sensor_id};
   };
   const partStatus=(id:PartId):string=>{
     switch(id){
-      case 'battery':return `Simulated charge ${snap.batteryPct.toFixed(0)}% · ${PHASE_LABEL[snap.phase]}`;
-      case 'motors':return `${snap.motors.map(m=>`M${m.index+1} ${Math.round(m.rpm)}`).join(' · ')} rpm (simulated)`;
+      case 'battery':return `Simulated charge ${snap.batteryPct.toFixed(0)}% Â· ${PHASE_LABEL[snap.phase]}`;
+      case 'motors':return `${snap.motors.map(m=>`M${m.index+1} ${Math.round(m.rpm)}`).join(' Â· ')} rpm (simulated)`;
       case 'propellers':return `Simulated rotor speed ${Math.round(snap.motors.reduce((sum,m)=>sum+m.rpm,0)/snap.motors.length)} rpm average`;
-      case 'esc':return snap.phase==='OFF'?'Standby · motors stopped':'Commanding six motors (simulated)';
+      case 'esc':return snap.phase==='OFF'?'Standby Â· motors stopped':'Commanding six motors (simulated)';
       case 'controller':return snap.phase==='STARTING'?snap.startupStep:`${PHASE_LABEL[snap.phase]} (simulated)`;
-      case 'carrier':return `C1 drawer ${drawers.C1?'open':'closed'} · C2 drawer ${drawers.C2?'open':'closed'}`;
-      case 'rbc':return `C1 drawer ${drawers.C1?'open':'closed'} · displayed value SIMULATED / DEMO`;
-      case 'platelets':return `C2 drawer ${drawers.C2?'open':'closed'} · displayed value SIMULATED / DEMO`;
-      case 'agitation':return 'Illustrative module · not driven in simulation';
-      case 'sensors':return 'Probe values in the UI are DEMO values · no real sensor connected';
-      case 'landing':return 'Weight-bearing when grounded · moves with the body in simulated flight';
-      default:return 'Virtual model · all values simulated';
+      case 'carrier':return `C1 drawer ${drawers.C1?'open':'closed'} Â· C2 drawer ${drawers.C2?'open':'closed'}`;
+      case 'rbc':return `C1 drawer ${drawers.C1?'open':'closed'} Â· displayed value SIMULATED / DEMO`;
+      case 'platelets':return `C2 drawer ${drawers.C2?'open':'closed'} Â· displayed value SIMULATED / DEMO`;
+      case 'agitation':return 'Illustrative module Â· not driven in simulation';
+      case 'sensors':return 'Probe values in the UI are DEMO values Â· no real sensor connected';
+      case 'landing':return 'Weight-bearing when grounded Â· moves with the body in simulated flight';
+      default:return 'Virtual model Â· all values simulated';
     }
   };
   function exportServiceManifest(){
@@ -156,8 +156,8 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
         <div className="gw-title"><p>Drone Garage <Icon name="chevronRight" size={12}/> {activeMeta.label}</p><h2 tabIndex={-1} ref={heading}>{studio==='assembly'?'Aircraft engineering workbench':activeMeta.label}</h2><span>{activeMeta.detail}</span></div>
         <div className="gw-command-actions">
           <button className="gw-theme-button" title={theme==='light'?'Switch to dark workspace':'Switch to light workspace'} aria-label={theme==='light'?'Switch to dark workspace':'Switch to light workspace'} onClick={()=>setTheme(t=>t==='light'?'dark':'light')}><Icon name="sun" size={19}/></button>
-          <button className="gw-project-button" onClick={()=>navigate('project')}><Icon name="clipboard" size={16}/><span>{aircraft?.code??'Concept'} · {lab.dirty?'Unsaved draft':'Saved revision'}</span></button>
-          {studio!=='assembly'&&<button className="gw-back" onClick={()=>navigate('assembly')}>← Workbench</button>}
+          <button className="gw-project-button" onClick={()=>navigate('project')}><Icon name="clipboard" size={16}/><span>{aircraft?.code??'Concept'} Â· {lab.dirty?'Unsaved draft':'Saved revision'}</span></button>
+          {studio!=='assembly'&&<button className="gw-back" onClick={()=>navigate('assembly')}>â† Workbench</button>}
         </div>
       </div>
       <nav className="gw-shortcuts" aria-label="Garage shortcuts">
@@ -167,14 +167,14 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
     {menu&&<div className="gw-menu-layer" role="dialog" aria-modal="true" aria-label="Garage studio selection"><button tabIndex={-1} className="gw-menu-scrim" aria-label="Close studio menu" onClick={()=>{setMenu(false);menuButton.current?.focus()}}/><nav ref={menuRef} id="gw-studio-menu" className="gw-menu" aria-label="All Garage studios"><div className="gw-menu-head"><h3>Engineering workspace</h3><button className="btn" aria-label="Close studio menu" onClick={()=>{setMenu(false);menuButton.current?.focus()}}><Icon name="x" size={18}/></button></div>
       {studioGroups.map(g=><section key={g.title}><h4>{g.title}</h4>{g.items.map(item=><button key={item.id} aria-current={studio===item.id?'page':undefined} onClick={()=>navigate(item.id)}><Icon name={item.icon} size={18}/><span><strong>{item.label}</strong><small>{item.detail}</small></span><Icon name="chevronRight" size={14}/></button>)}{g.title==='Simulation & learning'&&<Link to="/virtual-flight" onClick={e=>{if(lab.dirty&&!confirm('Leave Garage with unsaved design edits?'))e.preventDefault();else setMenu(false)}}><Icon name="plane" size={18}/><span><strong>Virtual flight trainer</strong><small>Flight controls and simulated telemetry</small></span><Icon name="chevronRight" size={14}/></Link>}</section>)}
     </nav></div>}
-    <div className="gw-status"><span className="gw-status-model"><Icon name="shield" size={15}/> Engineering prototype · not flight validated</span><span>Motors &amp; battery provisional</span><span>Simulation / DEMO only</span></div>
+    <div className="gw-status"><span className="gw-status-model"><Icon name="shield" size={15}/> Engineering prototype Â· not flight validated</span><span>Motors &amp; battery provisional</span><span>Simulation / DEMO only</span></div>
     {fleet.error&&<div className="banner banner-warn">Fleet unavailable. You can still inspect the concept model. <button className="link-btn" onClick={fleet.reload}>Retry</button></div>}
     {panel('project',<><section className="card garage-project">
       <div className="garage-project-icon"><Icon name="wrench" size={26}/></div>
       <div className="garage-project-title"><h2>Aircraft &amp; project record</h2><p>Manage your draft and saved revisions without leaving the Garage.</p></div>
       <label className="garage-aircraft"><span className="field-label">Aircraft record</span><select aria-label="Aircraft record" value={aircraft?.id??''} onChange={e=>{if(!lab.busy&&(!lab.dirty||confirm("Switch aircraft and discard unsaved design edits?")))setAircraftId(e.target.value);setNotice('')}} disabled={!fleet.data?.aircraft.length}>
-        {!fleet.data?.aircraft.length&&<option value="">{fleet.loading?'Loading fleet…':'Concept only'}</option>}
-        {fleet.data?.aircraft.map(a=><option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+        {!fleet.data?.aircraft.length&&<option value="">{fleet.loading?'Loading fleetâ€¦':'Concept only'}</option>}
+        {fleet.data?.aircraft.map(a=><option key={a.id} value={a.id}>{a.code} Â· {a.name}</option>)}
       </select></label>
       <button className="btn" onClick={fleet.reload} title="Refresh aircraft records"><Icon name="refresh" size={16}/> Refresh</button>
       <Link to="/aircraft" className="btn">Aircraft registry <Icon name="arrowRight" size={15}/></Link>
@@ -188,7 +188,7 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
     {panel('studies',<Engineering config={lab.config} configure={lab.configure} parts={lab.parts} s={lab.study} set={lab.setStudy}/>)}
     {panel('energy',<><Simulation lab={lab}/><section className="card gw-flight-link"><div><h3>Virtual flight trainer</h3><p>Practise simulated aircraft control using the current concept assembly. Leaving this workspace may discard unsaved edits.</p></div><Link className="btn" to="/virtual-flight" onClick={e=>{if(lab.dirty&&!confirm('Leave Garage with unsaved design edits?'))e.preventDefault()}}>Open virtual flight <Icon name="arrowRight" size={15}/></Link></section></>)}
     {panel('academy',<Academy physical={lab.physical} parts={lab.parts} visualEdits={lab.visualEdits} onBack={()=>navigate('assembly')}/>,false)}
-    {panel('assembly',<><div className="gw-model-bar"><div><h3>Penrose BloodlinkMw <small>Concept model</small></h3><span>3D concept geometry · separate from the aluminium dimensional model</span></div><div className="gw-model-actions"><Link className="btn btn-sm" to="/virtual-flight" onClick={e=>{if(lab.dirty&&!confirm('Leave Garage with unsaved design edits?'))e.preventDefault()}}>Fly 3D aircraft <Icon name="arrowRight" size={14}/></Link><button className="btn btn-sm" aria-pressed={components} onClick={()=>setComponents(v=>!v)}><Icon name="eye" size={15}/> Components</button><button className="btn btn-sm" aria-pressed={inspector} onClick={()=>setInspector(v=>!v)}><Icon name="clipboard" size={15}/> Inspector</button><button className="btn btn-sm" onClick={()=>navigate('physical')}>Aluminium model <Icon name="arrowRight" size={14}/></button></div></div>
+    {panel('assembly',<><div className="gw-model-bar"><div><h3>Penrose BloodlinkMw <small>Concept model</small></h3><span>3D concept geometry Â· separate from the aluminium dimensional model</span></div><div className="gw-model-actions"><Link className="btn btn-sm" to="/virtual-flight" onClick={e=>{if(lab.dirty&&!confirm('Leave Garage with unsaved design edits?'))e.preventDefault()}}>Fly 3D aircraft <Icon name="arrowRight" size={14}/></Link><button className="btn btn-sm" aria-pressed={components} onClick={()=>setComponents(v=>!v)}><Icon name="eye" size={15}/> Components</button><button className="btn btn-sm" aria-pressed={inspector} onClick={()=>setInspector(v=>!v)}><Icon name="clipboard" size={15}/> Inspector</button><button className="btn btn-sm" onClick={()=>navigate('physical')}>Aluminium model <Icon name="arrowRight" size={14}/></button></div></div>
     <div className={'garage-workspace gw-workspace'+(!components?' gw-no-components':'')+(!inspector?' gw-no-inspector':'')}>
       <aside className="card garage-parts" hidden={!components}>
         <div className="garage-panel-head"><h3>Components</h3><span>{PARTS.length} assemblies</span></div>
@@ -198,7 +198,7 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
             <h4>{system}</h4>
             {list.map(p=><div key={p.id} className={'garage-part-row'+(selected===p.id?' active':'')}>
               <button className="garage-part-select" aria-pressed={selected===p.id} onClick={()=>choose(p.id)}>
-                <span className="garage-part-color" style={{background:p.color}}/><span>{p.name}<small>{lab.parts[p.id].installed?'× '+p.quantity:'Removed'}</small></span>
+                <span className="garage-part-color" style={{background:p.color}}/><span>{p.name}<small>{lab.parts[p.id].installed?'Ã— '+p.quantity:'Removed'}</small></span>
               </button>
               <button className="garage-eye" aria-label={(hidden.includes(p.id)?'Show ':'Hide ')+p.name} aria-pressed={hidden.includes(p.id)} onClick={()=>setHidden(prev=>prev.includes(p.id)?prev.filter(id=>id!==p.id):[...prev,p.id])} title={hidden.includes(p.id)?'Show component':'Hide component'}><Icon name="eye" size={15}/><span className={hidden.includes(p.id)?'garage-eye-off':''}/></button>
             </div>)}
@@ -225,8 +225,8 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
           <label className="garage-explode"><span>Exploded separation <strong>{explode}%</strong></span><input aria-label="Exploded separation" type="range" min={0} max={100} value={explode} onChange={e=>{const v=+e.target.value;setExplode(v);setMode(v>0?'exploded':'standard')}}/></label>
           {mode==='section'&&<label className="garage-explode"><span>Section depth <strong>{Math.round(section*100)}%</strong></span><input aria-label="Section depth" type="range" min={10} max={95} value={Math.round(section*100)} onChange={e=>{setSection(+e.target.value/100);setMode('section')}}/></label>}
           <div className="garage-view-buttons">
-            <button className="btn btn-sm" aria-pressed={drawers.C1} onClick={()=>{if(drawers.C1)setAccess(a=>({...a,C1Lid:false}));setDrawers(d=>({...d,C1:!d.C1}));}}>C1 · RBC drawer {drawers.C1?'open':'closed'}</button>
-            <button className="btn btn-sm" aria-pressed={drawers.C2} onClick={()=>{if(drawers.C2)setAccess(a=>({...a,C2Lid:false}));setDrawers(d=>({...d,C2:!d.C2}));}}>C2 · Platelet drawer {drawers.C2?'open':'closed'}</button>
+            <button className="btn btn-sm" aria-pressed={drawers.C1} onClick={()=>{if(drawers.C1)setAccess(a=>({...a,C1Lid:false}));setDrawers(d=>({...d,C1:!d.C1}));}}>C1 Â· RBC drawer {drawers.C1?'open':'closed'}</button>
+            <button className="btn btn-sm" aria-pressed={drawers.C2} onClick={()=>{if(drawers.C2)setAccess(a=>({...a,C2Lid:false}));setDrawers(d=>({...d,C2:!d.C2}));}}>C2 Â· Platelet drawer {drawers.C2?'open':'closed'}</button>
             <button className="btn btn-sm" aria-pressed={wireframe} onClick={()=>setWireframe(v=>!v)}>Wireframe</button>
           </div>
         </div>
@@ -254,24 +254,26 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
             {selected==='battery'&&aircraft&&<><dt>Demo charge</dt><dd>{aircraft.battery_pct}%</dd></>}
             {selected==='controller'&&aircraft&&<><dt>Demo firmware</dt><dd>{aircraft.firmware}</dd><dt>Adapter</dt><dd>{aircraft.adapter}</dd></>}
             {selected==='carrier'&&aircraft&&<><dt>Carrier ID</dt><dd>{aircraft.payload_serial}</dd></>}
-            {compartment&&<><dt>Demo sensor</dt><dd>{compartment.sensor_id}</dd><dt>Demo reading</dt><dd>{compartment.sensor_connected&&compartment.current_temp_c!==null?compartment.current_temp_c.toFixed(1)+' °C':'Unavailable'}</dd></>}
+            {compartment&&<><dt>Demo sensor</dt><dd>{compartment.sensor_id}</dd><dt>Demo reading</dt><dd>{compartment.sensor_connected&&compartment.current_temp_c!==null?compartment.current_temp_c.toFixed(1)+' Â°C':'Unavailable'}</dd></>}
           </dl>
           <div className="garage-review">
             <h4>Concept review checklist</h4>
             {part.checks.map(check=><label key={check} className="garage-check"><input type="checkbox" checked={review.checks.includes(check)} onChange={e=>updateReview({checks:e.target.checked?[...review.checks,check]:review.checks.filter(c=>c!==check)})}/><span>{check}</span></label>)}
             <label className="field"><span className="field-label">Review status</span><select value={review.disposition} onChange={e=>updateReview({disposition:e.target.value as Review['disposition']})}><option>Not reviewed</option><option>Review noted</option><option>Question raised</option></select></label>
-            <label className="field"><span className="field-label">Engineering notes</span><textarea rows={3} placeholder="Concept questions or findings…" value={review.notes} maxLength={1500} onChange={e=>updateReview({notes:e.target.value})}/></label>
+            <label className="field"><span className="field-label">Engineering notes</span><textarea rows={3} placeholder="Concept questions or findingsâ€¦" value={review.notes} maxLength={1500} onChange={e=>updateReview({notes:e.target.value})}/></label>
             <p className="hint">Save a revision or export to retain your work. Do not enter confidential or patient data.</p>
           </div>
         </div>
       </aside>
     </div><div className="gw-workbench-footer"><span>{progress} / {PARTS.length} component groups reviewed</span><progress aria-label="Reviewed components" value={progress} max={PARTS.length}/><button className="btn btn-sm" onClick={()=>navigate('review')}>Review &amp; validation <Icon name="arrowRight" size={14}/></button></div></>)}
     {panel('review',<section className="card garage-summary">
-      <div><h3>Engineering review</h3><p>{progress} of {PARTS.length} component groups have a review status · {aircraft?.code??'Concept model'}</p><progress aria-label="Reviewed components" value={progress} max={PARTS.length}/></div>
-      <div><h3>Safety approvals</h3><p>{aircraft?.approvals?.engineering?'Engineering: '+aircraft.approvals.engineering:'Engineering: not validated'} · no real control</p><Link className="link-btn" to="/aircraft">View official DEMO aircraft records</Link></div>
+      <div><h3>Engineering review</h3><p>{progress} of {PARTS.length} component groups have a review status Â· {aircraft?.code??'Concept model'}</p><progress aria-label="Reviewed components" value={progress} max={PARTS.length}/></div>
+      <div><h3>Safety approvals</h3><p>{aircraft?.approvals?.engineering?'Engineering: '+aircraft.approvals.engineering:'Engineering: not validated'} Â· no real control</p><Link className="link-btn" to="/aircraft">View official DEMO aircraft records</Link></div>
       <div className="garage-export"><button className="btn" disabled={!visualComponents.length} onClick={exportServiceManifest}><Icon name="download" size={16}/> Export service assembly manifest</button><button className="btn" onClick={()=>{setReviews(prev=>Object.fromEntries(Object.entries(prev).filter(([k])=>!k.startsWith(key+':'))));setNotice('Session review cleared for this aircraft.')}}>Clear draft</button><button className="btn btn-primary" onClick={exportReview}><Icon name="download" size={16}/> Export review</button></div>
       {notice&&<p className="garage-notice" role="status">{notice}</p>}
     </section>)}
   </div>
 }
+
+
 

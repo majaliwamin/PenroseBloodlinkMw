@@ -22,6 +22,59 @@ export const PHASE_LABEL: Record<FlightPhase, string> = {
 
 export interface FlightInputs { forward: number; strafe: number; collective: number; yaw: number; }
 
+export type TimeOfDay = 'day' | 'dusk' | 'night' | 'dawn';
+export type LightingPreset = 'off' | 'day' | 'night' | 'takeoff_landing' | 'navigation' | 'emergency' | 'custom';
+export type FlightScenario = 'day_delivery' | 'dusk_departure' | 'night_navigation' | 'night_landing' | 'low_visibility_night' | 'emergency_return';
+
+export interface LightingState {
+  nav: boolean;
+  beacon: boolean;
+  strobe: boolean;
+  landing: boolean;
+  search: boolean;
+  downward: boolean;
+  preset: LightingPreset;
+}
+
+export interface EnvironmentState {
+  timeOfDay: TimeOfDay;
+  transition: number; // 0..1 manual blend (1 = full selected)
+}
+
+export const LIGHTING_PRESETS: Record<LightingPreset, Omit<LightingState,'preset'>> = {
+  off:               { nav:false, beacon:false, strobe:false, landing:false, search:false, downward:false },
+  day:               { nav:true,  beacon:true,  strobe:true,  landing:false, search:false, downward:false },
+  night:             { nav:true,  beacon:true,  strobe:true,  landing:true,  search:false, downward:false },
+  takeoff_landing:   { nav:true,  beacon:true,  strobe:true,  landing:true,  search:false, downward:true  },
+  navigation:        { nav:true,  beacon:true,  strobe:true,  landing:false, search:false, downward:false },
+  emergency:         { nav:true,  beacon:true,  strobe:true,  landing:true,  search:true,  downward:true  },
+  custom:            { nav:false, beacon:false, strobe:false, landing:false, search:false, downward:false },
+};
+
+export const SCENARIO_PRESETS: Record<FlightScenario, {label:string; timeOfDay:TimeOfDay; lighting:LightingPreset; visibility:number; note:string}> = {
+  day_delivery:        {label:'Daytime delivery',      timeOfDay:'day',   lighting:'day',             visibility:1.0,  note:'Clear daylight delivery route. Standard navigation and anti-collision lights recommended.'},
+  dusk_departure:      {label:'Dusk departure',        timeOfDay:'dusk',  lighting:'takeoff_landing', visibility:0.72, note:'Departing at dusk. Use nav, beacon/strobe and landing lights during take-off.'},
+  night_navigation:    {label:'Night navigation',      timeOfDay:'night', lighting:'night',           visibility:0.45, note:'Night route. Navigation, anti-collision and landing/search lights as needed for visibility.'},
+  night_landing:       {label:'Night-time landing',    timeOfDay:'night', lighting:'takeoff_landing', visibility:0.4,  note:'Night landing. Landing and downward lights required for surface visibility.'},
+  low_visibility_night:{label:'Low-visibility night',  timeOfDay:'night', lighting:'emergency',       visibility:0.22, note:'Low visibility night operation. Maximum conspicuity lighting required; simulation only, not real-world clearance.'},
+  emergency_return:    {label:'Emergency return-to-base',timeOfDay:'dusk', lighting:'emergency',       visibility:0.5,  note:'Emergency return. Emergency visibility preset active; follow real procedures outside simulation.'},
+};
+
+export interface LightingSnapshot extends LightingState {
+  beaconOn: boolean; // computed flash phase
+  strobeOn: boolean; // computed flash phase
+  navFrontOn: boolean; // alternating front green
+  navRearOn: boolean;  // alternating rear red
+}
+
+export interface EnvironmentSnapshot extends EnvironmentState {
+  visibility: number;
+  scenario: FlightScenario;
+  scenarioLabel: string;
+  scenarioNote: string;
+}
+
+
 export interface FlightConfig {
   idleRpm: number;
   maxRpm: number;
@@ -96,12 +149,14 @@ export const DEFAULT_FLIGHT_CONFIG: FlightConfig = {
 
 /** Six-rotor hexa layout that matches the Garage concept model (angles in degrees, from +X towards +Z). */
 export const MOTOR_LAYOUT: readonly { angleDeg: number; position: string; dir: 1 | -1 }[] = [
-  { angleDeg: 30, position: 'Rear right', dir: 1 },
-  { angleDeg: 90, position: 'Rear centre', dir: -1 },
-  { angleDeg: 150, position: 'Rear left', dir: 1 },
-  { angleDeg: 210, position: 'Front left', dir: -1 },
-  { angleDeg: 270, position: 'Nose', dir: 1 },
-  { angleDeg: 330, position: 'Front right', dir: -1 },
+  // Angles from +X toward +Z. Physical model: front/nose = +Z (smaller end), rear = -Z.
+  // Left payload side = -X, right side = +X. Camera faces +Z.
+  { angleDeg: 30,  position: 'Front right', dir: 1 },
+  { angleDeg: 90,  position: 'Nose (front)', dir: -1 },
+  { angleDeg: 150, position: 'Front left', dir: 1 },
+  { angleDeg: 210, position: 'Rear left', dir: -1 },
+  { angleDeg: 270, position: 'Rear centre', dir: 1 },
+  { angleDeg: 330, position: 'Rear right', dir: -1 },
 ];
 
 export const MOTOR_COUNT = MOTOR_LAYOUT.length;
@@ -132,6 +187,8 @@ export interface FlightSnapshot {
   inputs: FlightInputs;
   limits: { maxSpeedMS: number; maxAltitudeM: number; maxClimbRateMS: number; maxYawRateDegS: number };
   simTimeSec: number;
+  lighting: LightingSnapshot;
+  environment: EnvironmentSnapshot;
 }
 
 export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
@@ -181,6 +238,9 @@ interface InternalState {
   altHoldM: number | null;
   assistForward: number;
   simTimeSec: number;
+  lighting: LightingState;
+  environment: EnvironmentState;
+  scenario: FlightScenario;
 }
 
 export class FlightSim {
@@ -202,6 +262,9 @@ export class FlightSim {
       startupProgress: 0, startupStep: '', message: 'Motors stopped. Press START to begin the propulsion startup sequence.',
       manualMotors: false, manualTargets: MOTOR_LAYOUT.map(() => this.config.idleRpm),
       autoTakeoff: false, autoLand: false, altHoldM: null, assistForward: 0, simTimeSec: 0,
+      lighting: { ...LIGHTING_PRESETS.day, preset: 'day' },
+      environment: { timeOfDay: 'day', transition: 1 },
+      scenario: 'day_delivery',
     };
   }
 
@@ -217,9 +280,22 @@ export class FlightSim {
 
   private say(message: string) { this.state.message = message; }
 
+  private lightingSnapshot(): LightingSnapshot {
+    const t = this.state.simTimeSec;
+    // Beacon: ~1 Hz, short red flash (aviation-style pulse).
+    const beaconOn = this.state.lighting.beacon && (t % 1.0) < 0.12;
+    // Strobe: double flash pattern ~1 Hz.
+    const phase = t % 1.0;
+    const strobeOn = this.state.lighting.strobe && ((phase >= 0.0 && phase < 0.06) || (phase >= 0.16 && phase < 0.22));
+    // Nav alternate phase: front green / rear red alternate continuously when nav is on.
+    const navPhase = Math.floor(t / 0.5) % 2 === 0;
+    return { ...this.state.lighting, beaconOn, strobeOn, navFrontOn: this.state.lighting.nav && navPhase, navRearOn: this.state.lighting.nav && !navPhase };
+  }
+
   snapshot(): FlightSnapshot {
     const s = this.state;
     const c = this.config;
+    const sc = SCENARIO_PRESETS[s.scenario];
     return {
       phase: s.phase, phaseLabel: PHASE_LABEL[s.phase],
       grounded: s.altitudeM <= 0.001 && !['FLYING', 'LANDING', 'EMERGENCY'].includes(s.phase),
@@ -231,6 +307,8 @@ export class FlightSim {
       inputs: { ...s.inputs },
       limits: { maxSpeedMS: c.maxSpeedMS, maxAltitudeM: c.maxAltitudeM, maxClimbRateMS: c.maxClimbRateMS, maxYawRateDegS: c.maxYawRateDegS },
       simTimeSec: s.simTimeSec,
+      lighting: this.lightingSnapshot(),
+      environment: { ...s.environment, visibility: sc.visibility, scenario: s.scenario, scenarioLabel: sc.label, scenarioNote: sc.note },
     };
   }
 
@@ -402,6 +480,50 @@ export class FlightSim {
     this.state.manualTargets[index] = clamp(finite(rpm), 0, this.config.maxRpm);
   }
 
+  // ---- Lighting / environment controls (simulation only) ----
+  setLighting(patch: Partial<LightingState>) {
+    const l = this.state.lighting;
+    if (patch.nav !== undefined) l.nav = !!patch.nav;
+    if (patch.beacon !== undefined) l.beacon = !!patch.beacon;
+    if (patch.strobe !== undefined) l.strobe = !!patch.strobe;
+    if (patch.landing !== undefined) l.landing = !!patch.landing;
+    if (patch.search !== undefined) l.search = !!patch.search;
+    if (patch.downward !== undefined) l.downward = !!patch.downward;
+    l.preset = patch.preset ?? 'custom';
+    this.emit();
+  }
+  applyLightingPreset(preset: LightingPreset) {
+    const p = LIGHTING_PRESETS[preset];
+    this.state.lighting = { ...p, preset };
+    this.emit();
+  }
+  setEnvironment(patch: Partial<EnvironmentState>) {
+    if (patch.timeOfDay !== undefined) this.state.environment.timeOfDay = patch.timeOfDay;
+    if (patch.transition !== undefined) this.state.environment.transition = clamp(patch.transition, 0, 1);
+    this.emit();
+  }
+  applyScenario(scenario: FlightScenario) {
+    const sc = SCENARIO_PRESETS[scenario];
+    this.state.scenario = scenario;
+    this.state.environment.timeOfDay = sc.timeOfDay;
+    this.applyLightingPreset(sc.lighting);
+    this.state.lighting.preset = sc.lighting;
+    this.state.environment.transition = 1;
+    this.say(`Scenario: ${sc.label}. ${sc.note}`);
+    this.emit();
+  }
+  /** Lighting adequacy warning for current scenario (simulation feedback only). */
+  lightingWarning(): string | null {
+    const s = this.state;
+    const l = s.lighting;
+    const nightish = s.environment.timeOfDay === 'night' || s.environment.timeOfDay === 'dusk';
+    if (nightish && !l.nav) return 'Warning: navigation lights are OFF during low-light operation (simulation).';
+    if (nightish && (!l.beacon || !l.strobe)) return 'Warning: anti-collision lighting is incomplete during low-light operation (simulation).';
+    if (s.scenario === 'night_landing' && (!l.landing || !l.downward)) return 'Warning: landing/downward illumination is OFF for night landing scenario (simulation).';
+    if (s.scenario === 'low_visibility_night' && (!l.landing || !l.search)) return 'Warning: landing/search lights recommended for low-visibility night scenario (simulation).';
+    return null;
+  }
+
   step(dtRaw: number) {
     const dt = clamp(dtRaw, 0, 0.1);
     if (dt <= 0) return;
@@ -456,7 +578,7 @@ export class FlightSim {
         const base = hoverRpm + col * (col >= 0 ? (c.maxRpm - hoverRpm) * 0.8 : (hoverRpm - c.minFlightRpm) * 0.8);
         targets = MOTOR_LAYOUT.map((m, i) => {
           const a = (m.angleDeg * Math.PI) / 180;
-          const frontness = -Math.sin(a);
+          const frontness = Math.sin(a); // +Z is model front/nose
           const rightness = Math.cos(a);
           return clamp(
             base - frontness * fwd * c.mixerPitchRpm - rightness * s.inputs.strafe * c.mixerRollRpm + m.dir * s.inputs.yaw * c.mixerYawRpm,
@@ -495,9 +617,10 @@ export class FlightSim {
       const h = (s.headingDeg * Math.PI) / 180;
       const ef = s.assistForward !== 0 ? s.assistForward : s.inputs.forward;
       const es = s.inputs.strafe;
-      // Heading 0 points to -Z. Forward = (sin h, -cos h); right = (cos h, sin h).
+      // Heading 0 faces +Z (model front/nose). Forward = (sin h, cos h); right = (cos h, -sin h).
+      // This keeps movement aligned with the model's physical front camera/payload orientation.
       desiredVx = (Math.sin(h) * ef + Math.cos(h) * es) * c.maxSpeedMS;
-      desiredVzWorld = (-Math.cos(h) * ef + Math.sin(h) * es) * c.maxSpeedMS;
+      desiredVzWorld = (Math.cos(h) * ef - Math.sin(h) * es) * c.maxSpeedMS;
       s.vx = approach(s.vx, desiredVx, c.horizontalAccelMS2 * dt);
       s.vz = approach(s.vz, desiredVzWorld, c.horizontalAccelMS2 * dt);
       if (s.manualMotors) {
@@ -505,7 +628,7 @@ export class FlightSim {
         let pitchSum = 0, rollSum = 0, yawSum = 0;
         for (const m of s.motors) {
           const a = (m.angleDeg * Math.PI) / 180;
-          pitchSum += (m.rpm - avg) * -Math.sin(a);
+          pitchSum += (m.rpm - avg) * Math.sin(a); // +Z is model front/nose
           rollSum += (m.rpm - avg) * Math.cos(a);
           yawSum += m.dir * (m.rpm - avg);
         }
@@ -585,14 +708,14 @@ export class FlightSim {
         let pitchSum = 0, rollSum = 0;
         for (const m of s.motors) {
           const a = (m.angleDeg * Math.PI) / 180;
-          pitchSum += (m.rpm - avg) * -Math.sin(a);
+          pitchSum += (m.rpm - avg) * Math.sin(a); // +Z is model front/nose
           rollSum += (m.rpm - avg) * Math.cos(a);
         }
         pitchTarget = clamp(-pitchSum / (avg * 0.3), -1, 1) * c.maxTiltDeg;
         rollTarget = clamp(-rollSum / (avg * 0.3), -1, 1) * c.maxTiltDeg;
       } else {
         const ef = s.assistForward !== 0 ? s.assistForward : s.inputs.forward;
-        pitchTarget = -ef * c.maxTiltDeg;
+        pitchTarget = ef * c.maxTiltDeg; // forward motion pitches nose down toward +Z
         rollTarget = -s.inputs.strafe * c.maxTiltDeg;
       }
     }

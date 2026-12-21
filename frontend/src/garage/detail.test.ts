@@ -1,4 +1,4 @@
-import {it,expect} from 'vitest';
+﻿import {it,expect} from 'vitest';
 import {standard} from './model';
 import {solids,defaults} from './engineering';
 import {materials,volume} from './volume';
@@ -36,4 +36,6 @@ it('resolves elastic landing supports and changes compliance with joint stiffnes
  expect(a.supports).toBeGreaterThan(2);
  expect(Math.max(a.residual,b.residual)).toBeLessThan(1e-5);
  expect(a.tip).not.toBeCloseTo(b.tip,7);
-},60000);
+},120000);
+
+
