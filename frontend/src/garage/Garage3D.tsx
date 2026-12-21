@@ -42,6 +42,7 @@ export interface Garage3DProps extends ModelOptions {
   onboardFov?:number;
   onboardAngle?:number;
   fullResolution?:boolean;
+  lighting?:{master:boolean;front:boolean;rear:boolean;left:boolean;right:boolean;strobe:boolean;brightness:number;night:boolean};
 }
 
 export function Garage3D(props: Garage3DProps) {
@@ -112,7 +113,15 @@ export function Garage3D(props: Garage3DProps) {
   const [renderScale,setRenderScale]=useState(1);
   const [metrics,setMetrics]=useState<FrameMetrics>({firstFrameMs:null,fps:null,p95Ms:null});
   const [fullResolution,setFullResolution]=useState(false);
-  propsRef.current={...props,fullResolution};
+  const [lightMaster,setLightMaster]=useState(true);
+  const [frontLight,setFrontLight]=useState(true);
+  const [rearLight,setRearLight]=useState(true);
+  const [leftLight,setLeftLight]=useState(true);
+  const [rightLight,setRightLight]=useState(true);
+  const [strobeLight,setStrobeLight]=useState(true);
+  const [lightBrightness,setLightBrightness]=useState(75);
+  const [nightMode,setNightMode]=useState(false);
+  propsRef.current={...props,fullResolution,lighting:{master:lightMaster,front:frontLight,rear:rearLight,left:leftLight,right:rightLight,strobe:strobeLight,brightness:lightBrightness/100,night:nightMode}};
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const drag = useRef<{ id: number; sx: number; sy: number; lx: number; ly: number; moved: boolean } | null>(null);
   const pinchDist = useRef<number | null>(null);
@@ -230,6 +239,25 @@ export function Garage3D(props: Garage3DProps) {
       {!available && <div className="garage-canvas-fallback">3D WebGL view unavailable in this browser. The simulation controls and telemetry remain available; onboard views require WebGL.</div>}
       <div className="garage-scene-label"><span>Penrose BloodlinkMw</span><small>3D ENGINEERING MODEL · SIMULATION ONLY</small></div>
       <div className="garage-scene-hint">Drag to orbit · Scroll or pinch to zoom · Click a part</div>
+      <details className="garage-lighting-panel" open={false}>
+        <summary><span className="garage-lighting-indicator" aria-hidden="true">●</span> Lighting controls</summary>
+        <div className="garage-lighting-actions">
+          <label className="garage-light-toggle"><input type="checkbox" checked={lightMaster} onChange={e=>setLightMaster(e.target.checked)}/> Aircraft lights</label>
+          <label className="garage-light-toggle"><input type="checkbox" checked={frontLight} onChange={e=>setFrontLight(e.target.checked)} disabled={!lightMaster}/> Forward navigation</label>
+          <label className="garage-light-toggle"><input type="checkbox" checked={rearLight} onChange={e=>setRearLight(e.target.checked)} disabled={!lightMaster}/> Rear navigation (red)</label>
+          <label className="garage-light-toggle"><input type="checkbox" checked={leftLight} onChange={e=>setLeftLight(e.target.checked)} disabled={!lightMaster}/> Left position (green)</label>
+          <label className="garage-light-toggle"><input type="checkbox" checked={rightLight} onChange={e=>setRightLight(e.target.checked)} disabled={!lightMaster}/> Right position (red)</label>
+          <label className="garage-light-toggle"><input type="checkbox" checked={strobeLight} onChange={e=>setStrobeLight(e.target.checked)} disabled={!lightMaster}/> Anti-collision beacon</label>
+          <label className="garage-light-range">LED brightness <output>{lightBrightness}%</output>
+            <input aria-label="Aircraft LED brightness" type="range" min="10" max="100" step="5" value={lightBrightness} onChange={e=>setLightBrightness(Number(e.target.value))}/>
+          </label>
+          <div className="garage-light-presets">
+            <button type="button" aria-pressed={!nightMode} onClick={()=>setNightMode(false)}>Day scene</button>
+            <button type="button" aria-pressed={nightMode} onClick={()=>setNightMode(true)}>Night scene</button>
+          </div>
+          <small>Aircraft LEDs and studio illumination are controlled separately.</small>
+        </div>
+      </details>
       <div className="garage-body-orientation" aria-label="Aircraft body orientation"><svg width="102" height="75" viewBox="0 0 110 80" role="img" aria-label="Front at top, rear at bottom, payload side left"><path d="M55 17V63M19 40H91" stroke="currentColor" strokeWidth="1.5"/><path d="M55 17l-4 7h8z" fill="#42d589"/><rect x="45" y="32" width="20" height="16" rx="3" fill="none" stroke="currentColor"/><rect x="40" y="34" width="5" height="5" fill="#dba64d"/><rect x="40" y="41" width="5" height="5" fill="#dba64d"/><g fill="currentColor" fontSize="9" textAnchor="middle"><text x="55" y="11">FRONT</text><text x="55" y="75">REAR</text><text x="16" y="35">LEFT</text><text x="92" y="35">RIGHT</text></g></svg><small>Body axes · C1/C2 left</small></div>
       {props.onAccessChange&&props.onDrawersChange&&<div className="garage-service-controls" aria-label="Service access controls">
         <details><summary>Service access</summary><div className="garage-service-actions">
