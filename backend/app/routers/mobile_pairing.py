@@ -70,7 +70,6 @@ def _device_session(db: Session, authorization: str | None):
     if not token or len(token) > 256:
         raise HTTPException(status_code=401, detail="Phone pairing token expired or revoked.")
     now = time.time()
-    _purge(db, now)
     result = db.execute(text("""
         SELECT pair_id, purpose FROM mobile_pairing_sessions
         WHERE device_hash = :digest AND device_expires_at > :now
@@ -122,6 +121,44 @@ class ControlIn(BaseModel):
     sequence: int = Field(default=0, ge=0, le=9007199254740991)
     command_id: int = Field(default=0, ge=0, le=9007199254740991)
     command: Literal["none", "start", "stop", "takeoff", "land", "emergency"] = "none"
+
+
+class FlightDashboardIn(BaseModel):
+    enabled: bool
+    phase: Literal["OFF", "STARTING", "READY", "FLYING", "LANDING", "EMERGENCY", "SAFE_STOP", "STOPPING"]
+    message: str = Field(max_length=240)
+    command_id: int = Field(ge=0, le=9007199254740991)
+
+
+def _dashboard(item):
+    latest = item["latest"]
+    if not latest or "published_at_ms" not in latest:
+        return None
+    return {**latest, "age_ms": max(0, int(time.time()*1000)-latest["published_at_ms"])}
+
+
+def _flight_status(pair_id, item):
+    control = item["control"]
+    return {"pair_id": pair_id, "connected": item["device_hash"] is not None,
+            "device_label": item["device_label"], "control": control,
+            "control_age_ms": max(0, int(time.time()*1000)-control["received_at_ms"]) if control else None}
+
+
+@router.post("/{pair_id}/flight-sync")
+def flight_sync(pair_id: str, body: FlightDashboardIn, user: m.User = Depends(get_current_user),
+                db: Session = Depends(get_db)):
+    item = _row(db, pair_id)
+    if item["owner_id"] != str(user.id) or item["purpose"] != "flight":
+        raise HTTPException(status_code=404, detail="Flight pairing session not found.")
+    latest = item["latest"] or {}
+    state = body.model_dump()
+    now = int(time.time()*1000)
+    # Only write when the flight state changes or the dashboard heartbeat is due.
+    if any(latest.get(k) != v for k, v in state.items()) or now-latest.get("published_at_ms", 0) >= 2000:
+        db.execute(text("UPDATE mobile_pairing_sessions SET latest_json=:latest WHERE pair_id=:id"),
+                   {"latest": json.dumps({**state, "published_at_ms": now}, separators=(",", ":")), "id": pair_id})
+    db.commit()
+    return _flight_status(pair_id, item)
 
 
 @router.post("/create")
@@ -180,7 +217,7 @@ def connect_phone(body: ConnectIn, db: Session = Depends(get_db)):
                          {"id": pair_id}).scalar_one()
     db.commit()
     return {"pair_id": pair_id, "device_token": device_token,
-            "expires_in_seconds": _DEVICE_TTL, "purpose": purpose}
+            "expires_in_seconds": _DEVICE_TTL, "purpose": purpose, "server_time_ms": int(time.time()*1000)}
 
 
 @router.post("/control")
@@ -191,16 +228,19 @@ def submit_control(body: ControlIn, authorization: str | None = Header(default=N
     if body.captured_at_ms < now_ms - 120_000 or body.captured_at_ms > now_ms + 30_000:
         raise HTTPException(status_code=422, detail="Control input timestamp is outside the accepted time window.")
     if purpose == "flight":
+        # Reject severely delayed flight commands rather than reviving old input.
+        if body.captured_at_ms < now_ms - 6000:
+            raise HTTPException(status_code=422, detail="Flight input expired.")
         item = _row(db, pair_id, lock=True)
         previous = item["control"]
         if previous and (body.sequence <= previous["sequence"] or body.command_id < previous["command_id"]):
             db.rollback()
-            return {"accepted": False}
+            return {"accepted": False, "dashboard": _dashboard(item)}
         control = {**body.model_dump(), "received_at_ms": now_ms}
         db.execute(text("UPDATE mobile_pairing_sessions SET control_json=:control WHERE pair_id=:id"),
                    {"control": json.dumps(control, separators=(",", ":")), "id": pair_id})
         db.commit()
-        return {"accepted": True, "received_at_ms": now_ms}
+        return {"accepted": True, "received_at_ms": now_ms, "dashboard": _dashboard(item)}
     item = _row(db, pair_id, lock=True)
     previous_sequence = (item["latest"] or {}).get("field_control_sequence", -1)
     if body.sequence <= previous_sequence:
@@ -260,17 +300,13 @@ def submit_telemetry(body: TelemetryIn, authorization: str | None = Header(defau
 
 @router.get("/{pair_id}")
 def pairing_status(pair_id: str, user: m.User = Depends(get_current_user), db: Session = Depends(get_db)):
-    _purge(db, time.time())
     item = _row(db, pair_id)
     if item["owner_id"] != str(user.id):
         db.rollback()
         raise HTTPException(status_code=404, detail="Pairing session not found.")
     db.commit()
     if item["purpose"] == "flight":
-        control = item["control"]
-        return {"pair_id": pair_id, "connected": item["device_hash"] is not None,
-                "device_label": item["device_label"], "control": control,
-                "control_age_ms": max(0, int(time.time() * 1000) - control["received_at_ms"]) if control else None}
+        return _flight_status(pair_id, item)
     return {"pair_id": pair_id, "connected": item["device_hash"] is not None,
             "device_label": item["device_label"], "connected_at": item["connected_at"],
             "latest": item["latest"], "sample_count": len(item["samples"]),

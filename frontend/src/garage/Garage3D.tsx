@@ -10,6 +10,7 @@ import { acquireFlightTicker, flight, type FlightSim } from './flight';
 import { HOME_CAMERA, type Camera } from './DroneViewport';
 import type {VisualComponent,VisualEdits} from './visualEdits';
 import './Garage3D.css';
+import type {FrameMetrics} from './frameMetrics';
 import {enterViewportFullscreen} from './viewportFullscreen';
 
 export interface Garage3DProps extends ModelOptions {
@@ -109,6 +110,7 @@ export function Garage3D(props: Garage3DProps) {
   const [available, setAvailable] = useState(true);
   const [loading,setLoading]=useState(true);
   const [renderScale,setRenderScale]=useState(1);
+  const [metrics,setMetrics]=useState<FrameMetrics>({firstFrameMs:null,fps:null,p95Ms:null});
   const [fullResolution,setFullResolution]=useState(false);
   propsRef.current={...props,fullResolution};
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -124,12 +126,13 @@ export function Garage3D(props: Garage3DProps) {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    setLoading(true);
+    setLoading(true);setMetrics({firstFrameMs:null,fps:null,p95Ms:null});
+    const startedAt=performance.now();
     let disposed=false,dispose:(()=>void)|undefined,timer:number|undefined;
     // The module is not fetched until after controls and the canvas shell have painted.
     const frame=requestAnimationFrame(()=>{timer=window.setTimeout(()=>{
       void import('./garageRenderer').then(({mountGarageRenderer})=>{
-        if(!disposed)dispose=mountGarageRenderer(canvas,propsRef,pickRef,redrawRef,setAvailable,setLoading,setRenderScale);
+        if(!disposed)dispose=mountGarageRenderer(canvas,propsRef,pickRef,redrawRef,setAvailable,setLoading,setRenderScale,setMetrics,startedAt);
       }).catch(error=>{if(!disposed){console.error('Unable to load 3D renderer',error);setAvailable(false);setLoading(false);}});
     },0);});
     return()=>{disposed=true;cancelAnimationFrame(frame);clearTimeout(timer);dispose?.();};
@@ -242,6 +245,7 @@ export function Garage3D(props: Garage3DProps) {
         </div></details>
       </div>}
       {available&&!loading&&<button className="garage-render-quality" type="button" aria-pressed={fullResolution} onClick={()=>setFullResolution(v=>!v)} title="Switch between automatic render resolution and full canvas resolution">Graphics: {fullResolution?'Full resolution':`Auto · ${Math.round(renderScale*100)}%`}</button>}
+      <details className="garage-performance"><summary>Performance</summary><div>3D first render: {available&&metrics.firstFrameMs!==null?metrics.firstFrameMs+' ms':loading?'Loading…':'Unavailable'}<br/>Rendered FPS: {available?(metrics.fps??'Idle / sampling'):'Unavailable'}<br/>95th percentile frame interval: {available&&metrics.p95Ms!==null?metrics.p95Ms+' ms':'—'}<br/>Render submissions, not display/GPU timing.</div></details>
       <button ref={fullscreenButton} type="button" className="garage3d-fullscreen-button" aria-label={expanded?'Exit fullscreen':'Expand viewport to fullscreen'} aria-pressed={expanded} title={expanded?'Exit fullscreen (Esc)':'Expand viewport to fullscreen'} onClick={()=>void toggleFullscreen()}>
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d={expanded?'M9 3v6H3 M15 3v6h6 M9 21v-6H3 M15 21v-6h6':'M9 3H3v6 M15 3h6v6 M3 15v6h6 M21 15v6h-6'}/>

@@ -141,6 +141,6 @@ function FieldConnectPage() {
 
 
 export function MobileConnectPage(){
-  const [flightMode]=useState(()=>new URLSearchParams(location.hash.slice(1)).get("mode")==="flight");
+  const [flightMode]=useState(()=>new URLSearchParams(location.hash.slice(1)).get("mode")==="flight"||new URLSearchParams(location.search).get("mode")==="flight");
   return flightMode?<PhoneTransmitter/>:<FieldConnectPage/>;
 }

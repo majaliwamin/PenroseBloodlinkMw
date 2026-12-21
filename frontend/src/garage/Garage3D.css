@@ -42,3 +42,5 @@
 .garage-body-orientation small{font-size:9px}
 .garage-render-quality{position:absolute;bottom:12px;left:12px;max-width:48%;z-index:3;font-size:11px;color:#dbeafe;background:#132137e8;border:1px solid #536780;border-radius:6px;padding:7px 9px;cursor:pointer}
 .garage-render-quality:focus-visible{outline:2px solid #bca7ff}
+
+.garage3d-wrap>.garage-render-quality{left:auto;right:12px;bottom:40px}.garage-performance{position:absolute;right:12px;bottom:78px;z-index:4;background:#132137ed;color:#dbeafe;border:1px solid #536780;border-radius:6px;font-size:11px;max-width:calc(100% - 24px)}.garage-performance summary{cursor:pointer;padding:8px 10px}.garage-performance div{padding:5px 10px 10px;line-height:1.6}

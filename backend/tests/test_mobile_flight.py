@@ -129,3 +129,26 @@ def test_field_remote_control_rejects_stale_future_and_replayed_frames(client):
     assert status["latest"]["pitch_deg"] == 6
     assert status["latest"]["field_control_sequence"] == 1
     client.delete(root + "/" + created["pair_id"], headers=owner)
+
+
+def test_flight_dashboard_ack_and_expired_input(client):
+    root = "/api/mobile-pairing"
+    owner, other = auth(client, "admin"), auth(client, "auditor")
+    pair = client.post(root+"/create", headers=owner, json={"purpose":"flight"}).json()
+    code = parse_qs(urlsplit(pair["connect_url"]).fragment)["code"][0]
+    connected = client.post(root+"/connect", json={"pairing_code":code}).json()
+    assert abs(connected["server_time_ms"]-int(time.time()*1000)) < 3000
+    phone = {"Authorization":"Bearer "+connected["device_token"]}
+    sync = root+"/"+pair["pair_id"]+"/flight-sync"
+    state = {"enabled":True,"phase":"OFF","message":"Enabled","command_id":0}
+    assert client.post(sync, headers=other, json=state).status_code == 404
+    assert client.post(sync, headers=owner, json=state).status_code == 200
+    frame = {"sequence":1,"command_id":1,"command":"start","captured_at_ms":int(time.time()*1000)}
+    result = client.post(root+"/control", headers=phone, json=frame).json()
+    assert result["dashboard"]["enabled"] and result["dashboard"]["phase"] == "OFF"
+    assert result["dashboard"]["command_id"] == 0
+    assert client.post(sync, headers=owner, json={**state,"phase":"STARTING","command_id":1}).json()["control"]["command"] == "start"
+    ack = client.post(root+"/control",headers=phone,json={**frame,"sequence":2}).json()["dashboard"]
+    assert ack["command_id"] == 1 and ack["phase"] == "STARTING" and ack["age_ms"] >= 0
+    assert client.post(root+"/control",headers=phone,json={**frame,"sequence":3,"captured_at_ms":frame["captured_at_ms"]-9000}).status_code == 422
+    client.delete(root+"/"+pair["pair_id"], headers=owner)

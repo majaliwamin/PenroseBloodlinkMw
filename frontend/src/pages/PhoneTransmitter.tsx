@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState,type PointerEvent} from 'react';
-import type {PhoneCommand,PhoneFrame} from '../garage/mobileFlight';
-type Reply={device_token:string;purpose:string};
+import {PHONE_TIMEOUT,type DashboardStatus,type PhoneCommand,type PhoneFrame} from '../garage/mobileFlight';
+type Reply={device_token:string;purpose:string;server_time_ms:number};
 let pending:{code:string;promise:Promise<Reply>}|null=null;
 function connect(code:string){
   if(pending?.code===code)return pending.promise;
@@ -16,29 +16,65 @@ function Stick({label,xLabel,yLabel,x,y,onMove,disabled}:{label:string;xLabel:st
 }
 export function PhoneTransmitter(){
   const [status,setStatus]=useState('Pairing…'),[online,setOnline]=useState(false),[error,setError]=useState('');
+  const [dashboard,setDashboard]=useState<DashboardStatus|null>(null),[rtt,setRtt]=useState<number|null>(null);
   const [frame,setFrame]=useState(initial),ref=useRef(initial());
-  const update=(p:Partial<PhoneFrame>)=>{ref.current={...ref.current,...p};setFrame({...ref.current});};
+  const wake=useRef<(urgent?:boolean)=>void>(()=>{});
+  const update=(p:Partial<PhoneFrame>)=>{ref.current={...ref.current,...p};setFrame({...ref.current});wake.current(p.command!==undefined||((p.pitch===0&&p.roll===0)||(p.yaw===0&&p.climb===0)));};
   const command=(c:PhoneCommand)=>update({pitch:0,roll:0,climb:0,yaw:0,command:c,command_id:ref.current.command_id+1});
   useEffect(()=>{
-    let active=true,timer:number|undefined,token='',abort:AbortController|undefined,failed=false;
+    let active=true,timer:number|undefined,token='',abort:AbortController|undefined,inFlight=false,lastSuccess=performance.now(),lastSent=0,lastMetric=0,serverEpoch=0,pairedAt=0,expired=false,preempted=false;
     const code=new URLSearchParams(location.hash.slice(1)).get('code');
-    if(!code){setError('Scan a new Virtual Flight QR code on your desktop.');return;}
-    const stop=()=>{command('stop');};
-    const hidden=()=>{if(document.hidden)stop();};
-    const tick=async()=>{
-      if(!active)return;
-      const current={...ref.current,sequence:++ref.current.sequence,captured_at_ms:Date.now()};
-      abort=new AbortController();const timeout=window.setTimeout(()=>abort?.abort(),900);
-      try{
-        const r=await fetch('/api/mobile-pairing/control',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(current),signal:abort.signal});
-        if(!r.ok)throw Error(r.status===401?'Session expired. Scan a new QR code.':'Control update failed.');
-        if(active){failed=false;setOnline(true);setError('');setStatus('Transmitting · enable on desktop');}
-      }catch(e){if(active){if(!failed){failed=true;stop();}setOnline(false);setStatus('Signal interrupted');setError(e instanceof Error?e.message:'Connection lost.');}}
-      finally{clearTimeout(timeout);if(active)timer=window.setTimeout(tick,100);}
+    if(!code){setStatus('Not paired');setError('Scan a new Virtual Flight QR code on your desktop.');return;}
+    const captured=()=>Math.round(serverEpoch+performance.now()-pairedAt);
+    const neutralize=()=>{if(!ref.current.pitch&&!ref.current.roll&&!ref.current.climb&&!ref.current.yaw)return;ref.current={...ref.current,pitch:0,roll:0,climb:0,yaw:0};setFrame({...ref.current});};
+    const leave=()=>{
+      neutralize();if(!token||expired)return;
+      ref.current={...ref.current,command:'stop',command_id:ref.current.command_id+1};
+      setFrame({...ref.current});
+      // Prioritize stop even when a normal heartbeat is pending or the browser suspends the page.
+      void fetch('/api/mobile-pairing/control',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({...ref.current,sequence:++ref.current.sequence,captured_at_ms:captured()}),keepalive:true}).catch(()=>{});
     };
-    void connect(code).then(reply=>{if(!active)return;token=reply.device_token;history.replaceState(null,'',location.pathname);void tick();}).catch(e=>{if(active){setStatus('Pairing failed');setError(String(e.message||e));}});
-    window.addEventListener('blur',stop);window.addEventListener('pagehide',stop);document.addEventListener('visibilitychange',hidden);
-    return()=>{active=false;abort?.abort();clearTimeout(timer);window.removeEventListener('blur',stop);window.removeEventListener('pagehide',stop);document.removeEventListener('visibilitychange',hidden);};
+    const hidden=()=>{if(document.hidden)leave();else wake.current();};
+    const tick=async()=>{
+      if(!active||inFlight||expired||!token||document.hidden)return;
+      if(performance.now()-lastSuccess>=PHONE_TIMEOUT&&(ref.current.command==='start'||ref.current.command==='takeoff')){ref.current={...ref.current,command:'none',command_id:ref.current.command_id+1};setFrame({...ref.current});}
+      inFlight=true;preempted=false;lastSent=performance.now();
+      const current={...ref.current,sequence:++ref.current.sequence,captured_at_ms:captured()};
+      const controller=new AbortController();abort=controller;
+      const timeout=window.setTimeout(()=>controller.abort(),4500);
+      try{
+        const r=await fetch('/api/mobile-pairing/control',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(current),signal:controller.signal});
+        if(r.status===401||r.status===404){expired=true;throw Error('Session expired. Scan a new QR code.');}
+        if(!r.ok)throw Error('Control update delayed.');
+        const data=await r.json() as {accepted:boolean;dashboard?:DashboardStatus|null};
+        if(active&&!preempted){
+          const now=performance.now();lastSuccess=now;
+          const d=data.dashboard&&data.dashboard.age_ms<6500?data.dashboard:null;
+          setDashboard(old=>old?.enabled===d?.enabled&&old?.phase===d?.phase&&old?.command_id===d?.command_id&&old?.message===d?.message?old:d);
+          if(now-lastMetric>=1000||!lastMetric){lastMetric=now;setRtt(Math.round(now-lastSent));}
+          setOnline(true);setError('');setStatus(d?.enabled?'Transmitting · desktop enabled':d?'Paired · enable phone control on desktop':'Paired · waiting for desktop');
+          if(!d?.enabled)neutralize();
+        }
+      }catch{
+        if(active&&!preempted){
+          neutralize();setOnline(false);setDashboard(null);
+          if(expired){setStatus('Session expired');setError('Scan a new QR code.');}
+          else if(performance.now()-lastSuccess>=PHONE_TIMEOUT){
+            if(ref.current.command==='start'||ref.current.command==='takeoff'){ref.current={...ref.current,command:'none',command_id:ref.current.command_id+1};setFrame({...ref.current});}
+            setStatus('Signal lost · retrying');setError('Re-enable on desktop if flight control has stopped.');
+          }else{setStatus('Signal delayed · retrying');setError('Sticks neutralized while reconnecting.');}
+        }
+      }finally{clearTimeout(timeout);inFlight=false;if(active&&!expired&&!document.hidden)timer=window.setTimeout(tick,preempted?0:120);}
+    };
+    wake.current=(urgent=false)=>{if(!active||!token||expired||document.hidden)return;if(inFlight){if(urgent){preempted=true;abort?.abort();}return;}clearTimeout(timer);timer=window.setTimeout(tick,urgent?0:Math.max(0,80-(performance.now()-lastSent)));};
+    void connect(code).then(reply=>{if(!active)return;token=reply.device_token;serverEpoch=reply.server_time_ms??Date.now();pairedAt=performance.now();history.replaceState(null,'',location.pathname+'?mode=flight');void tick();}).catch(e=>{if(active){setStatus('Pairing failed');setError(String(e.message||e));}});
+    window.addEventListener('blur',neutralize);window.addEventListener('pagehide',leave);document.addEventListener('visibilitychange',hidden);
+    return()=>{active=false;wake.current=()=>{};abort?.abort();clearTimeout(timer);window.removeEventListener('blur',neutralize);window.removeEventListener('pagehide',leave);document.removeEventListener('visibilitychange',hidden);};
   },[]);
-  return <main className="phone-transmitter"><header><span>PENROSE BLOODLINKMw</span><h1>Virtual transmitter</h1><p className={online?'phone-online':'phone-offline'} role="status">{status}</p></header>{error&&<p className="mobile-connect-error">{error}</p>}<p>Keep this page open. Flight and telemetry appear on the desktop. Center both sticks before enabling or starting.</p><div className="phone-sticks"><Stick label="LEFT · YAW / CLIMB" xLabel="← Yaw →" yLabel="↑ Climb / ↓ Descend" x={frame.yaw} y={frame.climb} onMove={(yaw,climb)=>update({yaw,climb})} disabled={!online}/><Stick label="RIGHT · ROLL / PITCH" xLabel="← Roll →" yLabel="↑ Forward / ↓ Reverse" x={frame.roll} y={frame.pitch} onMove={(roll,pitch)=>update({roll,pitch})} disabled={!online}/></div><div className="phone-command-grid"><button disabled={!online} onClick={()=>command('start')}>Start motors</button><button disabled={!online} onClick={()=>command('takeoff')}>Take off</button><button disabled={!online} onClick={()=>command('land')}>Land</button><button disabled={!online} onClick={()=>command('stop')}>Stop motors</button><button className="phone-emergency" disabled={!online} onClick={()=>command('emergency')}>Emergency stop</button></div><small>Simulation only · No GPS or real aircraft connection. Releasing sticks returns them to neutral.</small></main>;
+  const enabled=online&&!!dashboard?.enabled;
+  const awaiting=frame.command_id>(dashboard?.command_id??0)&&frame.command!=='none';
+  return <main className="phone-transmitter"><header><span>PENROSE BLOODLINKMw</span><h1>Virtual transmitter</h1><p className={online?'phone-online':'phone-offline'} role="status">{status}</p></header>{error&&<p className="mobile-connect-error">{error}</p>}<p>Keep the desktop flight page visible. Center both sticks and enable phone control there before starting.</p>
+    <p role="status">Aircraft: {dashboard?.phase??'Awaiting desktop'}{rtt!==null?' · Last server round trip '+rtt+' ms':''}{awaiting?' · '+frame.command+' awaiting desktop acknowledgement':frame.command_id>0&&dashboard?' · Command acknowledged':''}</p>
+    {dashboard?.message&&<small>{dashboard.message}</small>}
+    <div className="phone-sticks"><Stick label="LEFT · YAW / CLIMB" xLabel="← Yaw →" yLabel="↑ Climb / ↓ Descend" x={frame.yaw} y={frame.climb} onMove={(yaw,climb)=>update({yaw,climb})} disabled={!enabled}/><Stick label="RIGHT · ROLL / PITCH" xLabel="← Roll →" yLabel="↑ Forward / ↓ Reverse" x={frame.roll} y={frame.pitch} onMove={(roll,pitch)=>update({roll,pitch})} disabled={!enabled}/></div><div className="phone-command-grid"><button disabled={!enabled||awaiting||dashboard?.phase!=='OFF'} onClick={()=>command('start')}>Start motors</button><button disabled={!enabled||awaiting||dashboard?.phase!=='READY'} onClick={()=>command('takeoff')}>Take off</button><button disabled={!enabled||dashboard?.phase!=='FLYING'} onClick={()=>command('land')}>Land</button><button disabled={!enabled} onClick={()=>command('stop')}>Stop motors</button><button className="phone-emergency" disabled={!online} onClick={()=>command('emergency')}>Emergency stop</button></div><small>Simulation only · No GPS or real aircraft connection. Releasing sticks returns them to neutral.</small></main>;
 }
