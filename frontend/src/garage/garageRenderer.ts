@@ -160,7 +160,7 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       mesh.rotation.x=-Math.PI/2;mesh.scale.set(1.08,1.08,1);mesh.visible=false;mesh.renderOrder=2;scene.add(mesh);return mesh;
     });
     const footLocals:THREE.Vector3[]=[];
-    const footWorld=new THREE.Vector3(),sweepOffset=new THREE.Vector3();
+    const footWorld=new THREE.Vector3();
 
     // ---------- drone model ----------
     const handle: DroneHandle = buildDrone();
@@ -453,10 +453,6 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       }
       if(redBelly&&greenBelly){
         redBelly.getWorldPosition(redPosition);greenBelly.getWorldPosition(greenPosition);
-        // Sweep the receiving-surface illumination in the same body-relative
-        // direction as the lamp stations, including after yaw turns.
-        sweepOffset.set((1-(evaluated.sweepStage??1))*ROTOR_RADIUS*.87,0,0).applyQuaternion(handle.root.quaternion);
-        redPosition.add(sweepOffset);greenPosition.add(sweepOffset);
         pools.update(redPosition,greenPosition,p.flightBound&&visibleChain(redBelly)?evaluated.left:0,p.flightBound&&visibleChain(greenBelly)?evaluated.right:0,lighting.night);
       }
       contact.position.set(handle.root.position.x, (worldActive ? groundY + .02*unitsPerMeter : GROUND_Y + 0.008), handle.root.position.z);

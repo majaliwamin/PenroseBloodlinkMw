@@ -14,7 +14,7 @@ import {modernBladeGeometry,BLADE_ROOT_MM} from './modernBlade';
 import {ARM_VISUAL,PROPULSION} from './propulsionStudy';
 import {ROTOR_REFERENCE} from './modernParts';
 import {visualDefault,type VisualEdits,type VisualComponent} from './visualEdits';
-import {AVIATION_LIGHT_COLORS,pointLightGain,navigationSweepLevel,type EvaluatedAviationLights} from '../world/aviationLights';
+import {AVIATION_LIGHT_COLORS,pointLightGain,type EvaluatedAviationLights} from '../world/aviationLights';
 
 import {ROTOR_RADIUS,GROUND_Y,closedAccess,type ViewMode,type CompartmentDisplay,type ServiceAccess} from './droneModelTypes';
 export {ROTOR_RADIUS,GROUND_Y,closedAccess,VIEW_MODE_LABEL,type ViewMode,type CompartmentDisplay,type ServiceAccess} from './droneModelTypes';
@@ -394,8 +394,8 @@ export function buildDrone(): DroneHandle {
   };
 
   // Aviation lights are attached to arm and motor geometry below. Left is +Z (red), right is -Z (green).
-  type FlightLightKind = Exclude<keyof EvaluatedAviationLights,'sweepStage'>;
-  const flightLights: {mesh: THREE.Mesh; light: THREE.PointLight | null; material: THREE.MeshStandardMaterial; kind: FlightLightKind; localX:number; glow: THREE.Sprite | null}[] = [];
+  type FlightLightKind = keyof EvaluatedAviationLights;
+  const flightLights: {mesh: THREE.Mesh; light: THREE.PointLight | null; material: THREE.MeshStandardMaterial; kind: FlightLightKind; glow: THREE.Sprite | null}[] = [];
   // A shared soft radial texture makes tiny emissive navigation lamps legible
   // without a bloom pass, extra point lights, or changes to aircraft geometry.
   const glowSize=32, glowPixels=new Uint8Array(glowSize*glowSize*4);
@@ -430,7 +430,7 @@ export function buildDrone(): DroneHandle {
       mesh.add(glow);
     }
     allMats.add(material);
-    flightLights.push({ mesh, light, material, kind, localX:x, glow });
+    flightLights.push({ mesh, light, material, kind, glow });
     return mesh;
   };
 
@@ -1389,13 +1389,13 @@ export function buildDrone(): DroneHandle {
     partGroups,
     rotorUnits,cameraLenses,
     setFlightLights(state){for(const item of flightLights){
-      const level=Math.max(0,Math.min(1.25,Number(state[item.kind])||0))*(item.kind==='left'||item.kind==='right'?navigationSweepLevel(state.sweepStage,item.localX):1);
+      const level=Math.max(0,Math.min(1.25,Number(state[item.kind])||0));
       const night=Boolean(state.night);
       const nav=item.kind==='left'||item.kind==='right';
-      item.material.emissiveIntensity=level>0?(nav?(night?3+level*7:2+level*5):(night?1.4+level*3:1.2+level*2)):0;
+      item.material.emissiveIntensity=level>0?(nav?(night?2.55+level*5.95:2+level*5):(night?1.4+level*3:1.2+level*2)):0;
       if(item.glow){
         item.glow.visible=level>0;
-        item.glow.material.opacity=(night?.95:.8)*Math.min(1,level);
+        item.glow.material.opacity=(night?.80:.8)*Math.min(1,level);
       }
       item.material.toneMapped=false;
       item.material.color.setHex(level>0?AVIATION_LIGHT_COLORS[item.kind]:0x1b1f23);
@@ -1403,7 +1403,7 @@ export function buildDrone(): DroneHandle {
         // Emissive lamps stay visible in daylight; avoid six expensive local
         // point-light shader loops for daylight terrain and aircraft surfaces.
         item.light.visible=night;
-        item.light.intensity=level>0?pointLightGain(level,night)*(item.kind==='underMotor'?2.4:(item.kind==='left'||item.kind==='right')?12:3):0;
+        item.light.intensity=level>0?pointLightGain(level,night)*(item.kind==='underMotor'?2.4:(item.kind==='left'||item.kind==='right')?(night?10.2:12):3):0;
       }
     }},
     components,connections,

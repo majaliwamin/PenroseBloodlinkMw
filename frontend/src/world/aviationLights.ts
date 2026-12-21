@@ -35,8 +35,6 @@ export interface EvaluatedAviationLights {
   beacon: number;
   strobe: number;
   underMotor: number;
-  /** Optional simulator-only rear (0), middle (1), front (2) sweep stage. */
-  sweepStage?: number;
 }
 
 export const AVIATION_LIGHT_COLORS = {
@@ -99,23 +97,11 @@ export function strobeLevel(tSec: number): number {
   return 0;
 }
 
-/** Three 166.7 ms stages per colour, using the render clock (not flight ticks).
- * Local +X is the tail, -X is the nose. */
-export function navigationSweep(tSec:number) {
-  const phase=((tSec%1)+1)%1;
-  return {red:phase<.5,stage:Math.min(2,Math.floor((phase%.5)*6))};
-}
-export function navigationSweepLevel(stage:number|undefined,localX:number) {
-  if(stage===undefined)return 1;
-  const station=localX>0.5?0:localX<-.5?2:1;
-  return stage===station?1:0;
-}
-
 export function evaluateAviationLights(
   tSec: number,
   settings: AviationLightSettings,
   phase: string,
-  sweep = false,
+  virtualFlight = false,
 ): EvaluatedAviationLights {
   const off: EvaluatedAviationLights = { left: 0, right: 0, front: 0, rear: 0, beacon: 0, strobe: 0, underMotor: 0 };
   if (!settings.master || settings.mode === 'off') return off;
@@ -147,17 +133,17 @@ export function evaluateAviationLights(
   }
 
   // Alternate red and green every half second in the virtual aircraft.
-  const animation=navigationSweep(tSec);
-  const redFlash=animation.red;
+  const redFlash=((tSec%1)+1)%1<.5;
   return {
     left: settings.left ? nav * level * (redFlash ? 1 : 0) : 0,
     right: settings.right ? nav * level * (redFlash ? 0 : 1) : 0,
     front: settings.front ? nav * level : 0,
     rear: settings.rear ? nav * level : 0,
-    beacon: settings.beacon && (!sweep || redFlash) ? beacon * level : 0,
+    // In virtual flight, the red beacon joins the red bank; the Garage
+    // retains its independent aviation beacon for inspection and training.
+    beacon: settings.beacon ? (virtualFlight ? (mode!=='inspection'&&redFlash ? nav : 0) : beacon) * level : 0,
     strobe: settings.strobe ? strobe * level : 0,
     underMotor: settings.underMotor ? under * level : 0,
-    ...(sweep?{sweepStage:animation.stage}:{}),
   };
 }
 

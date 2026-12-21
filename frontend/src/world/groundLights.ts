@@ -42,6 +42,6 @@ export class GroundLights {
   update(left:THREE.Vector3,right:THREE.Vector3,red:number,green:number,night:boolean){
     this.left.value.set(left.x,left.y,left.z,red);
     this.right.value.set(right.x,right.y,right.z,green);
-    this.gain.value=night?7.0:1.15;
+    this.gain.value=night?5.6:1.15;
   }
 }
