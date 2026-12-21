@@ -39,7 +39,7 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
     const meter=new FrameMeter(startedAt);
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     } catch {
       setAvailable(false);setLoading(false);
       return;
@@ -132,7 +132,7 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
       const w = Math.max(1, Math.round(rect.width)), h = Math.max(1, Math.round(rect.height));
-      const nextRatio=pixelRatioFor(w,h,quality.scale,smallDevice,propsRef.current.fullResolution);
+      const nextRatio=pixelRatioFor(w,h,quality.scale,smallDevice,propsRef.current.fullResolution,window.devicePixelRatio||1);
       if(w===width&&h===height&&Math.abs(nextRatio-ratio)<.005)return;
       if(Math.abs(nextRatio-ratio)>=.005){ratio=nextRatio;renderer.setPixelRatio(ratio);setRenderScale(ratio);}
       width=w;height=h;dirty=true;
@@ -277,7 +277,9 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
         handle.root.rotation.set(0, 0, 0);
       }
       
-      const lighting=propsRef.current.lighting??{master:true,front:true,rear:true,strobe:true,brightness:1,night:false};\n      handle.setFlightLights({master:lighting.master,front:lighting.front,rear:lighting.rear,strobe:lighting.strobe&&(s.simTimeSec*sim.flashHz)%1<.25,brightness:lighting.brightness});\n      const sceneGain=lighting.night ? 0.72 : 1;key.intensity=2.8*sceneGain;fill.intensity=.95*sceneGain;rim.intensity=1.2*sceneGain;
+      const lighting=propsRef.current.lighting??{master:true,front:true,rear:true,left:true,right:true,strobe:true,brightness:1,night:false};
+      handle.setFlightLights({master:lighting.master,front:lighting.front,rear:lighting.rear,left:lighting.left,right:lighting.right,strobe:lighting.strobe&&(s.simTimeSec*sim.flashHz)%1<.25,brightness:lighting.brightness});
+      const sceneGain=lighting.night ? 0.72 : 1;key.intensity=2.8*sceneGain;fill.intensity=.95*sceneGain;rim.intensity=1.2*sceneGain;
       if(p.flightBound){
         // Keep the skid envelope above the floor even when banked.
         // Cache skid bounds in aircraft coordinates; transform only eight corners per frame.

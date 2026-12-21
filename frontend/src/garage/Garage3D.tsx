@@ -42,7 +42,7 @@ export interface Garage3DProps extends ModelOptions {
   onboardFov?:number;
   onboardAngle?:number;
   fullResolution?:boolean;
-  lighting?:{master:boolean;front:boolean;rear:boolean;strobe:boolean;brightness:number;night:boolean};
+  lighting?:{master:boolean;front:boolean;rear:boolean;left:boolean;right:boolean;strobe:boolean;brightness:number;night:boolean};
 }
 
 export function Garage3D(props: Garage3DProps) {
@@ -116,10 +116,12 @@ export function Garage3D(props: Garage3DProps) {
   const [lightMaster,setLightMaster]=useState(true);
   const [frontLight,setFrontLight]=useState(true);
   const [rearLight,setRearLight]=useState(true);
+  const [leftLight,setLeftLight]=useState(true);
+  const [rightLight,setRightLight]=useState(true);
   const [strobeLight,setStrobeLight]=useState(true);
   const [lightBrightness,setLightBrightness]=useState(75);
   const [nightMode,setNightMode]=useState(false);
-  propsRef.current={...props,fullResolution,lighting:{master:lightMaster,front:frontLight,rear:rearLight,strobe:strobeLight,brightness:lightBrightness/100,night:nightMode}};
+  propsRef.current={...props,fullResolution,lighting:{master:lightMaster,front:frontLight,rear:rearLight,left:leftLight,right:rightLight,strobe:strobeLight,brightness:lightBrightness/100,night:nightMode}};
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const drag = useRef<{ id: number; sx: number; sy: number; lx: number; ly: number; moved: boolean } | null>(null);
   const pinchDist = useRef<number | null>(null);
@@ -237,12 +239,14 @@ export function Garage3D(props: Garage3DProps) {
       {!available && <div className="garage-canvas-fallback">3D WebGL view unavailable in this browser. The simulation controls and telemetry remain available; onboard views require WebGL.</div>}
       <div className="garage-scene-label"><span>Penrose BloodlinkMw</span><small>3D ENGINEERING MODEL · SIMULATION ONLY</small></div>
       <div className="garage-scene-hint">Drag to orbit · Scroll or pinch to zoom · Click a part</div>
-      <details className="garage-lighting-panel" open={false}>
+      <details className="garage-lighting-panel" open={true}>
         <summary><span className="garage-lighting-indicator" aria-hidden="true">●</span> Lighting controls</summary>
         <div className="garage-lighting-actions">
           <label className="garage-light-toggle"><input type="checkbox" checked={lightMaster} onChange={e=>setLightMaster(e.target.checked)}/> Aircraft lights</label>
           <label className="garage-light-toggle"><input type="checkbox" checked={frontLight} onChange={e=>setFrontLight(e.target.checked)} disabled={!lightMaster}/> Forward navigation</label>
-          <label className="garage-light-toggle"><input type="checkbox" checked={rearLight} onChange={e=>setRearLight(e.target.checked)} disabled={!lightMaster}/> Rear navigation</label>
+          <label className="garage-light-toggle"><input type="checkbox" checked={rearLight} onChange={e=>setRearLight(e.target.checked)} disabled={!lightMaster}/> Rear navigation (red)</label>
+          <label className="garage-light-toggle"><input type="checkbox" checked={leftLight} onChange={e=>setLeftLight(e.target.checked)} disabled={!lightMaster}/> Left position (green)</label>
+          <label className="garage-light-toggle"><input type="checkbox" checked={rightLight} onChange={e=>setRightLight(e.target.checked)} disabled={!lightMaster}/> Right position (red)</label>
           <label className="garage-light-toggle"><input type="checkbox" checked={strobeLight} onChange={e=>setStrobeLight(e.target.checked)} disabled={!lightMaster}/> Anti-collision beacon</label>
           <label className="garage-light-range">LED brightness <output>{lightBrightness}%</output>
             <input aria-label="Aircraft LED brightness" type="range" min="10" max="100" step="5" value={lightBrightness} onChange={e=>setLightBrightness(Number(e.target.value))}/>
