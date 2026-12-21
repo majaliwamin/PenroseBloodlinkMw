@@ -103,21 +103,50 @@ export function campusChunkMesh(profile:RegionProfile,startX:number,startZ:numbe
     }
     buildings++;
   }
-  // Sparse, low-poly landscaped trees inspired by the reference courtyards.
-  // Locations are illustrative, never placed on mapped roads, structures, pads or flight corridor.
+  // Reference-inspired broadleaf landscaping, not surveyed tree locations.
+  // All geometry is batched into the chunk: no per-leaf draw calls.
   for(let z=Math.max(-110,Math.ceil(startZ/15)*15);z<Math.min(endZ,125);z+=15){
     for(let x=Math.max(-75,Math.ceil(startX/15)*15);x<Math.min(endX,180);x+=15){
       if(!owns(x,z)||!campusClearOfStructures(x,z,4)||segmentDistance(x,z,[0,0],[MUST_ARRIVAL.x,MUST_ARRIVAL.z])<10)continue;
       const seed=Math.abs(Math.sin(x*17.13+z*3.57)*43758.54)%1;
       if(seed>.42)continue;
-      const y=ground(x,z),h=3.5+seed*3,r=1.6+seed;
-      for(let i=0;i<6;i++){
-        const a=i*Math.PI/3,b=(i+1)*Math.PI/3;
-        const at=(angle:number,height:number,rad:number):P=>[x+Math.cos(angle)*rad,y+height,z+Math.sin(angle)*rad];
-        quad(at(a,0,.15),at(b,0,.15),at(b,h*.6,.11),at(a,h*.6,.11),'#775d43');
-        tri(at(a,h*.45,r),at(b,h*.45,r),[x,y+h,z],i%2?'#527e3a':'#38652f');
-        tri(at(b,h*.45,r),at(a,h*.45,r),[x,y+h*.27,z],'#315c2c');
+      let state=(Math.floor(seed*2147483647)+1)>>>0;
+      const rand=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;};
+      const y=ground(x,z),h=4.2+rand()*3.8,r=1.35+rand()*1.05;
+      const bark=['#594632','#72563d','#80664a','#493c30'];
+      const greens=['#294c25','#365d2c','#47743a','#567f3c','#658d43','#3d6731'];
+      const tube=(a:P,b:P,ra:number,rb:number,n=8)=>{
+        const axis=new THREE.Vector3(b[0]-a[0],b[1]-a[1],b[2]-a[2]).normalize();
+        const u=new THREE.Vector3().crossVectors(axis,Math.abs(axis.y)>.9?new THREE.Vector3(1,0,0):new THREE.Vector3(0,1,0)).normalize();
+        const v=new THREE.Vector3().crossVectors(axis,u);
+        const at=(p:P,rad:number,t:number):P=>[p[0]+rad*(u.x*Math.cos(t)+v.x*Math.sin(t)),p[1]+rad*(u.y*Math.cos(t)+v.y*Math.sin(t)),p[2]+rad*(u.z*Math.cos(t)+v.z*Math.sin(t))];
+        for(let i=0;i<n;i++){const t=i*2*Math.PI/n,q=(i+1)*2*Math.PI/n;quad(at(a,ra,t),at(a,ra,q),at(b,rb,q),at(b,rb,t),bark[i%bark.length]);}
+      };
+      const trunk:P=[x,y+h*.55,z];
+      tube([x,y-.08,z],[x+.09,y+h*.24,z-.06],.19,.13,10);
+      tube([x+.09,y+h*.24,z-.06],trunk,.13,.075,10);
+      const crown=(c:P,rx:number,ry:number,rz:number)=>{
+        const rings:P[][]=[];
+        for(let j=0;j<=6;j++){
+          const phi=Math.PI*j/6,row:P[]=[];
+          for(let i=0;i<10;i++){const t=i*Math.PI/5,k=.82+rand()*.36;row.push([c[0]+Math.sin(phi)*Math.cos(t)*rx*k,c[1]+Math.cos(phi)*ry*k,c[2]+Math.sin(phi)*Math.sin(t)*rz*k]);}
+          rings.push(row);
+        }
+        for(let j=0;j<6;j++)for(let i=0;i<10;i++){const q=(i+1)%10;quad(rings[j][i],rings[j+1][i],rings[j+1][q],rings[j][q],greens[Math.min(5,Math.floor(rand()*4)+(j<3?2:0))]);}
+      };
+      const phase=rand()*Math.PI*2;
+      for(let b=0;b<7;b++){
+        const t=phase+b*2*Math.PI/7+(rand()-.5)*.45,reach=r*(.52+rand()*.38);
+        const fork:P=[x+Math.cos(t)*reach*.48,y+h*(.57+rand()*.12),z+Math.sin(t)*reach*.48];
+        const tip:P=[x+Math.cos(t)*reach,y+h*(.69+rand()*.12),z+Math.sin(t)*reach];
+        tube(trunk,fork,.075,.04,6);tube(fork,tip,.04,.015,5);
+        crown(tip,r*.48,h*.19,r*.48);
+        for(let k=0;k<3;k++){
+          const a=t+(k-1)*.85,leaf:P=[tip[0]+Math.cos(a)*r*.34,tip[1]+(rand()-.35)*h*.17,tip[2]+Math.sin(a)*r*.34];
+          tube(tip,leaf,.018,.006,4);crown(leaf,r*(.24+rand()*.12),h*.105,r*.31);
+        }
       }
+      crown([x,y+h*.86,z],r*.63,h*.18,r*.59);
     }
   }
   // Simulated training pads, distinct from the real map: rings and cross markings.
