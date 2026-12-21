@@ -117,7 +117,7 @@ export interface MotorState { index: number; name: string; position: string; ang
 export type FlightMode = 'Manual'|'Stabilised'|'Altitude hold'|'Position hold'|'Return to home'|'Autonomous delivery'|'Emergency landing';
 export const FLIGHT_MODES: FlightMode[]=['Manual','Stabilised','Altitude hold','Position hold','Return to home','Autonomous delivery','Emergency landing'];
 export type MedicalMissionStage='climb'|'transit'|'landing'|'arrived'|'delivered'|'aborted';
-export interface MedicalMission { stage:MedicalMissionStage; cargo:string; payloadKg:number; x:number; z:number; altitude:number; startedAt:number; reason:string; }
+export interface MedicalMission { stage:MedicalMissionStage; cargo:string; payloadKg:number; x:number; z:number; altitude:number; startedAt:number; reason:string; durationSec?:number; }
 export interface FlightSnapshot {
   medicalMission: MedicalMission|null;
   mode:FlightMode; armed:boolean; payloadKg:number; windMS:number; windDeg:number; windGustMS:number; unlimitedEndurance:boolean; voltage:number; current:number; powerW:number; enduranceMin:number; angularVelocity:number[];
@@ -452,7 +452,7 @@ export class FlightSim {
     this.emit();
   }
   /** A local training-only cargo run: use the same motor physics, not teleports. */
-  requestMedicalDelivery(target:{x:number;z:number},altitude:number,cargo:string):boolean {
+  requestMedicalDelivery(target:{x:number;z:number},altitude:number,cargo:string,durationSec?:number):boolean {
     const s=this.state;
     if(s.phase!=='READY'||s.manualMotors||Math.hypot(s.xM,s.zM)>4||this.payload1Kg+this.payload2Kg<=0||
       !Number.isFinite(target.x)||!Number.isFinite(target.z)||!Number.isFinite(altitude)||altitude<10||altitude>this.config.maxAltitudeM||
@@ -461,7 +461,7 @@ export class FlightSim {
     }
     this.releaseInputs();s.mode='Position hold';s.holdX=s.xM;s.holdZ=s.zM;
     if(!this.requestTakeoff())return false;
-    s.medicalMission={stage:'climb',cargo,payloadKg:this.payload1Kg+this.payload2Kg,x:target.x,z:target.z,altitude,startedAt:s.simTimeSec,reason:''};
+    s.medicalMission={stage:'climb',cargo,payloadKg:this.payload1Kg+this.payload2Kg,x:target.x,z:target.z,altitude,startedAt:s.simTimeSec,reason:'',durationSec:durationSec===undefined?undefined:clamp(finite(durationSec),5,180)};
     s.altHoldM=altitude;
     this.say('Training delivery: climb and establish cruise height.');this.emit();return true;
   }
@@ -526,10 +526,10 @@ export class FlightSim {
     if(mission&&['climb','transit','landing'].includes(mission.stage)&&(s.simTimeSec-mission.startedAt>180||(!c.unlimitedEndurance&&s.batteryPct<15)||c.maxAltitudeM<mission.altitude)){
       this.cancelMedicalDelivery('Training mission time, battery or altitude limit exceeded');mission=null;
     }
-    if(mission?.stage==='climb'&&s.phase==='FLYING'&&s.altitudeM>=mission.altitude-.4&&Math.abs(s.climbRateMS)<.8){
+    if(mission?.durationSec===undefined&&mission?.stage==='climb'&&s.phase==='FLYING'&&s.altitudeM>=mission.altitude-.4&&Math.abs(s.climbRateMS)<.8){
       mission.stage='transit';s.autoTakeoff=false;this.say('Training delivery: transit to the virtual clinic pad.');this.emit();
     }
-    if(mission?.stage==='transit'&&s.phase==='FLYING'&&Math.hypot(s.xM-mission.x,s.zM-mission.z)<1.7&&s.speedMS<.8){
+    if(mission?.durationSec===undefined&&mission?.stage==='transit'&&s.phase==='FLYING'&&Math.hypot(s.xM-mission.x,s.zM-mission.z)<1.7&&s.speedMS<.8){
       mission.stage='landing';this.autoStopOnLand=false;this.beginLanding();this.say('Training delivery: aligned with virtual clinic pad; controlled landing.');this.emit();
     }
     const flying=s.phase==='FLYING', landing=s.phase==='LANDING', emergency=s.phase==='EMERGENCY';
@@ -625,6 +625,24 @@ export class FlightSim {
       }
       if(flying&&s.autoTakeoff&&s.altHoldM!==null&&Math.abs(s.altHoldM-s.altitudeM)<.1){
         s.autoTakeoff=false;this.say('Take-off complete; altitude hold (simulated).');this.emit();
+      }
+    }
+    // Time-compressed visual training route, separate from untimed physics missions.
+    if(mission?.durationSec && ['climb','transit','landing'].includes(mission.stage)){
+      const t=clamp((s.simTimeSec-mission.startedAt)/mission.durationSec,0,1);
+      const ease=(v:number)=>{v=clamp(v,0,1);return v*v*(3-2*v);};
+      const progress=ease((t-.15)/.65);
+      const x=mission.x*progress,z=mission.z*progress;
+      const altitude=mission.altitude*ease(t/.2)*(1-ease((t-.75)/.25));
+      s.vx=(x-s.xM)/dt;s.vz=(z-s.zM)/dt;
+      s.xM=x;s.zM=z;s.altitudeM=altitude;s.speedMS=Math.hypot(s.vx,s.vz);
+      mission.stage=t<.2?'climb':t<.75?'transit':'landing';
+      if(t>=1){
+        s.phase='READY';s.autoTakeoff=false;s.autoLand=false;s.altHoldM=null;
+        s.vx=0;s.vz=0;s.speedMS=0;s.climbRateMS=0;s.pitchDeg=0;s.rollDeg=0;
+        this.attitude.setFromAxisAngle(this.verticalAxis,-s.headingDeg*RAD);
+        s.pitchRate=0;s.rollRate=0;s.yawRate=0;s.holdX=x;s.holdZ=z;
+        mission.stage='arrived';this.say('Timed training flight: touchdown at virtual clinic pad.');this.emit();
       }
     }
     // Approximate propulsive power scales with RPM cubed; voltage sags under load.
