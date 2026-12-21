@@ -8,6 +8,7 @@ import {flight,PHASE_LABEL} from './flight';
 import {ARM_M,MODEL_YAW} from './flightDynamics';
 import {DEFAULT_AVIATION_LIGHT_SETTINGS,evaluateAviationLights,type AviationLightSettings} from '../world/aviationLights';
 import {WorldEnvironment} from '../world/environment';
+import { MUST_DESTINATION_ID, MUST_PRACTICE_LANDING, MUST_VISUAL_BUILDING } from '../world/mustHospital';
 import {flightPresentation} from './flightPresentation';
 import type {VisualEdits} from './visualEdits';
 import type {Garage3DProps} from './Garage3D';
@@ -364,8 +365,25 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       }
 
       const view=p.onboardView;
-      const fov=view&&view!=='orbit'?p.onboardFov??70:34;if(cam.fov!==fov){cam.fov=fov;cam.updateProjectionMatrix();}
-      if(p.flightBound&&view&&view!=='orbit'){
+      const isDestinationView=view==='destination'||view==='approach'||view==='landing';
+      const fov=view&&view!=='orbit'?(isDestinationView?59:p.onboardFov??70):34;
+      if(cam.fov!==fov){cam.fov=fov;cam.updateProjectionMatrix();}
+      if(p.flightBound&&isDestinationView&&worldActive&&env?.locationId===MUST_DESTINATION_ID){
+        const spot=view==='landing'?MUST_PRACTICE_LANDING:MUST_VISUAL_BUILDING;
+        const y=world.groundHeightM(spot.x,spot.z)*unitsPerMeter;
+        const targetX=(spot.x-originX)*unitsPerMeter;
+        const targetZ=(spot.z-originZ)*unitsPerMeter;
+        if(view==='destination'){
+          cam.position.set(targetX+90, y+170, targetZ+135);
+          cam.up.set(0,1,0);cam.lookAt(targetX,y+25,targetZ);
+        }else if(view==='landing'){
+          cam.position.set(targetX+8,y+120,targetZ+55);
+          cam.up.set(0,1,0);cam.lookAt(targetX,y,targetZ);
+        }else{
+          cam.position.set(ax,ay+4.5,az+8);
+          cam.up.set(0,1,0);cam.lookAt(targetX,y+7,targetZ);
+        }
+      } else if(p.flightBound&&view&&view!=='orbit'&&!isDestinationView){
         const lens=handle.cameraLenses[view==='front'?0:1];
         if(lens&&visibleChain(lens)){
           const origin=lens.getWorldPosition(lensOrigin);

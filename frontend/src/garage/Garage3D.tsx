@@ -40,7 +40,7 @@ export interface Garage3DProps extends ModelOptions {
   /** Isolated training store. Default remains the shared Garage flight store. */
   simulation?:FlightSim;
   flightControls?:ReactNode;
-  onboardView?:'orbit'|'front'|'down';
+  onboardView?:'orbit'|'front'|'down'|'destination'|'approach'|'landing';
   onboardFov?:number;
   onboardAngle?:number;
   fullResolution?:boolean;

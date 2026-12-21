@@ -8,6 +8,8 @@
  * effectively unlimited exploration.
  */
 import * as THREE from 'three';
+import { createMustHospitalScene } from './mustHospitalScene';
+import { MUST_DESTINATION_ID, MUST_PRACTICE_LANDING, MUST_VISUAL_BUILDING } from './mustHospital';
 import {
   CHUNK_SEGMENTS, CHUNK_SIZE_M, WATER_LEVEL_M, createRegionProfile, heightAt, sampleTerrain, slopeAt,
   type RegionProfile,
@@ -102,6 +104,8 @@ export class WorldEnvironment {
     rim: THREE.DirectionalLight;
   };
 
+  private readonly mustSite: ReturnType<typeof createMustHospitalScene>;
+  private mustSiteActive = false;
   private profile: RegionProfile | null = null;
   private profileKey = '';
   private origin = { x: 0, z: 0 };
@@ -184,6 +188,12 @@ export class WorldEnvironment {
     this.group.name = 'Streaming world';
     this.group.visible = false;
     scene.add(this.group);
+    // Local world coordinates and the shared aircraft pose must use the same metres-to-scene scale.
+    this.group.scale.setScalar(unitsPerMeter);
+    this.mustSite = createMustHospitalScene();
+    this.mustSite.group.scale.setScalar(unitsPerMeter);
+    this.mustSite.group.visible = false;
+    scene.add(this.mustSite.group);
 
     // Shared geometry (instanced meshes keep local coordinates within one chunk).
     this.trunkGeometry = new THREE.CylinderGeometry(0.72, 1, 1, 5, 1);
@@ -354,13 +364,14 @@ export class WorldEnvironment {
   }
 
   private profileKeyFor(settings: EnvironmentSettings): string {
-    return `${settings.lat.toFixed(4)},${settings.lng.toFixed(4)},${settings.kind}`;
+    return `${settings.locationId},${settings.lat.toFixed(4)},${settings.lng.toFixed(4)},${settings.kind}`;
   }
 
   deactivate(): void {
     if (!this.active) return;
     this.active = false;
     this.group.visible = false;
+    this.mustSite.group.visible = false;
     this.sky.visible = false;
     this.cloudGroup.visible = false;
     this.rain.visible = false;
@@ -384,6 +395,7 @@ export class WorldEnvironment {
     this.sky.visible = true;
     this.water.visible = true;
 
+    this.mustSiteActive = settings.locationId === MUST_DESTINATION_ID;
     const key = this.profileKeyFor(settings);
     if (key !== this.profileKey) {
       this.profileKey = key;
@@ -397,6 +409,12 @@ export class WorldEnvironment {
     }
     const originX = this.origin.x;
     const originZ = this.origin.z;
+    this.mustSite.group.visible = this.mustSiteActive;
+    if (this.mustSiteActive && this.profile) {
+      this.mustSite.group.position.set(-originX * this.unitsPerMeter, 0, -originZ * this.unitsPerMeter);
+      this.mustSite.building.position.y = heightAt(this.profile, MUST_VISUAL_BUILDING.x, MUST_VISUAL_BUILDING.z);
+      this.mustSite.landing.position.y = heightAt(this.profile, MUST_PRACTICE_LANDING.x, MUST_PRACTICE_LANDING.z);
+    }
 
     // Streaming: request nearby chunks, build within a frame budget, unload distant ones.
     const pCx = Math.floor(xM / CHUNK_SIZE_M);
@@ -692,6 +710,7 @@ export class WorldEnvironment {
         if (h3 > density * 1.05 * lodFactor) continue;
         const wx = startX + lx;
         const wz = startZ + lz;
+        if (this.mustSiteActive && Math.abs(wx) < 75 && wz > -240 && wz < -45) continue;
         if (slopeAt(profile, wx, wz, 6) > 0.78) continue;
         const ground = heightAt(profile, wx, wz);
         const conifer = (sample.biome === 'forest' || sample.biome === 'highland' || sample.biome === 'rock') && h4 < 0.34;
@@ -737,6 +756,7 @@ export class WorldEnvironment {
         if (h3 > (sample.buildingDensity - 0.28) * 1.5) continue;
         const wx = startX + lx;
         const wz = startZ + lz;
+        if (this.mustSiteActive && Math.abs(wx) < 75 && wz > -240 && wz < -45) continue;
         if (slopeAt(profile, wx, wz, 5) > 0.34) continue;
         const ground = heightAt(profile, wx, wz);
         const width = 4.2 + h1 * 4.8;
@@ -823,6 +843,8 @@ export class WorldEnvironment {
   dispose(): void {
     this.clearChunks();
     this.scene.remove(this.group);
+    this.scene.remove(this.mustSite.group);
+    this.mustSite.dispose();
     this.scene.remove(this.sky);
     this.scene.remove(this.cloudGroup);
     this.scene.remove(this.rain);

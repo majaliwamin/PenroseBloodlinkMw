@@ -47,6 +47,15 @@ export const REGION_KIND_LABEL: Record<RegionKind, string> = {
 /** Malawi and southern African presets. The architecture is not limited to these. */
 export const LOCATION_PRESETS: readonly LocationPreset[] = [
   {
+    id: 'must-teaching-hospital',
+    name: 'MUST Teaching Hospital · campus vicinity (unverified footprint)',
+    country: 'Malawi',
+    lat: -15.90241,
+    lng: 35.21693,
+    kind: 'highlands',
+    description: 'Ndata campus reference coordinates only; exact teaching-hospital building and landing location unverified. Visual layout is a training reconstruction, not a surveyed site.',
+  },
+  {
     id: 'blantyre',
     name: 'Blantyre · Southern Highlands',
     country: 'Malawi',
