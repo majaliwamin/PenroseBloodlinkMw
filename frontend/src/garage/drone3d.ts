@@ -772,8 +772,8 @@ export function buildDrone(): DroneHandle {
     add(g,'sensors',rboxGeo(.24,.15,.22,.035),pod,0,CARRIER_BOTTOM-.105,0,undefined,'sensors-down-camera-housing');
     cameraLenses.push(add(g,'sensors',cylGeo(.058,.058,.035,24),lens,0,CARRIER_BOTTOM-.197,0,undefined,'sensors-down-camera-lens'));
     // Two dedicated alternating navigation lamps beneath the central carrier.
-    addFlightLight(g,'left',0,CARRIER_BOTTOM-.14,.42,.105);
-    addFlightLight(g,'right',0,CARRIER_BOTTOM-.14,-.42,.105);
+    addFlightLight(g,'left',0,CARRIER_BOTTOM-.14,.42,.105,12);
+    addFlightLight(g,'right',0,CARRIER_BOTTOM-.14,-.42,.105,12);
     // Anti-collision beacon (red) and strobe (white double-flash) on the upper airframe.
     add(g,'sensors',cylGeo(.085,.10,.045,14),mat('sensors','frameMetal'),.34,1.035,0,undefined,'aircraft-beacon-mount');
     addFlightLight(g,'beacon',.34,1.078,0,.055);
@@ -1378,7 +1378,7 @@ export function buildDrone(): DroneHandle {
         // Emissive lamps stay visible in daylight; avoid six expensive local
         // point-light shader loops for daylight terrain and aircraft surfaces.
         item.light.visible=night;
-        item.light.intensity=level>0?pointLightGain(level,night)*(item.kind==='underMotor'?2.4:3):0;
+        item.light.intensity=level>0?pointLightGain(level,night)*(item.kind==='underMotor'?2.4:(item.kind==='left'||item.kind==='right')?12:3):0;
       }
     }},
     components,connections,
