@@ -636,15 +636,15 @@ export function buildDrone(): DroneHandle {
     add(consoleMount,'navigation',rboxGeo(.96,.06,.42,.03),mat('navigation','frameMetal'),0,0,0,undefined,'navigation-console-base');
     add(consoleMount,'navigation',rboxGeo(.88,.03,.36,.02),mat('navigation','polymerDark'),0,.04,0,undefined,'navigation-console-bezel');
     add(g,'navigation',rboxGeo(.6,.10,.22,.025),mat('navigation','frameMetal'),0,.915,.27,undefined,'navigation-console-mount');
-    const display = canvasTexture(512, 192, (ctx) => {
-      ctx.fillStyle = '#06121d'; ctx.fillRect(0, 0, 512, 192);
-      ctx.fillStyle = '#102a3e'; ctx.fillRect(0, 0, 512, 40);
-      ctx.fillStyle = '#7fdcff'; ctx.font = '700 24px system-ui, sans-serif';
-      ctx.fillText('Penrose BloodlinkMw · SIM', 16, 28, 480);
-      ctx.fillStyle = '#d7ecff'; ctx.font = '600 22px system-ui, sans-serif';
-      ctx.fillText('MOTORS STOPPED', 16, 86);
-      ctx.fillStyle = '#8fa9c4'; ctx.font = '500 18px system-ui, sans-serif';
-      ctx.fillText('SIMULATED DISPLAY · NO REAL AIRCRAFT', 16, 170);
+    const display = canvasTexture(1024, 384, (ctx) => {
+      ctx.fillStyle = '#06121d'; ctx.fillRect(0, 0, 1024, 384);
+      ctx.fillStyle = '#102a3e'; ctx.fillRect(0, 0, 1024, 80);
+      ctx.fillStyle = '#7fdcff'; ctx.font = '700 48px system-ui, sans-serif';
+      ctx.fillText('Penrose BloodlinkMw · SIM', 32, 56, 960);
+      ctx.fillStyle = '#d7ecff'; ctx.font = '600 44px system-ui, sans-serif';
+      ctx.fillText('MOTORS STOPPED', 32, 172);
+      ctx.fillStyle = '#8fa9c4'; ctx.font = '500 36px system-ui, sans-serif';
+      ctx.fillText('SIMULATED DISPLAY · NO REAL AIRCRAFT', 32, 340);
     });
     displayCanvas = { ctx: display.ctx, tex: display.tex };
     const screen = add(consoleMount, 'navigation', new THREE.PlaneGeometry(0.76, 0.26), screenMaterial(display.tex), 0, .057, 0, { x: -Math.PI/2 }, 'navigation-display');
@@ -827,14 +827,14 @@ export function buildDrone(): DroneHandle {
     if (!item.ctx) return;
     const ctx = item.ctx;
     const v = item.value;
-    ctx.fillStyle = '#06121d'; ctx.fillRect(0, 0, 320, 112);
-    ctx.fillStyle = '#102a3e'; ctx.fillRect(0, 0, 320, 30);
-    ctx.fillStyle = '#8fd4ff'; ctx.font = '700 18px system-ui, sans-serif';
-    ctx.fillText(`${code} · ${code === 'C1' ? 'RBC 2–10 °C' : 'PLT 20–24 °C'}`, 10, 22);
-    ctx.fillStyle = v.ok ? '#81f0b4' : '#e9c46a'; ctx.font = '700 34px system-ui, sans-serif';
-    ctx.fillText(v.text.slice(0, 18), 10, 78);
-    ctx.fillStyle = '#7d94ad'; ctx.font = '600 15px system-ui, sans-serif';
-    ctx.fillText('SIMULATED / DEMO VALUE', 10, 102);
+    ctx.fillStyle = '#06121d'; ctx.fillRect(0, 0, 640, 224);
+    ctx.fillStyle = '#102a3e'; ctx.fillRect(0, 0, 640, 60);
+    ctx.fillStyle = '#8fd4ff'; ctx.font = '700 36px system-ui, sans-serif';
+    ctx.fillText(`${code} · ${code === 'C1' ? 'RBC 2–10 °C' : 'PLT 20–24 °C'}`, 20, 44);
+    ctx.fillStyle = v.ok ? '#81f0b4' : '#e9c46a'; ctx.font = '700 68px system-ui, sans-serif';
+    ctx.fillText(v.text.slice(0, 18), 20, 156);
+    ctx.fillStyle = '#7d94ad'; ctx.font = '600 30px system-ui, sans-serif';
+    ctx.fillText('SIMULATED / DEMO VALUE', 20, 204);
     item.tex.needsUpdate = true;
   };
   {
@@ -1387,16 +1387,16 @@ export function buildDrone(): DroneHandle {
     setDisplayLines(lines) {
       const ctx = displayCanvas.ctx;
       if (!ctx) return;
-      ctx.fillStyle = '#06121d'; ctx.fillRect(0, 0, 512, 192);
-      ctx.fillStyle = '#102a3e'; ctx.fillRect(0, 0, 512, 40);
-      ctx.fillStyle = '#7fdcff'; ctx.font = '700 24px system-ui, sans-serif';
-      ctx.fillText('Penrose BloodlinkMw · SIM', 16, 28, 480);
-      ctx.fillStyle = '#d7ecff'; ctx.font = '600 24px system-ui, sans-serif';
-      ctx.fillText((lines[0] ?? 'MOTORS STOPPED').slice(0, 30), 16, 86);
-      ctx.fillStyle = '#9fc2e0'; ctx.font = '600 20px system-ui, sans-serif';
-      ctx.fillText((lines[1] ?? '').slice(0, 40), 16, 122);
-      ctx.fillStyle = '#8fa9c4'; ctx.font = '500 16px system-ui, sans-serif';
-      ctx.fillText((lines[2] ?? 'SIMULATED DISPLAY · NO REAL AIRCRAFT').slice(0, 52), 16, 172);
+      ctx.fillStyle = '#06121d'; ctx.fillRect(0, 0, 1024, 384);
+      ctx.fillStyle = '#102a3e'; ctx.fillRect(0, 0, 1024, 80);
+      ctx.fillStyle = '#7fdcff'; ctx.font = '700 48px system-ui, sans-serif';
+      ctx.fillText('Penrose BloodlinkMw · SIM', 32, 56, 960);
+      ctx.fillStyle = '#d7ecff'; ctx.font = '600 48px system-ui, sans-serif';
+      ctx.fillText((lines[0] ?? 'MOTORS STOPPED').slice(0, 30), 32, 172);
+      ctx.fillStyle = '#9fc2e0'; ctx.font = '600 40px system-ui, sans-serif';
+      ctx.fillText((lines[1] ?? '').slice(0, 40), 32, 244);
+      ctx.fillStyle = '#8fa9c4'; ctx.font = '500 32px system-ui, sans-serif';
+      ctx.fillText((lines[2] ?? 'SIMULATED DISPLAY · NO REAL AIRCRAFT').slice(0, 52), 32, 344);
       displayCanvas.tex.needsUpdate = true;
     },
     update(dt) {
