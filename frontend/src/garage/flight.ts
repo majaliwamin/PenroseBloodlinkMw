@@ -116,7 +116,10 @@ export interface MotorState { index: number; name: string; position: string; ang
 
 export type FlightMode = 'Manual'|'Stabilised'|'Altitude hold'|'Position hold'|'Return to home'|'Autonomous delivery'|'Emergency landing';
 export const FLIGHT_MODES: FlightMode[]=['Manual','Stabilised','Altitude hold','Position hold','Return to home','Autonomous delivery','Emergency landing'];
+export type MedicalMissionStage='climb'|'transit'|'landing'|'arrived'|'delivered'|'aborted';
+export interface MedicalMission { stage:MedicalMissionStage; cargo:string; payloadKg:number; x:number; z:number; altitude:number; startedAt:number; reason:string; }
 export interface FlightSnapshot {
+  medicalMission: MedicalMission|null;
   mode:FlightMode; armed:boolean; payloadKg:number; windMS:number; windDeg:number; windGustMS:number; unlimitedEndurance:boolean; voltage:number; current:number; powerW:number; enduranceMin:number; angularVelocity:number[];
   history:{t:number;altitude:number;speed:number;battery:number}[];
   phase: FlightPhase;
@@ -167,6 +170,7 @@ export function mapRemoteControl(latest: Record<string, unknown> | null | undefi
 }
 
 interface InternalState {
+  medicalMission:MedicalMission|null;
   mode:FlightMode; armed:boolean; voltage:number; current:number; powerW:number;
   pitchRate:number; rollRate:number; yawRate:number; pitchIntegral:number; rollIntegral:number; yawIntegral:number;
   holdX:number; holdZ:number; history:FlightSnapshot['history'];
@@ -213,7 +217,7 @@ export class FlightSim {
 
   private freshState(): InternalState {
     return {
-      phase: 'OFF', mode:'Position hold',armed:false,voltage:50.4,current:0,powerW:0,
+      medicalMission:null,phase: 'OFF', mode:'Position hold',armed:false,voltage:50.4,current:0,powerW:0,
       pitchRate:0,rollRate:0,yawRate:0,pitchIntegral:0,rollIntegral:0,yawIntegral:0,holdX:0,holdZ:0,history:[],
       motors: MOTOR_LAYOUT.map((m, index) => ({ index, name: `Motor ${index + 1}`, position: m.position, angleDeg: m.angleDeg, dir: m.dir, rpm: 0, targetRpm: 0, escPct:0, thrustN:0 })),
       inputs: { forward: 0, strafe: 0, collective: 0, yaw: 0 },
@@ -242,6 +246,7 @@ export class FlightSim {
     const s = this.state;
     const c = this.config;
     return {
+      medicalMission:s.medicalMission?{...s.medicalMission}:null,
       mode:s.mode,armed:s.armed,payloadKg:this.payload1Kg+this.payload2Kg,windMS:this.windMS,windDeg:this.windDeg,
       windGustMS:this.config.windGustMS,unlimitedEndurance:this.config.unlimitedEndurance,
       voltage:s.voltage,current:s.current,powerW:s.powerW,enduranceMin:s.current>0?BATTERY_AH*s.batteryPct/100/s.current*60:0,
@@ -267,6 +272,7 @@ export class FlightSim {
     if (patch.collective !== undefined) i.collective = clamp(finite(patch.collective), -1, 1);
     if (patch.yaw !== undefined) i.yaw = clamp(finite(patch.yaw), -1, 1);
     if (Math.abs(i.forward) > 0.05 || Math.abs(i.strafe) > 0.05 || Math.abs(i.collective) > 0.05 || Math.abs(i.yaw) > 0.05) {
+      this.cancelMedicalDelivery('Manual control override');
       this.state.assistForward = 0;
       if(this.state.mode==='Return to home'||this.state.mode==='Autonomous delivery')this.setFlightMode('Position hold');
     }
@@ -305,6 +311,7 @@ export class FlightSim {
 
   /** STOP: controlled deceleration on the ground, or a controlled landing followed by shutdown in flight. */
   stop(): boolean {
+    if(this.state.medicalMission?.stage!=='arrived')this.cancelMedicalDelivery('Controlled stop requested');
     const s = this.state;
     if (s.phase === 'OFF'){s.armed=false;this.emit();return false;}
     if (s.phase === 'STOPPING') return false;
@@ -348,6 +355,7 @@ export class FlightSim {
       this.say(`Take-off blocked: simulated battery ${s.batteryPct.toFixed(0)}% is below ${this.config.minStartBatteryPct}%.`);
       this.emit(); return false;
     }
+    this.cancelMedicalDelivery('New take-off requested');
     this.autoStopOnLand = false;
     s.phase = 'FLYING';
     s.autoLand = false;
@@ -360,6 +368,7 @@ export class FlightSim {
   }
 
   hover(): boolean {
+    this.cancelMedicalDelivery('Hover selected');
     const s = this.state;
     if (s.phase !== 'FLYING') return false;
     s.autoTakeoff = false; s.autoLand = false; s.assistForward = 0;
@@ -370,6 +379,7 @@ export class FlightSim {
   }
 
   cruise(): boolean {
+    this.cancelMedicalDelivery('Cruise selected');
     const s = this.state;
     if (s.phase !== 'FLYING') return false;
     s.autoTakeoff = false; s.autoLand = false;
@@ -388,6 +398,7 @@ export class FlightSim {
   }
 
   requestLanding(): boolean {
+    this.cancelMedicalDelivery('Manual landing requested');
     const s = this.state;
     if (s.phase === 'FLYING') {
       this.autoStopOnLand = false;
@@ -404,6 +415,7 @@ export class FlightSim {
 
   /** EMERGENCY: cut all motor targets at once. Airborne aircraft descends and then latches SAFE_STOP. */
   emergencyShutdown(reason = 'Emergency shutdown'): boolean {
+    this.cancelMedicalDelivery(reason);
     const s = this.state;
     if (s.phase === 'OFF') { this.say('Motors are already stopped.'); this.emit(); return false; }
     const airborne = s.altitudeM > this.config.touchdownAltM || s.phase === 'FLYING' || s.phase === 'LANDING' || s.phase === 'EMERGENCY';
@@ -434,9 +446,36 @@ export class FlightSim {
   arm(){if(this.state.phase==='OFF'&&this.state.batteryPct>=this.config.minStartBatteryPct){this.state.armed=true;this.emit();return true;}return false;}
   disarm(){if(this.state.phase==='OFF'){this.state.armed=false;this.emit();return true;}return this.stop();}
   setFlightMode(mode:FlightMode){
+    this.cancelMedicalDelivery('Flight mode changed');
     const s=this.state;s.mode=mode;s.holdX=s.xM;s.holdZ=s.zM;s.altHoldM=s.altitudeM;
     if(mode==='Emergency landing'&&s.phase==='FLYING')this.stop();
     this.emit();
+  }
+  /** A local training-only cargo run: use the same motor physics, not teleports. */
+  requestMedicalDelivery(target:{x:number;z:number},altitude:number,cargo:string):boolean {
+    const s=this.state;
+    if(s.phase!=='READY'||s.manualMotors||Math.hypot(s.xM,s.zM)>4||this.payload1Kg+this.payload2Kg<=0||
+      !Number.isFinite(target.x)||!Number.isFinite(target.z)||!Number.isFinite(altitude)||altitude<10||altitude>this.config.maxAltitudeM||
+      s.batteryPct<Math.max(25,this.config.minStartBatteryPct)||Math.hypot(target.x,target.z)>500){
+      this.say('Training delivery blocked: ready at the virtual departure pad, cargo, sufficient battery and altitude required.');this.emit();return false;
+    }
+    this.releaseInputs();s.mode='Position hold';s.holdX=s.xM;s.holdZ=s.zM;
+    if(!this.requestTakeoff())return false;
+    s.medicalMission={stage:'climb',cargo,payloadKg:this.payload1Kg+this.payload2Kg,x:target.x,z:target.z,altitude,startedAt:s.simTimeSec,reason:''};
+    s.altHoldM=altitude;
+    this.say('Training delivery: climb and establish cruise height.');this.emit();return true;
+  }
+  cancelMedicalDelivery(reason='Delivery cancelled'):boolean {
+    const s=this.state,m=s.medicalMission;
+    if(!m||!['climb','transit','landing','arrived'].includes(m.stage))return false;
+    m.stage='aborted';m.reason=reason;
+    if(s.phase==='FLYING'){s.mode='Position hold';s.holdX=s.xM;s.holdZ=s.zM;s.altHoldM=s.altitudeM;s.autoTakeoff=false;}
+    this.say('Training delivery aborted: '+reason);this.emit();return true;
+  }
+  completeMedicalHandover():boolean{
+    const s=this.state,m=s.medicalMission;
+    if(!m||m.stage!=='arrived'||!['READY','OFF'].includes(s.phase)||Math.hypot(s.xM-m.x,s.zM-m.z)>5)return false;
+    m.stage='delivered';this.say('Simulated clinic handover recorded. No real medical delivery occurred.');this.emit();return true;
   }
   step(dtRaw: number) {
     let remaining=clamp(finite(dtRaw),0,.1);
@@ -483,6 +522,16 @@ export class FlightSim {
       }
     }
 
+    let mission=s.medicalMission;
+    if(mission&&['climb','transit','landing'].includes(mission.stage)&&(s.simTimeSec-mission.startedAt>180||(!c.unlimitedEndurance&&s.batteryPct<15)||c.maxAltitudeM<mission.altitude)){
+      this.cancelMedicalDelivery('Training mission time, battery or altitude limit exceeded');mission=null;
+    }
+    if(mission?.stage==='climb'&&s.phase==='FLYING'&&s.altitudeM>=mission.altitude-.4&&Math.abs(s.climbRateMS)<.8){
+      mission.stage='transit';s.autoTakeoff=false;this.say('Training delivery: transit to the virtual clinic pad.');this.emit();
+    }
+    if(mission?.stage==='transit'&&s.phase==='FLYING'&&Math.hypot(s.xM-mission.x,s.zM-mission.z)<1.7&&s.speedMS<.8){
+      mission.stage='landing';this.autoStopOnLand=false;this.beginLanding();this.say('Training delivery: aligned with virtual clinic pad; controlled landing.');this.emit();
+    }
     const flying=s.phase==='FLYING', landing=s.phase==='LANDING', emergency=s.phase==='EMERGENCY';
     const airborne=flying||landing||emergency;
     const mp=massProperties(clamp(this.payload1Kg,0,3),clamp(this.payload2Kg,0,3));
@@ -491,7 +540,12 @@ export class FlightSim {
       const col=s.inputs.collective, f=s.assistForward||s.inputs.forward, side=s.inputs.strafe;
       let vx=(Math.sin(h)*f+Math.cos(h)*side)*c.maxSpeedMS;
       let vz=(-Math.cos(h)*f+Math.sin(h)*side)*c.maxSpeedMS;
-      if(landing){vx=0;vz=0;}
+      if(mission&&['climb','transit','landing'].includes(mission.stage)){
+        const target=mission.stage==='climb'?{x:s.holdX,z:s.holdZ}:mission;
+        const limit=mission.stage==='transit'?Math.min(6,c.maxSpeedMS):2;
+        const wx=this.windMS*Math.sin(this.windDeg*RAD),wz=-this.windMS*Math.cos(this.windDeg*RAD);
+        vx=clamp((target.x-s.xM)*.75-.32*wx,-limit,limit);vz=clamp((target.z-s.zM)*.75-.32*wz,-limit,limit);
+      }else if(landing){vx=0;vz=0;}
       else if(s.mode==='Return to home'||s.mode==='Autonomous delivery'){
         const targetZ=s.mode==='Return to home'?0:-25;
         vx=clamp(-s.xM*.7,-c.maxSpeedMS,c.maxSpeedMS);vz=clamp((targetZ-s.zM)*.7,-c.maxSpeedMS,c.maxSpeedMS);
@@ -553,6 +607,7 @@ export class FlightSim {
       s.altitudeM+=s.climbRateMS*dt;
       s.xM+=s.vx*dt;s.zM+=s.vz*dt;s.speedMS=Math.hypot(s.vx,s.vz);
       if(s.altitudeM<=0){
+        const contactSpeed=s.speedMS;
         s.altitudeM=0;s.climbRateMS=0;s.vx=0;s.vz=0;s.speedMS=0;
         s.pitchDeg=0;s.rollDeg=0;this.attitude.setFromAxisAngle(this.verticalAxis,-s.headingDeg*RAD);s.pitchRate=0;s.rollRate=0;s.yawRate=0;
         s.pitchIntegral=0;s.rollIntegral=0;s.yawIntegral=0;
@@ -560,7 +615,12 @@ export class FlightSim {
         if(emergency||landing||(flying&&!s.autoTakeoff&&s.inputs.collective<-.05)){
           s.phase=emergency?'SAFE_STOP':this.autoStopOnLand?'STOPPING':'READY';
           s.autoTakeoff=false;s.autoLand=false;s.altHoldM=null;s.mode='Position hold';this.autoStopOnLand=false;
-          this.say(emergency?'Emergency ground contact. Reset required.':'Touchdown (simulated).');this.emit();
+          if(mission?.stage==='landing'&&!emergency){
+            const arrived=Math.hypot(s.xM-mission.x,s.zM-mission.z)<=5&&contactSpeed<1;
+            mission.stage=arrived?'arrived':'aborted';mission.reason=arrived?'':'Touchdown outside virtual pad or too fast';
+            this.say(arrived?'Training delivery: touchdown at clinic pad. Confirm simulated handover.':'Training delivery unsuccessful: '+mission.reason);
+          }else this.say(emergency?'Emergency ground contact. Reset required.':'Touchdown (simulated).');
+          this.emit();
         }
       }
       if(flying&&s.autoTakeoff&&s.altHoldM!==null&&Math.abs(s.altHoldM-s.altitudeM)<.1){
@@ -578,7 +638,7 @@ export class FlightSim {
         s.batteryPct=100;
         this.say('Simulated battery pack swapped. Unlimited-endurance exploration remains available (simulation only).');
       } else if(!emergency) this.emergencyShutdown('Simulated battery depleted');
-    } else if(s.batteryPct<10&&flying&&!this.config.unlimitedEndurance){this.autoStopOnLand=true;this.beginLanding();this.say('Low simulated battery: controlled landing.');}
+    } else if(s.batteryPct<10&&flying&&!this.config.unlimitedEndurance){this.cancelMedicalDelivery('Low simulated battery');this.autoStopOnLand=true;this.beginLanding();this.say('Low simulated battery: controlled landing.');}
     if(!s.history.length||s.simTimeSec-s.history[s.history.length-1].t>=1){
       s.history.push({t:s.simTimeSec,altitude:s.altitudeM,speed:s.speedMS,battery:s.batteryPct});
       if(s.history.length>300)s.history.shift();

@@ -80,3 +80,16 @@
 @media(max-height:480px) and (orientation:landscape){.vf-model .garage3d-with-controls>.garage3d-wrap{height:280px;min-height:280px}}
 
 @media(max-width:760px){.vf-stage-top>span:first-child{display:none}.vf-stage-top{letter-spacing:.04em;padding:7px 10px}}
+.vf-campus-shortcut{border:1px solid var(--line);border-radius:6px;padding:5px 10px;color:var(--text);background:var(--surface);font-family:inherit;font-size:11px;font-weight:600;cursor:pointer;letter-spacing:normal}
+.vf-campus-shortcut:disabled{opacity:.5;cursor:not-allowed}
+.vf-campus-tools{display:grid;gap:9px;padding:10px;background:#182a3e;color:#e2edf7;border-top:1px solid #46617c}
+.vf-campus-tools label{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px}
+.vf-campus-tools select{padding:7px;border-radius:5px;border:1px solid #59728b}
+.vf-campus-tools p{font-size:11px;margin:0;color:#d0dce8;line-height:1.5}
+.vf-campus-metrics{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:12px}
+.vf-campus-source{padding:8px 14px;border-top:1px solid var(--line);font-size:11px;color:var(--muted)}
+.vf-campus-source summary{cursor:pointer;font-weight:700;color:var(--text)}
+.vf-campus-source div{padding:10px 0 0;line-height:1.6}
+.vf-campus-source a{color:var(--text);text-decoration:underline}
+
+.vf-campus-reference{display:block;width:min(100%,420px);max-height:260px;object-fit:contain;border-radius:7px;margin-bottom:10px}

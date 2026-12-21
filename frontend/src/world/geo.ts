@@ -1,3 +1,4 @@
+import { MUST_CAMPUS, MUST_LOCATION_ID } from './mustCampus';
 /**
  * Geospatial helpers for the unlimited Bloodlink flight world.
  *
@@ -55,6 +56,7 @@ export const LOCATION_PRESETS: readonly LocationPreset[] = [
     kind: 'highlands',
     description: 'Rolling highlands, scattered woodland, farmland and rural settlements.',
   },
+  { id: MUST_LOCATION_ID, name: 'MUST Clinic · Ndata Campus', country: 'Malawi', ...MUST_CAMPUS.origin, kind: 'highlands', description: 'Mapped campus roads and buildings, Copernicus elevation; virtual medical training pads.' },
   {
     id: 'zomba',
     name: 'Zomba Plateau',
@@ -268,3 +270,4 @@ export const ORIGIN_REBASE_M = 1024;
 export function shouldRebaseOrigin(origin: { x: number; z: number }, position: { x: number; z: number }): boolean {
   return Math.hypot(position.x - origin.x, position.z - origin.z) >= ORIGIN_REBASE_M;
 }
+

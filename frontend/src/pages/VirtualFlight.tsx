@@ -15,6 +15,9 @@ import {cleanVisualEdits,type VisualEdits} from '../garage/visualEdits';
 import {DEFAULT_LOCATION_ID,LOCATION_PRESETS,REGION_KIND_LABEL,formatCoordinate,formatDistance,locationById,locationByCoords,type LocationPreset,type RegionKind} from '../world/geo';
 import {DEFAULT_TIME_HOURS,WEATHER_LABEL,WEATHER_ORDER,WEATHER_PRESETS,sampleWeather,weatherPreset,type WeatherPresetId} from '../world/weather';
 import type {EnvironmentSettings,EnvironmentStats} from '../world/environment';
+import {MUST_LOCATION_ID,MUST_CLINIC,MUST_ARRIVAL,MUST_CRUISE_HEIGHT,MUST_REFERENCE_PAGE,MUST_REFERENCE_PHOTO,MUST_CAMPUS} from '../world/mustCampus';
+
+const MUST_HOME_CAMERA:Camera={yaw:-1.3,pitch:.25,zoom:1.18};
 
 type PairSession = { pair_id: string; expires_in_seconds: number; connect_url: string; qr_svg_data: string };
 type PairStatus = PhoneStatus;
@@ -49,6 +52,10 @@ export function VirtualFlightPage(){
   const missingCore=serviceOpen||!serviceClosed||['frame','arms','esc','motors','propellers','battery','controller','landing','carrier'].some(id=>!garage.parts[id as PartId].installed)||Object.entries(garage.visualEdits).some(([id,e])=>!e.installed&&/^(frame|arms|esc|motors|propellers|battery|controller|landing|carrier):/.test(id));
   useEffect(()=>{if(missingCore)flight.reset();},[missingCore]);
   const [camera,setCamera]=useState<Camera>(FLIGHT_HOME_CAMERA);
+  const [campusOverview,setCampusOverview]=useState(false);
+  const [referenceExpanded,setReferenceExpanded]=useState(false);
+  const [referenceFailed,setReferenceFailed]=useState(false);
+  const [cargo,setCargo]=useState('Blood products (training)');
   const [onboardView,setOnboardView]=useState<'orbit'|'front'|'down'>('orbit');
   const [onboardFov,setOnboardFov]=useState(70);
   const [onboardAngle,setOnboardAngle]=useState(0);
@@ -75,10 +82,12 @@ export function VirtualFlightPage(){
   useEffect(()=>{setWorldStats(null);},[location.lat,location.lng,location.kind]);
   // Weather supplies the base wind, drifting direction and gust amplitude used by the shared flight physics.
   const applyPresetLocation=(id:string)=>{
+    if(flight.getState().phase!=='OFF'||flight.getState().armed)return;
+    flight.reset();setCampusOverview(false);setOnboardView('orbit');setCamera(id===MUST_LOCATION_ID?MUST_HOME_CAMERA:FLIGHT_HOME_CAMERA);setWorldOn(true);
     if(id==='custom'){setLocation(locationByCoords(parseFloat(customLat)||0,parseFloat(customLng)||0,customKind));return;}
-    const next=locationById(id);setLocation(next);setCustomLat(next.lat.toFixed(4));setCustomLng(next.lng.toFixed(4));setCustomKind(next.kind);
+    const next=locationById(id);setLocation(next);setCustomLat(next.lat.toFixed(6));setCustomLng(next.lng.toFixed(6));setCustomKind(next.kind);
   };
-  const applyCustomLocation=()=>setLocation(locationByCoords(parseFloat(customLat)||0,parseFloat(customLng)||0,customKind));
+  const applyCustomLocation=()=>applyPresetLocation('custom');
   const lastPublish=useRef(0);
   const lastIdle=useRef('');
   const [throttle,setThrottle]=useState(50);
@@ -95,6 +104,7 @@ export function VirtualFlightPage(){
   const held=useRef(new Set<string>());
   const changeMode=(next:typeof mode)=>{
     if(next===modeRef.current)return;
+    flight.cancelMedicalDelivery('Control source changed');
     if(modeRef.current==='controller')controller.disable('Control source changed. Controlled stop/landing.');
     if(modeRef.current==='mobile')disablePhone('Control source changed. Re-enable phone control.');
     if(next!=='computer'){
@@ -172,7 +182,7 @@ export function VirtualFlightPage(){
   const disconnectPhone=async()=>{disablePhone('Phone disconnected. Pair again.');const old=pairRef.current;pairRef.current=null;rememberDesktop('flight',null);setPair(null);setLinkMetric(null);remoteRef.current=null;setRemote(null);if(old)try{await api('/mobile-pairing/'+old.pair_id,{method:'DELETE'});}catch{setError('Could not revoke old session; remote control is disabled locally.');}};
   const pairPhone=async()=>{setBusy(true);setError('');try{await disconnectPhone();const s=await apiPost<PairSession>('/mobile-pairing/create',{purpose:'flight'});pairRef.current=s;rememberDesktop('flight',s);setPair(s);}catch{setError('Could not create phone pairing.');}finally{setBusy(false);}};
   const enablePhone=()=>{phoneSession.current.enable(remoteRef.current,remoteAt.current,performance.now(),flight,missingCore);syncPhone();};
-  const release=()=>{if(modeRef.current==='mobile')disablePhone('Controls released. Re-enable after motors stop.');if(modeRef.current==='controller')controller.disable('Controls released. Controlled stop/landing.');held.current.clear();setKeys([]);flight.releaseInputs();};
+  const release=()=>{flight.cancelMedicalDelivery('Controls released');if(modeRef.current==='mobile')disablePhone('Controls released. Re-enable after motors stop.');if(modeRef.current==='controller')controller.disable('Controls released. Controlled stop/landing.');held.current.clear();setKeys([]);flight.releaseInputs();};
   const hold=(key:string,on:boolean)=>{if(on)held.current.add(key);else held.current.delete(key);setKeys([...held.current]);};
   const refreshGarage=()=>{if(modeRef.current==='mobile')disablePhone('Garage refreshed. Re-enable control.');if(modeRef.current==='controller')controller.disable('Garage assembly refreshed. Re-enable control.');flight.reset();setGarage(loadGarageAssembly());};
   const resetFlight=()=>{release();flight.reset();setManualMotors(false);setThrottle(50);setMotorRpm([1400,1400,1400,1400,1400,1400]);pushSnapshot();};
@@ -181,15 +191,23 @@ export function VirtualFlightPage(){
   const changeMotor=(index:number,value:number)=>{setMotorRpm(old=>old.map((n,j)=>j===index?value:n));flight.setMotorTestTarget(index,value);pushSnapshot();};
   const act=(fn:()=>boolean)=>{fn();pushSnapshot();};
   const phase=snap.phase;
+  const campus=location.id===MUST_LOCATION_ID;
+  const mission=snap.medicalMission;
+  const activeMission=!!mission&&['climb','transit','landing'].includes(mission.stage);
+  const locationLocked=phase!=='OFF'||snap.armed;
+  const missionDistance=Math.hypot(snap.xM-MUST_ARRIVAL.x,snap.zM-MUST_ARRIVAL.z);
+  const toggleCampusOverview=()=>{setOnboardView('orbit');setCampusOverview(!campusOverview);setCamera(campusOverview?MUST_HOME_CAMERA:{yaw:.20,pitch:.87,zoom:1});};
+  const startCampusDelivery=()=>{if(!campus||missingCore||mode!=='computer'||!worldOn||held.current.size||throttleRef.current!==50)return;act(()=>flight.requestMedicalDelivery(MUST_ARRIVAL,MUST_CRUISE_HEIGHT,cargo));};
+
   const running=phase==='READY'||phase==='FLYING';
   const startLabel=phase==='OFF'?'START MOTORS':phase==='READY'?'STOP MOTORS':phase==='FLYING'||phase==='LANDING'?'STOP · LAND':'IN SEQUENCE';
   const startAction=()=>{if(phase==='OFF'&&(missingCore||(mode==='computer'&&!snap.armed)||(mode==='controller'&&!controller.canStart)||(mode==='mobile'&&!phoneUi.active)))return;if(phase==='OFF')act(()=>flight.start());else if(phase==='READY'||phase==='FLYING'||phase==='LANDING'){if(mode==='mobile')disablePhone('Desktop stop. Re-enable after motors stop.');act(()=>flight.stop());}};
   const startDisabled=(phase==='OFF'&&(missingCore||(mode==='computer'&&!snap.armed)||(mode==='controller'&&!controller.canStart)||(mode==='mobile'&&!phoneUi.active)))||!(phase==='OFF'||phase==='READY'||phase==='FLYING'||phase==='LANDING');
   return <main className="virtual-flight">
     <section className="vf-stage">
-      <div className="vf-stage-top"><span>Penrose BloodlinkMw · 3D ENGINEERED MODEL</span><span>{garage.linked?'GARAGE ASSEMBLY LINKED':'STANDARD GARAGE ASSEMBLY'} · {snap.phaseLabel.toUpperCase()} · SIMULATION</span></div>
+      <div className="vf-stage-top"><span>Penrose BloodlinkMw · 3D ENGINEERED MODEL</span><span>{garage.linked?'GARAGE ASSEMBLY LINKED':'STANDARD GARAGE ASSEMBLY'} · {snap.phaseLabel.toUpperCase()} · SIMULATION</span>{!campus&&<button className="vf-campus-shortcut" disabled={locationLocked} onClick={()=>applyPresetLocation(MUST_LOCATION_ID)}>Fly at MUST Clinic</button>}{campus&&<button className="vf-campus-shortcut" onClick={toggleCampusOverview}>{campusOverview?'Aircraft view':'Campus overview'}</button>}</div>
       <div className="vf-model">
-        <Garage3D parts={garage.parts} visualEdits={garage.visualEdits} camera={camera} setCamera={setCamera} selected={null} onSelect={(_id:PartId)=>{}} explode={0} cutaway={false} isolate={null} hidden={[]} wireframe={false} drawers={drawers} onDrawersChange={setDrawers} access={access} onAccessChange={setAccess} serviceLocked={phase!=='OFF'} onServiceClosedChange={setServiceClosed} flightBound onboardView={onboardView} onboardFov={onboardFov} onboardAngle={onboardAngle} onResetView={()=>setOnboardView('orbit')} onSceneTimeChange={setTimeHours} environment={environment} onWorldStats={setWorldStats} flightControls={<>
+        <Garage3D parts={garage.parts} visualEdits={garage.visualEdits} camera={camera} setCamera={setCamera} selected={null} onSelect={(_id:PartId)=>{}} explode={0} cutaway={false} isolate={null} hidden={[]} wireframe={false} drawers={drawers} onDrawersChange={setDrawers} access={access} onAccessChange={setAccess} serviceLocked={phase!=='OFF'} onServiceClosedChange={setServiceClosed} flightBound campusOverview={campusOverview} onboardView={onboardView} onboardFov={onboardFov} onboardAngle={onboardAngle} onResetView={()=>{setOnboardView('orbit');setCampusOverview(false);if(campus)setCamera(MUST_HOME_CAMERA);}} onSceneTimeChange={setTimeHours} environment={environment} onWorldStats={setWorldStats} flightControls={<>
           <div className="garage-flight-status"><strong>Flight controller · {mode==='computer'?'Keyboard / touch':mode==='mobile'?'Phone':'Gamepad'}</strong><span>{snap.phaseLabel} · {snap.altitudeM.toFixed(1)} m · {snap.speedMS.toFixed(1)} m/s · {snap.headingDeg.toFixed(0)}°</span></div>
           <div className="garage-flight-actions"><button disabled={phase!=='OFF'||missingCore||mode!=='computer'} onClick={()=>act(()=>snap.armed?flight.disarm():flight.arm())}>{snap.armed?'Disarm':'Arm'}</button><button className={phase==='OFF'?'flight-primary':''} disabled={startDisabled} onClick={startAction}>{startLabel}</button><button disabled={phase!=='READY'||snap.manualMotors||missingCore||(mode==='controller'&&!controller.status.active)||(mode==='mobile'&&!phoneUi.active)} onClick={()=>act(()=>flight.requestTakeoff())}>Take off</button><button disabled={phase!=='FLYING'||mode==='mobile'} onClick={()=>act(()=>flight.hover())}>Hover</button><button disabled={phase!=='FLYING'||mode==='mobile'} onClick={()=>act(()=>flight.cruise())}>Cruise</button><button disabled={phase!=='FLYING'} onClick={()=>{if(mode==='mobile')disablePhone('Desktop landing. Re-enable after motors stop.');act(()=>flight.requestLanding());}}>Land</button><button className="flight-emergency" disabled={phase==='OFF'} onClick={emergency}>Emergency stop</button><button onClick={resetFlight}>Reset</button><button onClick={release}>Release controls</button></div>
           {mode==='computer'&&<><div className="garage-flight-actions garage-flight-directions" aria-label="Virtual flight directions">{([['w','Forward'],['s','Reverse'],['a','Left'],['d','Right'],['e','Climb'],['q','Descend'],['arrowleft','Yaw left'],['arrowright','Yaw right']] as const).map(([key,label])=><button key={key} disabled={phase!=='FLYING'} onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);hold(key,true)}} onPointerUp={()=>hold(key,false)} onPointerCancel={()=>hold(key,false)} onLostPointerCapture={()=>hold(key,false)} onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();hold(key,true)}}} onKeyUp={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();hold(key,false)}}} onBlur={()=>hold(key,false)}>{label}</button>)}</div><label className="flight-collective">Collective <b>{throttle}%</b><input type="range" min="0" max="100" value={throttle} disabled={!running} onChange={e=>setThrottle(Number(e.target.value))}/></label></>}
@@ -197,24 +215,31 @@ export function VirtualFlightPage(){
           <label>Camera view<select value={onboardView} onChange={e=>setOnboardView(e.target.value as typeof onboardView)}><option value="orbit">External</option><option value="front">Forward live</option><option value="down">Downward live</option></select></label>
           <label>Camera field of view {onboardFov}°<input type="range" min="45" max="110" disabled={onboardView==='orbit'} value={onboardFov} onChange={e=>setOnboardFov(+e.target.value)}/></label>
           <label>Camera viewing angle {onboardAngle}°<input type="range" min="-25" max="25" disabled={onboardView==='orbit'} value={onboardAngle} onChange={e=>setOnboardAngle(+e.target.value)}/></label>
-          <label className="vf-world-toggle"><input type="checkbox" checked={worldOn} onChange={e=>setWorldOn(e.target.checked)}/> Geospatial world &amp; daylight</label>
+          <label className="vf-world-toggle"><input type="checkbox" checked={worldOn} disabled={activeMission} onChange={e=>{setWorldOn(e.target.checked);if(!e.target.checked)setCampusOverview(false);}}/> Geospatial world &amp; daylight</label>
 </div>
 <div className="vf-world-controls" aria-label="World, weather and daylight controls">
-          <label>Location<select aria-label="World location" value={LOCATION_PRESETS.some(p=>p.id===location.id)?location.id:'custom'} onChange={e=>applyPresetLocation(e.target.value)}>{LOCATION_PRESETS.map(p=><option key={p.id} value={p.id}>{p.name} · {p.country}</option>)}<option value="custom">Custom coordinates</option></select></label>
+          <label>Location<select aria-label="World location" disabled={locationLocked} value={LOCATION_PRESETS.some(p=>p.id===location.id)?location.id:'custom'} onChange={e=>applyPresetLocation(e.target.value)}>{LOCATION_PRESETS.map(p=><option key={p.id} value={p.id}>{p.name} · {p.country}</option>)}<option value="custom">Custom coordinates</option></select></label>
           <label>Weather<select aria-label="Weather preset" value={weatherId} onChange={e=>setWeatherId(e.target.value as WeatherPresetId)}>{WEATHER_ORDER.map(id=><option key={id} value={id}>{WEATHER_LABEL[id] ?? WEATHER_PRESETS[id].label}</option>)}</select></label>
           <label>Latitude (deg)<input type="number" min="-85" max="85" step="0.0001" value={customLat} onChange={e=>setCustomLat(e.target.value)}/></label>
           <label>Longitude (deg)<input type="number" min="-180" max="180" step="0.0001" value={customLng} onChange={e=>setCustomLng(e.target.value)}/></label>
           <label>Region type<select aria-label="Region type" value={customKind} onChange={e=>setCustomKind(e.target.value as RegionKind)}>{(Object.keys(REGION_KIND_LABEL) as RegionKind[]).map(kind=><option key={kind} value={kind}>{REGION_KIND_LABEL[kind]}</option>)}</select></label>
-          <button type="button" onClick={applyCustomLocation}>Fly at coordinates</button>
+          <button type="button" disabled={locationLocked} onClick={applyCustomLocation}>Fly at coordinates</button>
           <label>Time of day <b>{timeHours.toFixed(1)} h</b><input aria-label="Time of day" type="range" min="0" max="24" step="0.25" value={timeHours} onChange={e=>setTimeHours(+e.target.value)}/></label>
           <div className="vf-world-presets"><button type="button" onClick={()=>{setTimeHours(DEFAULT_TIME_HOURS);setWeatherId('clear');}}>Bright midday</button><button type="button" onClick={()=>setTimeHours(20.5)}>Dusk</button><button type="button" onClick={()=>setTimeHours(1)}>Night</button></div>
         </div>
         </details>
+        {campus&&<details className="vf-flight-settings vf-campus-mission" open={activeMission||mission?.stage==='arrived'||undefined}><summary>MUST Clinic medical delivery · {mission?mission.stage.toUpperCase():'training'}</summary>
+          <div className="vf-campus-tools"><label>Simulated cargo<select aria-label="Medical cargo" value={cargo} disabled={activeMission} onChange={e=>setCargo(e.target.value)}><option>Blood products (training)</option><option>Laboratory specimen (training)</option><option>Medical supplies (training)</option></select></label>
+          <div className="vf-campus-metrics"><span>Payload <b>{snap.payloadKg.toFixed(1)} kg</b></span><span>To clinic pad <b>{missionDistance.toFixed(0)} m</b></span><span>Stage <b>{mission?.stage??'Ready to prepare'}</b></span></div>
+          <div className="garage-flight-actions"><button className="flight-primary" disabled={phase!=='READY'||missingCore||snap.manualMotors||mode!=='computer'||!worldOn||activeMission||Math.hypot(snap.xM,snap.zM)>4||snap.payloadKg<=0||snap.batteryPct<25||throttle!==50} onClick={startCampusDelivery}>Launch training delivery</button><button disabled={!activeMission} onClick={()=>act(()=>flight.cancelMedicalDelivery())}>Abort delivery</button><button disabled={mission?.stage!=='arrived'||!['READY','OFF'].includes(phase)} onClick={()=>act(()=>flight.completeMedicalHandover())}>Confirm simulated handover</button></div>
+          <p>Arm and start motors at the virtual departure pad, then launch. The aircraft climbs, cruises, aligns and lands using the existing motor physics. Manual input overrides the mission. No real medical shipment or approved landing site.</p>
+          {mission?.reason&&<p role="status">{mission.reason}</p>}</div></details>}
         <span className="garage-flight-help" role="status">{snap.message}</span>
         </>} />
       </div>
       <div className="vf-model-caption"><span>{garage.linked?'Loaded from Garage session assembly':'Using the standard Garage Penrose BloodlinkMw assembly'} · {worldOn?'Streaming geospatial terrain, vegetation, settlements and daylight':'Studio view'} · 1 m = 4.39 scene units</span><button onClick={refreshGarage}>Refresh Garage assembly</button></div>
       <div className="vf-world-bar" aria-live="off"><span><b>{location.name}</b> · {location.description}</span><span>{worldStats?`Position ${formatCoordinate(worldStats.geo)} · flown ${formatDistance(Math.hypot(snap.xM,snap.zM))} · last origin rebase ${formatDistance(Math.hypot(worldStats.originX,worldStats.originZ))} from start`:`Position ${formatCoordinate(location)}`}</span><span>{worldStats?`Terrain ${worldStats.groundM.toFixed(1)} m · ${worldStats.chunksLoaded} chunks loaded / ${worldStats.chunksPending} pending · ${worldStats.trees} trees · ${worldStats.buildings} buildings · last chunk ${worldStats.lastChunkMs.toFixed(1)} ms`:'Building terrain chunks…'}</span><span>Wind {snap.windMS.toFixed(1)} m/s + gusts {snap.windGustMS.toFixed(1)} m/s @ {snap.windDeg}°</span></div>
+      {campus&&<details className="vf-campus-source" onToggle={e=>setReferenceExpanded(e.currentTarget.open)}><summary>MUST Clinic reference &amp; terrain sources</summary><div>{referenceExpanded&&!referenceFailed&&<img className="vf-campus-reference" src={MUST_REFERENCE_PHOTO} alt="MUST official campus clinic reference photograph" referrerPolicy="no-referrer" onError={()=>setReferenceFailed(true)}/>} {referenceFailed&&<p>The university image server is not responding. Use the official clinic page below.</p>}<a href={MUST_REFERENCE_PHOTO} target="_blank" rel="noreferrer">View official building photograph</a> · <a href={MUST_REFERENCE_PAGE} target="_blank" rel="noreferrer">MUST campus clinic</a><p>Clinic: {MUST_CLINIC.lat.toFixed(5)}°, {MUST_CLINIC.lng.toFixed(5)}°. Actual mapped outline, {MUST_CAMPUS.buildings.length} surrounding building records and {MUST_CAMPUS.roads.length} road records from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors (ODbL)</a>. Terrain: <a href="https://open-meteo.com/en/docs/elevation-api" target="_blank" rel="noreferrer">Copernicus DEM GLO-90 via Open-Meteo (CC BY 4.0)</a>, sampled at 140 m and interpolated. Facade, heights and road widths estimated; training pads are virtual overlays. Outside the mapped area, procedural landscape resumes.</p></div></details>}
       <div className="vf-hud"><div><small>HEIGHT AGL</small><b>{snap.altitudeM.toFixed(1)} <em>m</em></b></div><div><small>GROUND SPEED</small><b>{snap.speedMS.toFixed(1)} <em>m/s</em></b></div><div><small>HEADING</small><b>{snap.headingDeg.toFixed(0)}<em>°</em></b></div><div><small>PITCH / ROLL</small><b>{snap.pitchDeg.toFixed(0)}° / {snap.rollDeg.toFixed(0)}°</b></div><div><small>VERTICAL RATE</small><b>{snap.climbRateMS.toFixed(1)} <em>m/s</em></b></div><div><small>COLLECTIVE</small><b>{snap.manualMotors?'MANUAL':Math.round(snap.inputs.collective*100)}<em>{snap.manualMotors?'':'%'}</em></b></div></div>
     </section>
     <div className="vf-layout">

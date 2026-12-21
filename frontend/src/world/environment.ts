@@ -15,6 +15,8 @@ import {
 import {
   sampleWeather, skyPalette, sunDirection, weatherPreset, type WeatherPresetId,
 } from './weather';
+import { campusCoverage, campusClearOfStructures } from './mustCampus';
+import { campusChunkMesh } from './mustCampusMeshes';
 import { ORIGIN_REBASE_M, localToGeo, type GeoPoint, type RegionKind } from './geo';
 
 export const WORLD_CHUNK_RADIUS = 3;
@@ -63,6 +65,7 @@ interface ChunkRecord {
   instanced: THREE.InstancedMesh[];
   trees: number;
   buildings: number;
+  campusMesh?: THREE.Mesh;
 }
 
 interface CloudField {
@@ -364,11 +367,11 @@ export class WorldEnvironment {
   }
 
   groundHeightM(xM: number, zM: number): number {
-    return this.profile ? Math.max(WATER_LEVEL_M, terrainHeightAt(this.profile, xM, zM)) : 0;
+    return this.profile ? (this.profile.campus && campusCoverage(xM,zM) ? terrainHeightAt(this.profile,xM,zM) : Math.max(WATER_LEVEL_M, terrainHeightAt(this.profile, xM, zM))) : 0;
   }
 
   private profileKeyFor(settings: EnvironmentSettings): string {
-    return `${settings.lat.toFixed(4)},${settings.lng.toFixed(4)},${settings.kind}`;
+    return `${settings.locationId},${settings.lat.toFixed(6)},${settings.lng.toFixed(4)},${settings.kind}`;
   }
 
   deactivate(): void {
@@ -398,7 +401,7 @@ export class WorldEnvironment {
     const key = this.profileKeyFor(settings);
     if (key !== this.profileKey) {
       this.profileKey = key;
-      this.profile = createRegionProfile({ lat: settings.lat, lng: settings.lng, kind: settings.kind });
+      this.profile = createRegionProfile({ id:settings.locationId, lat: settings.lat, lng: settings.lng, kind: settings.kind });
       this.clearChunks();
       this.origin = { x: xM, z: zM };
     }
@@ -686,7 +689,7 @@ export class WorldEnvironment {
     group.add(terrain);
     // Water belongs only to loaded chunks that actually contain submerged terrain.
     // A single world-wide water plane otherwise fills unloaded land with false ocean.
-    if (samples.some(sample => sample.water)) {
+    if (!profile.campus && samples.some(sample => sample.water)) {
       const water = new THREE.Mesh(this.waterGeometry, this.waterMaterial);
       water.name = 'Chunk water surface';
       water.rotation.x = -Math.PI / 2;
@@ -721,7 +724,8 @@ export class WorldEnvironment {
         const wz = startZ + lz;
         if (Math.hypot(wx, wz) < LAUNCH_CLEARING_M || slopeAt(profile, wx, wz, 6) > 0.78) continue;
         const ground = terrainHeightAt(profile, wx, wz);
-        if (ground <= WATER_LEVEL_M) continue;
+        if ((!profile.campus||!campusCoverage(wx,wz)) && ground <= WATER_LEVEL_M) continue;
+        if(profile.campus&&campusCoverage(wx,wz)&&!campusClearOfStructures(wx,wz,5))continue;
         const conifer = (sample.biome === 'forest' || sample.biome === 'highland' || sample.biome === 'rock') && h4 < 0.34;
         const acacia = !conifer && (sample.moisture < 0.48 || sample.biome === 'grassland') && h4 > 0.55;
         const trunkH = (conifer ? 4.6 : 2.4) + h4 * (conifer ? 6.2 : 4.2);
@@ -765,9 +769,11 @@ export class WorldEnvironment {
         if (h3 > (sample.buildingDensity - 0.28) * 1.5) continue;
         const wx = startX + lx;
         const wz = startZ + lz;
+        if(profile.campus&&campusCoverage(wx,wz))continue;
         if (Math.hypot(wx, wz) < LAUNCH_CLEARING_M || slopeAt(profile, wx, wz, 5) > 0.34) continue;
         const ground = terrainHeightAt(profile, wx, wz);
-        if (ground <= WATER_LEVEL_M) continue;
+        if ((!profile.campus||!campusCoverage(wx,wz)) && ground <= WATER_LEVEL_M) continue;
+        if(profile.campus&&campusCoverage(wx,wz)&&!campusClearOfStructures(wx,wz,5))continue;
         const width = 4.2 + h1 * 4.8;
         const depth = 3.8 + h2 * 3.6;
         const wallH = 2.5 + h3 * 2.5;
@@ -820,7 +826,10 @@ export class WorldEnvironment {
     group.position.set(startX - this.origin.x, 0, startZ - this.origin.z);
     this.group.add(group);
     this.lastChunkMs = performance.now() - started;
+    const campus=profile.campus?campusChunkMesh(profile,startX,startZ):null;
+    if(campus?.mesh)group.add(campus.mesh);
     return {
+      campusMesh:campus?.mesh??undefined,
       key: `${cx},${cz}`,
       cx,
       cz,
@@ -828,13 +837,14 @@ export class WorldEnvironment {
       terrain,
       instanced,
       trees: trunkMatrices.length,
-      buildings,
+      buildings:buildings+(campus?.buildings??0),
     };
   }
 
   private disposeChunk(record: ChunkRecord): void {
     this.group.remove(record.group);
     record.terrain.geometry.dispose();
+    if(record.campusMesh){record.campusMesh.geometry.dispose();(record.campusMesh.material as THREE.Material).dispose();}
     for (const mesh of record.instanced) mesh.dispose();
     record.group.clear();
   }

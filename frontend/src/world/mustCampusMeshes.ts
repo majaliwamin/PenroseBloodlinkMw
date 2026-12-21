@@ -1,0 +1,85 @@
+import * as THREE from 'three';
+import { CAMPUS_BUILDINGS, CAMPUS_ROADS, MUST_CLINIC, MUST_ARRIVAL, MUST_PAD_RADIUS } from './mustCampus';
+import { CHUNK_SIZE_M, terrainHeightAt, type RegionProfile } from './terrain';
+
+type P = [number,number,number];
+/** A single batched vertex-coloured mesh for all map objects owned by a terrain chunk. */
+export function campusChunkMesh(profile:RegionProfile,startX:number,startZ:number):{mesh:THREE.Mesh|null;buildings:number}{
+  const size=CHUNK_SIZE_M,endX=startX+size,endZ=startZ+size;
+  const owns=(x:number,z:number)=>x>=startX&&x<endX&&z>=startZ&&z<endZ;
+  const ground=(x:number,z:number)=>terrainHeightAt(profile,x,z);
+  const vertices:number[]=[],colors:number[]=[];
+  const color=new THREE.Color();
+  const tri=(a:P,b:P,c:P,shade:string)=>{color.set(shade);for(const p of [a,b,c]){vertices.push(p[0]-startX,p[1],p[2]-startZ);colors.push(color.r,color.g,color.b);}};
+  const quad=(a:P,b:P,c:P,d:P,shade:string)=>{tri(a,b,c,shade);tri(a,c,d,shade);};
+  // Split each mapped road segment into short ribbons conforming to the terrain.
+  // Width and paving are estimates when source tags do not specify them.
+  for(const road of CAMPUS_ROADS){
+    if(road.maxX<startX-10||road.minX>endX+10||road.maxZ<startZ-10||road.minZ>endZ+10)continue;
+    const shade=/path|footway|track|steps/.test(road.kind)||/dirt|earth|gravel|unpaved/.test(road.surface)?'#af9473':'#676b69';
+    for(let i=1;i<road.points.length;i++){
+      const a=road.points[i-1],b=road.points[i],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
+      if(len<.01)continue;
+      const nx=-dz/len*road.width/2,nz=dx/len*road.width/2,segments=Math.ceil(len/2.5);
+      for(let j=0;j<segments;j++){
+        const t=j/segments,u=(j+1)/segments,x=a[0]+dx*t,z=a[1]+dz*t,xx=a[0]+dx*u,zz=a[1]+dz*u;
+        if(!owns((x+xx)/2,(z+zz)/2))continue;
+        const drape=(x:number,z:number):P=>[x,ground(x,z)+.2,z];
+        quad(drape(x+nx,z+nz),drape(xx+nx,zz+nz),drape(xx-nx,zz-nz),drape(x-nx,z-nz),shade);
+      }
+    }
+  }
+  let buildings=0;
+  for(const b of CAMPUS_BUILDINGS){
+    const cx=(b.minX+b.maxX)/2,cz=(b.minZ+b.maxZ)/2;
+    if(!owns(cx,cz))continue;
+    const points=b.points;
+    if(points.length<3)continue;
+    const clinic=b.id===MUST_CLINIC.id;
+    const winding=points.reduce((sum,p,i)=>{const q=points[(i+1)%points.length];return sum+p[0]*q[1]-q[0]*p[1];},0)>=0?-1:1;
+    const base=Math.max(...points.map(p=>ground(p[0],p[1]))),roof=base+b.height;
+    const wall=clinic?'#cc7749':b.name?'#e4bd9e':'#aa8767';
+    for(let i=0;i<points.length;i++){
+      const a=points[i],c=points[(i+1)%points.length],dx=c[0]-a[0],dz=c[1]-a[1],length=Math.hypot(dx,dz);
+      if(length<.05)continue;
+      const along=(t:number,y:number,offset=0):P=>[a[0]+dx*t-dz/length*offset*winding,y,a[1]+dz*t+dx/length*offset*winding];
+      quad(along(0,ground(a[0],a[1])-.25),along(1,ground(c[0],c[1])-.25),along(1,roof),along(0,roof),wall);
+      if(clinic){
+        // A photo-informed facade: light horizontal floor bands, orange panels,
+        // repeated glazed windows. No fabricated survey or image texture.
+        for(const floor of [0,1,2]){
+          const h=base+floor*3.3;
+          quad(along(0,h-.05,.025),along(1,h-.05,.025),along(1,h+.38,.025),along(0,h+.38,.025),'#fff0dd');
+          const count=Math.max(1,Math.floor(length/3.1));
+          for(let w=0;w<count;w++){
+            const mid=(w+.5)/count,half=Math.min(.24/count,.65/length);
+            quad(along(mid-half,h+.85,.045),along(mid+half,h+.85,.045),along(mid+half,h+2.32,.045),along(mid-half,h+2.32,.045),'#f3eada');
+            quad(along(mid-half*.75,h+1,.06),along(mid+half*.75,h+1,.06),along(mid+half*.75,h+2.17,.06),along(mid-half*.75,h+2.17,.06),'#344953');
+          }
+        }
+        quad(along(0,roof-.38,.04),along(1,roof-.38,.04),along(1,roof,.04),along(0,roof,.04),'#fff3e7');
+      }
+    }
+    const outline=points.map(p=>new THREE.Vector2(p[0],p[1]));
+    const faces=THREE.ShapeUtils.triangulateShape(outline,[]);
+    for(const [a,c,d] of faces)tri([points[a][0],roof,points[a][1]],[points[c][0],roof,points[c][1]],[points[d][0],roof,points[d][1]],clinic?'#d8d6cb':'#756c63');
+    buildings++;
+  }
+  // Simulated training pads, distinct from the real map: rings and cross markings.
+  for(const pad of [{x:0,z:0},MUST_ARRIVAL]){
+    if(!owns(pad.x,pad.z))continue;
+    const center:P=[pad.x,ground(pad.x,pad.z)+.018,pad.z];
+    const radial=(r:number,a:number,lift=.018):P=>{const x=pad.x+r*Math.cos(a),z=pad.z+r*Math.sin(a);return [x,ground(x,z)+lift,z];};
+    for(let i=0;i<48;i++){const a=i*Math.PI/24,b=(i+1)*Math.PI/24;
+      tri(center,radial(MUST_PAD_RADIUS,a),radial(MUST_PAD_RADIUS,b),'#364b50');
+      quad(radial(4.8,a,.028),radial(5.25,a,.028),radial(5.25,b,.028),radial(4.8,b,.028),'#f2e6b8');
+    }
+    const mark=(x:number,z:number):P=>[pad.x+x,ground(pad.x+x,pad.z+z)+.032,pad.z+z];
+    for(const [x1,z1,x2,z2] of [[-1.7,-2,-1.1,2],[1.1,-2,1.7,2],[-1.1,-.3,1.1,.3]])quad(mark(x1,z1),mark(x2,z1),mark(x2,z2),mark(x1,z2),'#fff9e9');
+  }
+  if(!vertices.length)return {mesh:null,buildings};
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geometry.computeVertexNormals();geometry.computeBoundingSphere();
+  const material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.92,side:THREE.DoubleSide});
+  const mesh=new THREE.Mesh(geometry,material);mesh.name='Mapped MUST campus and virtual pads';return {mesh,buildings};
+}
