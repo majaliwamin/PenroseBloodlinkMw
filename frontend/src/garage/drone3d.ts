@@ -395,7 +395,19 @@ export function buildDrone(): DroneHandle {
 
   // Aviation lights are attached to arm and motor geometry below. Left is +Z (red), right is -Z (green).
   type FlightLightKind = keyof EvaluatedAviationLights;
-  const flightLights: {mesh: THREE.Mesh; light: THREE.PointLight | null; material: THREE.MeshStandardMaterial; kind: FlightLightKind}[] = [];
+  const flightLights: {mesh: THREE.Mesh; light: THREE.PointLight | null; material: THREE.MeshStandardMaterial; kind: FlightLightKind; glow: THREE.Sprite | null}[] = [];
+  // A shared soft radial texture makes tiny emissive navigation lamps legible
+  // without a bloom pass, extra point lights, or changes to aircraft geometry.
+  const glowSize=32, glowPixels=new Uint8Array(glowSize*glowSize*4);
+  for(let y=0;y<glowSize;y++)for(let x=0;x<glowSize;x++){
+    const r=Math.hypot((x+.5-glowSize/2)/(glowSize/2),(y+.5-glowSize/2)/(glowSize/2));
+    const i=(y*glowSize+x)*4;
+    glowPixels[i]=glowPixels[i+1]=glowPixels[i+2]=255;
+    glowPixels[i+3]=Math.round(255*Math.max(0,Math.exp(-5*r*r)-Math.exp(-5)));
+  }
+  const glowTexture=new THREE.DataTexture(glowPixels,glowSize,glowSize);
+  glowTexture.minFilter=glowTexture.magFilter=THREE.LinearFilter;glowTexture.needsUpdate=true;
+  textures.add(glowTexture);
   const addFlightLight = (parent: THREE.Object3D, kind: FlightLightKind, x: number, y: number, z: number, radius = 0.042, pointDistance?: number) => {
     const color = AVIATION_LIGHT_COLORS[kind];
     const material = new THREE.MeshStandardMaterial({ color: 0x1b1f23, emissive: color, emissiveIntensity: 0, roughness: 0.25, metalness: 0.1 });
@@ -410,7 +422,15 @@ export function buildDrone(): DroneHandle {
       light.position.set(0, -(radius + 0.04), 0);
       mesh.add(light);
     }
-    flightLights.push({ mesh, light, material, kind });
+    let glow:THREE.Sprite|null=null;
+    if(kind==='left'||kind==='right'){
+      const glowMaterial=new THREE.SpriteMaterial({map:glowTexture,color,transparent:true,depthWrite:false,toneMapped:false,opacity:0});
+      glow=new THREE.Sprite(glowMaterial);
+      glow.name='navigation-glow';glow.scale.setScalar(radius*11);glow.visible=false;
+      mesh.add(glow);
+    }
+    allMats.add(material);
+    flightLights.push({ mesh, light, material, kind, glow });
     return mesh;
   };
 
@@ -1371,7 +1391,12 @@ export function buildDrone(): DroneHandle {
     setFlightLights(state){for(const item of flightLights){
       const level=Math.max(0,Math.min(1.25,Number(state[item.kind])||0));
       const night=Boolean(state.night);
-      item.material.emissiveIntensity=level>0?(night?1.4+level*3:1.2+level*2):0;
+      const nav=item.kind==='left'||item.kind==='right';
+      item.material.emissiveIntensity=level>0?(nav?(night?3+level*7:2+level*5):(night?1.4+level*3:1.2+level*2)):0;
+      if(item.glow){
+        item.glow.visible=level>0;
+        item.glow.material.opacity=(night?.95:.8)*Math.min(1,level);
+      }
       item.material.toneMapped=false;
       item.material.color.setHex(level>0?AVIATION_LIGHT_COLORS[item.kind]:0x1b1f23);
       if(item.light){
@@ -1500,6 +1525,7 @@ export function buildDrone(): DroneHandle {
         if (m.map) m.map.dispose();
         m.dispose();
       }
+      for (const item of flightLights) item.glow?.material.dispose();
       for (const t of textures) t.dispose();
       root.clear();
     },

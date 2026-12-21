@@ -53,13 +53,18 @@ describe('Shared 3D concept assembly integrity',()=>{
   const on={left:1,right:1,front:1,rear:1,beacon:0,strobe:0,underMotor:1};
   h.setFlightLights({...on,night:false});
   for(const lamp of underLights)expect(lamp.intensity).toBeGreaterThan(0);
-  for(const m of by('left'))expect((m.material as THREE.MeshStandardMaterial).emissiveIntensity).toBeGreaterThan(0);
+  for(const m of by('left')){
+   expect((m.material as THREE.MeshStandardMaterial).emissiveIntensity).toBeGreaterThan(5);
+   const glow=m.children.find(c=>c instanceof THREE.Sprite) as THREE.Sprite;
+   expect(glow.visible).toBe(true);expect(glow.material.opacity).toBeGreaterThan(.7);
+  }
   h.setFlightLights({left:0,right:0,front:0,rear:0,beacon:1,strobe:0,underMotor:0,night:true});
   for(const lamp of underLights)expect(lamp.intensity).toBe(0);
   expect((by('beacon')[0].material as THREE.MeshStandardMaterial).emissiveIntensity).toBeGreaterThan(0);
   h.setFlightLights({left:0,right:0,front:0,rear:0,beacon:0,strobe:0,underMotor:0});
   for(const lamp of underLights)expect(lamp.intensity).toBe(0);
   for(const l of lamps)expect((l.mesh.material as THREE.MeshStandardMaterial).emissiveIntensity).toBe(0);
+  for(const m of [...by('left'),...by('right')])expect(m.children.find(c=>c instanceof THREE.Sprite)?.visible).toBe(false);
   const relative=nose.getWorldPosition(new THREE.Vector3());h.root.rotation.y=.7;h.root.position.set(4,6,8);
   near(nose.getWorldPosition(new THREE.Vector3()),h.root.localToWorld(relative));h.dispose();
  });

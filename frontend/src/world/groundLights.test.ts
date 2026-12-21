@@ -11,9 +11,13 @@ describe('night render controls',()=>{
     expect(b.left).toBe(0);expect(b.right).toBeGreaterThan(0);
     expect(groundLightProfile(1).strength).toBeGreaterThan(groundLightProfile(4).strength);
     expect(groundLightProfile(8).strength).toBe(0);
+    expect(groundLightProfile(0).radiusM).toBeGreaterThan(1.5);
     const pool=new GroundLights(4);
     pool.update(new THREE.Vector3(1,2,3),new THREE.Vector3(4,5,6),a.left,a.right,true);
     expect(pool.left.value.toArray()).toEqual([1,2,3,a.left]);expect(pool.right.value.w).toBe(0);
+    expect(pool.gain.value).toBe(7);
+    pool.update(new THREE.Vector3(),new THREE.Vector3(),1,0,false);
+    expect(pool.gain.value).toBeGreaterThan(1);
   });
   it('does not brighten night into daylight even during storms',()=>{
     for(const weather of Object.values(WEATHER_PRESETS)){

@@ -445,7 +445,9 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       contact.position.set(handle.root.position.x, (worldActive ? groundY + 0.08 : GROUND_Y + 0.008), handle.root.position.z);
       const spread = 1 + altitudeM * 0.018;
       contact.scale.set(8.6 * spread, 6.2 * spread, 1);
-      (contact.material as THREE.MeshBasicMaterial).opacity = 1 / (1 + altitudeM * 0.22);
+      // The black contact-shadow decal must not erase the coloured light pool.
+      const lit=lighting.night&&p.flightBound?Math.max(evaluated.left,evaluated.right):0;
+      (contact.material as THREE.MeshBasicMaterial).opacity = (1-.65*lit) / (1 + altitudeM * 0.22);
 
       if (now - applied.displayAt > 300) {
         applied.displayAt = now;
