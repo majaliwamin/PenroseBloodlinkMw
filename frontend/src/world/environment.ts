@@ -15,7 +15,7 @@ import {
 import {
   sampleWeather, skyPalette, sunDirection, daylightFactor, weatherPreset, type WeatherPresetId,
 } from './weather';
-import { campusCoverage } from './mustCampus';
+import { campusCoverage,campusPadLift } from './mustCampus';
 import type { GroundLights } from './groundLights';
 import { campusChunkMesh } from './mustCampusMeshes';
 import { ORIGIN_REBASE_M, localToGeo, type GeoPoint, type RegionKind } from './geo';
@@ -357,6 +357,11 @@ export class WorldEnvironment {
 
   groundHeightM(xM: number, zM: number): number {
     return this.profile ? (this.profile.campus && campusCoverage(xM,zM) ? terrainHeightAt(this.profile,xM,zM) : Math.max(WATER_LEVEL_M, terrainHeightAt(this.profile, xM, zM))) : 0;
+  }
+
+  /** Render-only support plane: the marked campus pad is above its terrain. */
+  landingSurfaceHeightM(xM:number,zM:number,includePaint=false):number {
+    return this.groundHeightM(xM,zM)+(this.profile?.campus?campusPadLift(xM,zM,includePaint):0);
   }
 
   private profileKeyFor(settings: EnvironmentSettings): string {

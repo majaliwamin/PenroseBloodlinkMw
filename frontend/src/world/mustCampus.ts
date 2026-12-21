@@ -11,6 +11,22 @@ export const MUST_CAMPUS = data;
 export const MUST_CLINIC = data.clinic;
 export const MUST_ARRIVAL = data.arrival;
 export const MUST_PAD_RADIUS = 6;
+export const MUST_PAD_LIFT_M=.018;
+export const MUST_PAD_RING_LIFT_M=.028;
+export const MUST_PAD_MARK_LIFT_M=.032;
+/** Shared with the pad mesh: physical deck and visual paint are separate. */
+export function campusPadLift(x:number,z:number,includePaint=false):number {
+  for(const pad of [{x:0,z:0},MUST_ARRIVAL]){
+    const dx=x-pad.x,dz=z-pad.z,r=Math.hypot(dx,dz);
+    if(r>MUST_PAD_RADIUS)continue;
+    if(!includePaint)return MUST_PAD_LIFT_M;
+    if((Math.abs(dx)>=1.1&&Math.abs(dx)<=1.7&&Math.abs(dz)<=2)||(Math.abs(dx)<=1.1&&Math.abs(dz)<=.3))return MUST_PAD_MARK_LIFT_M;
+    if(r>=4.8&&r<=5.25)return MUST_PAD_RING_LIFT_M;
+    return MUST_PAD_LIFT_M;
+  }
+  return 0;
+}
+
 export const MUST_REFERENCE_PHOTO = 'https://www.must.ac.mw/imgs/hospital/img-1.jpg';
 export const MUST_REFERENCE_PAGE = 'https://www.must.ac.mw/students/health';
 export const MUST_CRUISE_HEIGHT = 28;
