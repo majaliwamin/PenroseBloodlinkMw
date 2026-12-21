@@ -90,3 +90,8 @@
 .vf-must-reference img{display:block;width:100%;max-height:205px;object-fit:cover;object-position:center;border-radius:8px;background:var(--surface,#f0f4f7)}
 @media(max-width:1000px){.vf-must-columns{grid-template-columns:repeat(2,minmax(0,1fr))}.vf-must-reference{grid-column:1/-1}.vf-must-reference img{max-width:340px}}
 @media(max-width:580px){.vf-must-columns{grid-template-columns:1fr}.vf-must-reference{grid-column:auto}.vf-must-destination>summary{align-items:flex-start;flex-direction:column}}
+
+
+.vf-must-map-toggle{margin:8px 0;border:1px solid var(--line);border-radius:7px;padding:7px 10px;background:var(--surface,#f6f8fa);color:var(--text);cursor:pointer}
+.vf-must-geo-map iframe{display:block;width:100%;min-height:250px;border:1px solid var(--line);border-radius:7px;background:#edf2ee}
+.vf-must-geo-map small{font-size:10px;line-height:1.5;color:var(--muted)}
