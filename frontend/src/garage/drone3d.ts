@@ -457,7 +457,8 @@ export function buildDrone(): DroneHandle {
     const navX = ux * 2.58, navZ = uz * 2.58;
     const sideKind: FlightLightKind = uz > 0.05 ? 'left' : 'right';
     add(unit, 'arms', rboxGeo(0.11, 0.032, 0.11, 0.012), metal, navX, 0.286, navZ, undefined, `arm-${i}-nav-light-housing`);
-    addFlightLight(unit, sideKind, navX, 0.314, navZ, 0.045);
+    addFlightLight(unit, sideKind, navX, 0.46, navZ, 0.075);
+    addFlightLight(unit, sideKind, ux * ROTOR_RADIUS, 0.10, uz * ROTOR_RADIUS, 0.095);
     if (ux < -0.05) {
       const fx = ux * 2.46 - 0.08, fz = uz * 2.46;
       add(unit, 'arms', rboxGeo(0.09, 0.026, 0.09, 0.01), metal, fx, 0.286, fz, undefined, `arm-${i}-front-light-housing`);
@@ -1367,7 +1368,9 @@ export function buildDrone(): DroneHandle {
     setFlightLights(state){for(const item of flightLights){
       const level=Math.max(0,Math.min(1.25,Number(state[item.kind])||0));
       const night=Boolean(state.night);
-      item.material.emissiveIntensity=level>0?(night?1.4+level*4.4:1.2+level*3.0):0;
+      item.material.emissiveIntensity=level>0?(night?1.4+level*3:1.2+level*2):0;
+      item.material.toneMapped=false;
+      item.material.color.setHex(level>0?AVIATION_LIGHT_COLORS[item.kind]:0x1b1f23);
       if(item.light){
         // Emissive lamps stay visible in daylight; avoid six expensive local
         // point-light shader loops for daylight terrain and aircraft surfaces.
