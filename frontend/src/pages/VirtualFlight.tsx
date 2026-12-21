@@ -71,17 +71,19 @@ export function VirtualFlightPage(){
   const [timeHours,setTimeHours]=useState(DEFAULT_TIME_HOURS);
   const [worldOn,setWorldOn]=useState(true);
   const [mustApproved,setMustApproved]=useState(false);
+  const [showMustCampusMap,setShowMustCampusMap]=useState(false);
   const [worldStats,setWorldStats]=useState<EnvironmentStats|null>(null);
   const environment:EnvironmentSettings={enabled:worldOn,locationId:location.id,label:location.name,lat:location.lat,lng:location.lng,kind:location.kind,weatherId,timeHours};
   useEffect(()=>{setWorldStats(null);},[location.lat,location.lng,location.kind]);
   // Weather supplies the base wind, drifting direction and gust amplitude used by the shared flight physics.
   const applyPresetLocation=(id:string)=>{
     setMustApproved(false);
+    setShowMustCampusMap(false);
     setOnboardView('orbit');
     if(id==='custom'){setLocation(locationByCoords(parseFloat(customLat)||0,parseFloat(customLng)||0,customKind));return;}
     const next=locationById(id);setLocation(next);setCustomLat(next.lat.toFixed(4));setCustomLng(next.lng.toFixed(4));setCustomKind(next.kind);
   };
-  const applyCustomLocation=()=>{setMustApproved(false);setLocation(locationByCoords(parseFloat(customLat)||0,parseFloat(customLng)||0,customKind));};
+  const applyCustomLocation=()=>{setMustApproved(false);setShowMustCampusMap(false);setLocation(locationByCoords(parseFloat(customLat)||0,parseFloat(customLng)||0,customKind));};
   const lastPublish=useRef(0);
   const lastIdle=useRef('');
   const [throttle,setThrottle]=useState(50);
@@ -233,6 +235,8 @@ export function VirtualFlightPage(){
               <button className="vf-primary" disabled={mustApproved||phase!=='OFF'} onClick={()=>setMustApproved(true)}>{mustApproved?'Practice approach authorised':'Authorise virtual practice approach'}</button>
               <p role="status">{mustTouchdown?'Practice touchdown confirmed within 9 m of the training target, at low ground speed. No real-world landing is certified.':mustApproach.controlledDescent?'Within practice target with low speed — operator may request controlled descent.':mustApproach.withinLandingZone?'Target area reached. Reduce speed and descent rate.':'Fly towards target; monitor distance, heading, speed and altitude.'}</p>
               <p><a href={MUST_CAMPUS_MAP_URL} target="_blank" rel="noopener noreferrer">Open actual Ndata campus map reference</a> · MUST Clinic is a separately mapped building. The map pin denotes campus vicinity, not the hospital roof or entrance.</p>
+              <button type="button" className="vf-must-map-toggle" onClick={()=>setShowMustCampusMap(v=>!v)}>{showMustCampusMap?'Hide geographical campus map':'Show geographical campus map (online)'}</button>
+              {showMustCampusMap&&<div className="vf-must-geo-map"><iframe title="OpenStreetMap of MUST campus vicinity; campus reference marker, not confirmed teaching hospital location" loading="lazy" src="https://www.openstreetmap.org/export/embed.html?bbox=35.2119%2C-15.9055%2C35.2219%2C-15.8980&layer=mapnik&marker=-15.90241%2C35.21693"/><small>OpenStreetMap — marker is campus reference only. Hospital footprint and virtual touchdown site are not geocoded.</small></div>}
             </div>
             <div className="vf-must-map">
               <h3>Illustrative local navigation — not a geographic map</h3>
