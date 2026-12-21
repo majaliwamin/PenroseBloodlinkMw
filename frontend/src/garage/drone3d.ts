@@ -133,6 +133,8 @@ export interface DroneHandle {
   object: THREE.Object3D;
   partGroups: Record<PartId, THREE.Group>;
   rotorUnits: THREE.Group[];
+  cameraLenses: readonly THREE.Object3D[];
+  setFlightLights(nav:boolean,beacon:boolean):void;
   components: readonly VisualComponent[];
   connections: readonly {id:string;from:THREE.Object3D;to:THREE.Object3D;mesh:THREE.Mesh}[];
   setVisualEdits(edits:VisualEdits):void;
@@ -706,6 +708,8 @@ export function buildDrone(): DroneHandle {
   // SENSOR SYSTEM (PartId 'sensors'): obstacle pods, downward sensors, camera, environment, probes
   // =====================================================================
   const probeGroups:THREE.Group[]=[];
+  const cameraLenses:THREE.Object3D[]=[];
+  const flightLights:{mesh:THREE.Mesh;light:THREE.PointLight;material:THREE.MeshStandardMaterial;beacon:boolean}[]=[];
   {
     const g = partGroups.sensors;
     const pod = mat('sensors', 'sensorPod');
@@ -733,6 +737,22 @@ export function buildDrone(): DroneHandle {
     add(g, 'sensors', rboxGeo(0.3, 0.26, 0.28, 0.05), pod, 0, -0.04, 0.92, undefined, 'sensors-camera-housing');
     add(g, 'sensors', cylGeo(0.085, 0.1, 0.13, 22).clone().rotateX(Math.PI / 2), mat('sensors', 'polymerDark'), 0, -0.04, 1.09, undefined, 'sensors-camera-lens-barrel');
     add(g, 'sensors', cylGeo(0.066, 0.066, 0.03, 22).clone().rotateX(Math.PI / 2), lens, 0, -0.04, 1.16, undefined, 'sensors-camera-lens');
+    // The drawers face local +Z (left); the nose is local -X.
+    const noseRotation=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),-Math.PI/2);
+    for(const o of g.children.filter(o=>/^sensors-(camera|gimbal)/.test(o.name))){
+      o.position.applyQuaternion(noseRotation);o.quaternion.premultiply(noseRotation);
+      if(o.name==='sensors-camera-lens')cameraLenses.push(o);
+    }
+    add(g,'sensors',rboxGeo(.27,.055,.25,.02),mat('sensors','frameMetal'),0,CARRIER_BOTTOM-.025,0,undefined,'sensors-down-camera-bracket');
+    add(g,'sensors',rboxGeo(.24,.15,.22,.035),pod,0,CARRIER_BOTTOM-.105,0,undefined,'sensors-down-camera-housing');
+    cameraLenses.push(add(g,'sensors',cylGeo(.058,.058,.035,24),lens,0,CARRIER_BOTTOM-.197,0,undefined,'sensors-down-camera-lens'));
+    for(const [x,z,color,beacon] of [[-0.87,-.35,0x00ff65,false],[.87,-.35,0xff2020,false],[0,-.53,0xff3030,true]] as const){
+      add(g,'sensors',rboxGeo(.16,.055,.13,.02),mat('sensors','frameMetal'),x,CARRIER_BOTTOM-.025,z,undefined,'sensors-flight-light-mount');
+      const material=new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:0});
+      const mesh=add(g,'sensors',sphereGeo(.045),material,x,CARRIER_BOTTOM-.065,z,undefined,beacon?'sensors-beacon':x<0?'sensors-nose-nav':'sensors-rear-nav');
+      const light=new THREE.PointLight(color,0,1.6,2);mesh.add(light);light.position.y=-.055;
+      flightLights.push({mesh,light,material,beacon});
+    }
     // rear environmental sensor with intake slots
     add(g, 'sensors', rboxGeo(0.22, 0.16, 0.06, 0.025), mat('sensors', 'polymer'), 0.45, 0.52, -BODY_A * BODY_Z - 0.06, undefined, 'sensors-environment');
     for (let s = 0; s < 3; s += 1) add(g, 'sensors', rboxGeo(0.14, 0.016, 0.02, 0.005), pod, 0.45, 0.49 + s * 0.03, -BODY_A * BODY_Z - 0.09, undefined, 'sensors-environment-slot');
@@ -1318,7 +1338,8 @@ export function buildDrone(): DroneHandle {
     root,
     object: root,
     partGroups,
-    rotorUnits,
+    rotorUnits,cameraLenses,
+    setFlightLights(nav,beacon){for(const item of flightLights){const on=item.beacon?beacon:nav;item.material.emissiveIntensity=on?3:0;item.light.intensity=on?1.7:0;}},
     components,connections,
     detailTarget(id){return detailObjects.get(id)??null},
     setVisualEdits(edits){visualEdits=edits;applyTransforms()},

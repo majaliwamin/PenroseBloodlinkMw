@@ -25,6 +25,20 @@ describe('Shared 3D concept assembly integrity',()=>{
    h.dispose();
   }finally{vi.unstubAllGlobals()}
  },20000);
+ it('mounts forward and downward cameras and independently toggles navigation and beacon lamps',()=>{
+  const h=buildDrone();expect(h.cameraLenses).toHaveLength(2);
+  const nose=h.cameraLenses[0],down=h.cameraLenses[1];
+  expect(nose.getWorldPosition(new THREE.Vector3()).x).toBeLessThan(-1);
+  expect(down.getWorldPosition(new THREE.Vector3()).y).toBeLessThan(-1.2);
+  const light=(name:string)=>h.root.getObjectByName(name)!.children.find(o=>o instanceof THREE.PointLight) as THREE.PointLight;
+  const green=light('sensors-nose-nav'),red=light('sensors-rear-nav'),beacon=light('sensors-beacon');
+  expect(green.getWorldPosition(new THREE.Vector3()).x).toBeLessThan(0);
+  expect(red.getWorldPosition(new THREE.Vector3()).x).toBeGreaterThan(0);
+  h.setFlightLights(true,false);expect(green.intensity).toBeGreaterThan(0);expect(red.intensity).toBeGreaterThan(0);expect(beacon.intensity).toBe(0);
+  h.setFlightLights(false,true);expect(green.intensity).toBe(0);expect(beacon.intensity).toBeGreaterThan(0);
+  const relative=nose.getWorldPosition(new THREE.Vector3());h.root.rotation.y=.7;h.root.position.set(4,6,8);
+  near(nose.getWorldPosition(new THREE.Vector3()),h.root.localToWorld(relative));h.dispose();
+ });
  it('aligns six ESCs with their arm axes and keeps mount positions radially spaced',()=>{
   const h=buildDrone();
   for(let i=0;i<6;i++){const esc=h.detailTarget('esc:station-'+(i+1))!,motor=h.detailTarget('motors:station-'+(i+1))!;
