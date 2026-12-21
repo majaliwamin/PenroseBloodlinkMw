@@ -119,8 +119,9 @@ export function evaluateAviationLights(
   if (mode === 'auto') {
     if (airborne) {
       nav = 1; beacon = beaconFlash; strobe = strobeFlash; under = settings.underMotor ? 0.85 : 0;
-    } else if (powered) {
-      nav = 0.75; beacon = beaconFlash; strobe = 0; under = settings.underMotor ? 0.35 : 0;
+    } else if (powered || settings.night) {
+      // Night preview and parked aircraft retain visible navigation lights.
+      nav = settings.night ? 1 : 0.75; beacon = beaconFlash; strobe = 0; under = settings.underMotor ? 0.35 : 0;
     }
   } else if (mode === 'flight') {
     nav = 1; beacon = beaconFlash; strobe = strobeFlash; under = settings.underMotor ? 0.9 : 0;
