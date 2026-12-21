@@ -490,8 +490,8 @@ export function buildDrone(): DroneHandle {
     }
     // Protected downward-facing light under each motor assembly.
     const mx = ux * ROTOR_RADIUS, mz = uz * ROTOR_RADIUS;
-    add(unit, 'arms', cylGeo(0.068, 0.078, 0.024, 16), metal, mx, 0.19, mz, undefined, `arm-${i}-under-light-housing`);
-    addFlightLight(unit, 'underMotor', mx, 0.164, mz, 0.043, 5.5);
+    add(unit, 'arms', cylGeo(0.068, 0.078, 0.014, 16), metal, mx, 0.185, mz, undefined, `arm-${i}-under-light-housing`);
+    const underLens=addFlightLight(unit, 'underMotor', mx, 0.175, mz, 0.043, 5.5);underLens.geometry=underLens.geometry.clone();underLens.geometry.scale(1,.12,1);
     // Rebase geometry onto the individual arm pivot so station edits do not orbit the aircraft centre.
     for(const child of unit.children) child.position.sub(unit.userData.base);
   }
@@ -792,8 +792,8 @@ export function buildDrone(): DroneHandle {
     add(g,'sensors',rboxGeo(.24,.15,.22,.035),pod,0,CARRIER_BOTTOM-.105,0,undefined,'sensors-down-camera-housing');
     cameraLenses.push(add(g,'sensors',cylGeo(.058,.058,.035,24),lens,0,CARRIER_BOTTOM-.197,0,undefined,'sensors-down-camera-lens'));
     // Two dedicated alternating navigation lamps beneath the central carrier.
-    addFlightLight(g,'left',0,CARRIER_BOTTOM-.075,.42,.052).userData.bellyLight='left';
-    addFlightLight(g,'right',0,CARRIER_BOTTOM-.075,-.42,.052).userData.bellyLight='right';
+    const bellyRed=addFlightLight(g,'left',0,CARRIER_BOTTOM-.004,.42,.052);bellyRed.geometry=bellyRed.geometry.clone();bellyRed.geometry.scale(1,.10,1);bellyRed.userData.bellyLight='left';
+    const bellyGreen=addFlightLight(g,'right',0,CARRIER_BOTTOM-.004,-.42,.052);bellyGreen.geometry=bellyGreen.geometry.clone();bellyGreen.geometry.scale(1,.10,1);bellyGreen.userData.bellyLight='right';
     // Anti-collision beacon (red) and strobe (white double-flash) on the upper airframe.
     add(g,'sensors',cylGeo(.045,.055,.028,14),mat('sensors','frameMetal'),.34,1.035,0,undefined,'aircraft-beacon-mount');
     addFlightLight(g,'beacon',.34,1.063,0,.030);
