@@ -38,24 +38,34 @@ export function campusChunkMesh(profile:RegionProfile,startX:number,startZ:numbe
     const clinic=b.id===MUST_CLINIC.id;
     const winding=points.reduce((sum,p,i)=>{const q=points[(i+1)%points.length];return sum+p[0]*q[1]-q[0]*p[1];},0)>=0?-1:1;
     const base=Math.max(...points.map(p=>ground(p[0],p[1]))),roof=base+b.height;
-    const wall=clinic?'#cc7749':b.name?'#e4bd9e':'#aa8767';
+    const wall=clinic?'#984f40':b.name?'#e4bd9e':'#aa8767';
     for(let i=0;i<points.length;i++){
       const a=points[i],c=points[(i+1)%points.length],dx=c[0]-a[0],dz=c[1]-a[1],length=Math.hypot(dx,dz);
       if(length<.05)continue;
       const along=(t:number,y:number,offset=0):P=>[a[0]+dx*t-dz/length*offset*winding,y,a[1]+dz*t+dx/length*offset*winding];
       quad(along(0,ground(a[0],a[1])-.25),along(1,ground(c[0],c[1])-.25),along(1,roof),along(0,roof),wall);
       if(clinic){
-        // A photo-informed facade: light horizontal floor bands, orange panels,
+        // A photo-informed facade: light horizontal floor bands, red-brick panels,
         // repeated glazed windows. No fabricated survey or image texture.
         for(const floor of [0,1,2]){
           const h=base+floor*3.3;
           quad(along(0,h-.05,.025),along(1,h-.05,.025),along(1,h+.38,.025),along(0,h+.38,.025),'#fff0dd');
           const count=Math.max(1,Math.floor(length/3.1));
+          // Recessed-looking brick courses, batched with the facade.
+          for(let course=1;course<11;course++){
+            const y=h+.42+course*.25;
+            quad(along(0,y,.031),along(1,y,.031),along(1,y+.012,.031),along(0,y+.012,.031),'#b47760');
+          }
           for(let w=0;w<count;w++){
             const mid=(w+.5)/count,half=Math.min(.24/count,.65/length);
             quad(along(mid-half,h+.85,.045),along(mid+half,h+.85,.045),along(mid+half,h+2.32,.045),along(mid-half,h+2.32,.045),'#f3eada');
             quad(along(mid-half*.75,h+1,.06),along(mid+half*.75,h+1,.06),along(mid+half*.75,h+2.17,.06),along(mid-half*.75,h+2.17,.06),'#344953');
           }
+        }
+        // Vertical cream pilasters and glazed window mullions.
+        for(const t of [0,1]){
+          const half=Math.min(.5/length,.12);
+          quad(along(Math.max(0,t-half),base,.075),along(Math.min(1,t+half),base,.075),along(Math.min(1,t+half),roof,.075),along(Math.max(0,t-half),roof,.075),'#f1e8db');
         }
         quad(along(0,roof-.38,.04),along(1,roof-.38,.04),along(1,roof,.04),along(0,roof,.04),'#fff3e7');
       }
