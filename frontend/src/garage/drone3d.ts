@@ -408,7 +408,7 @@ export function buildDrone(): DroneHandle {
   const glowTexture=new THREE.DataTexture(glowPixels,glowSize,glowSize);
   glowTexture.minFilter=glowTexture.magFilter=THREE.LinearFilter;glowTexture.needsUpdate=true;
   textures.add(glowTexture);
-  const addFlightLight = (parent: THREE.Object3D, kind: FlightLightKind, x: number, y: number, z: number, radius = 0.042, pointDistance?: number) => {
+  const addFlightLight = (parent: THREE.Object3D, kind: FlightLightKind, x: number, y: number, z: number, radius = 0.025, pointDistance?: number) => {
     const color = AVIATION_LIGHT_COLORS[kind];
     const material = new THREE.MeshStandardMaterial({ color: 0x1b1f23, emissive: color, emissiveIntensity: 0, roughness: 0.25, metalness: 0.1 });
     const mesh = new THREE.Mesh(sphereGeo(radius, 14, 10), material);
@@ -426,7 +426,7 @@ export function buildDrone(): DroneHandle {
     if(kind==='left'||kind==='right'){
       const glowMaterial=new THREE.SpriteMaterial({map:glowTexture,color,transparent:true,depthWrite:false,toneMapped:false,opacity:0});
       glow=new THREE.Sprite(glowMaterial);
-      glow.name='navigation-glow';glow.scale.setScalar(radius*11);glow.visible=false;
+      glow.name='navigation-glow';glow.scale.setScalar(radius*17);glow.visible=false;
       mesh.add(glow);
     }
     allMats.add(material);
@@ -476,22 +476,22 @@ export function buildDrone(): DroneHandle {
     // Aviation nav lights sit on the arm next to the motor/propeller assembly.
     const navX = ux * 2.58, navZ = uz * 2.58;
     const sideKind: FlightLightKind = uz > 0.05 ? 'left' : 'right';
-    add(unit, 'arms', rboxGeo(0.11, 0.032, 0.11, 0.012), metal, navX, 0.286, navZ, undefined, `arm-${i}-nav-light-housing`);
-    addFlightLight(unit, sideKind, navX, 0.46, navZ, 0.075);
-    addFlightLight(unit, sideKind, ux * ROTOR_RADIUS, 0.10, uz * ROTOR_RADIUS, 0.095);
+    add(unit, 'arms', rboxGeo(0.075, 0.022, 0.075, 0.008), metal, navX, 0.428, navZ, undefined, `arm-${i}-nav-light-housing`);
+    addFlightLight(unit, sideKind, navX, 0.451, navZ, 0.038);
+    addFlightLight(unit, sideKind, ux * ROTOR_RADIUS, 0.10, uz * ROTOR_RADIUS, 0.048);
     if (ux < -0.05) {
       const fx = ux * 2.46 - 0.08, fz = uz * 2.46;
-      add(unit, 'arms', rboxGeo(0.09, 0.026, 0.09, 0.01), metal, fx, 0.286, fz, undefined, `arm-${i}-front-light-housing`);
-      addFlightLight(unit, 'front', fx, 0.31, fz, 0.038);
+      add(unit, 'arms', rboxGeo(0.055, 0.018, 0.055, 0.006), metal, fx, 0.286, fz, undefined, `arm-${i}-front-light-housing`);
+      addFlightLight(unit, 'front', fx, 0.305, fz, 0.023);
     } else if (ux > 0.05) {
       const rx = ux * 2.46 + 0.08, rz = uz * 2.46;
-      add(unit, 'arms', rboxGeo(0.09, 0.026, 0.09, 0.01), metal, rx, 0.286, rz, undefined, `arm-${i}-rear-light-housing`);
-      addFlightLight(unit, 'rear', rx, 0.31, rz, 0.038);
+      add(unit, 'arms', rboxGeo(0.055, 0.018, 0.055, 0.006), metal, rx, 0.286, rz, undefined, `arm-${i}-rear-light-housing`);
+      addFlightLight(unit, 'rear', rx, 0.305, rz, 0.023);
     }
     // Protected downward-facing light under each motor assembly.
     const mx = ux * ROTOR_RADIUS, mz = uz * ROTOR_RADIUS;
-    add(unit, 'arms', cylGeo(0.135, 0.15, 0.034, 16), metal, mx, 0.19, mz, undefined, `arm-${i}-under-light-housing`);
-    addFlightLight(unit, 'underMotor', mx, 0.16, mz, 0.085, 5.5);
+    add(unit, 'arms', cylGeo(0.068, 0.078, 0.024, 16), metal, mx, 0.19, mz, undefined, `arm-${i}-under-light-housing`);
+    addFlightLight(unit, 'underMotor', mx, 0.164, mz, 0.043, 5.5);
     // Rebase geometry onto the individual arm pivot so station edits do not orbit the aircraft centre.
     for(const child of unit.children) child.position.sub(unit.userData.base);
   }
@@ -792,13 +792,13 @@ export function buildDrone(): DroneHandle {
     add(g,'sensors',rboxGeo(.24,.15,.22,.035),pod,0,CARRIER_BOTTOM-.105,0,undefined,'sensors-down-camera-housing');
     cameraLenses.push(add(g,'sensors',cylGeo(.058,.058,.035,24),lens,0,CARRIER_BOTTOM-.197,0,undefined,'sensors-down-camera-lens'));
     // Two dedicated alternating navigation lamps beneath the central carrier.
-    addFlightLight(g,'left',0,CARRIER_BOTTOM-.14,.42,.105).userData.bellyLight='left';
-    addFlightLight(g,'right',0,CARRIER_BOTTOM-.14,-.42,.105).userData.bellyLight='right';
+    addFlightLight(g,'left',0,CARRIER_BOTTOM-.075,.42,.052).userData.bellyLight='left';
+    addFlightLight(g,'right',0,CARRIER_BOTTOM-.075,-.42,.052).userData.bellyLight='right';
     // Anti-collision beacon (red) and strobe (white double-flash) on the upper airframe.
-    add(g,'sensors',cylGeo(.085,.10,.045,14),mat('sensors','frameMetal'),.34,1.035,0,undefined,'aircraft-beacon-mount');
-    addFlightLight(g,'beacon',.34,1.078,0,.055);
-    add(g,'sensors',rboxGeo(.13,.04,.11,.015),mat('sensors','frameMetal'),-.34,1.035,.02,undefined,'aircraft-strobe-mount');
-    addFlightLight(g,'strobe',-.34,1.068,.02,.045);
+    add(g,'sensors',cylGeo(.045,.055,.028,14),mat('sensors','frameMetal'),.34,1.035,0,undefined,'aircraft-beacon-mount');
+    addFlightLight(g,'beacon',.34,1.063,0,.030);
+    add(g,'sensors',rboxGeo(.075,.025,.065,.008),mat('sensors','frameMetal'),-.34,1.035,.02,undefined,'aircraft-strobe-mount');
+    addFlightLight(g,'strobe',-.34,1.057,.02,.025);
     // rear environmental sensor with intake slots
     add(g, 'sensors', rboxGeo(0.22, 0.16, 0.06, 0.025), mat('sensors', 'polymer'), 0.45, 0.52, -BODY_A * BODY_Z - 0.06, undefined, 'sensors-environment');
     for (let s = 0; s < 3; s += 1) add(g, 'sensors', rboxGeo(0.14, 0.016, 0.02, 0.005), pod, 0.45, 0.49 + s * 0.03, -BODY_A * BODY_Z - 0.09, undefined, 'sensors-environment-slot');
