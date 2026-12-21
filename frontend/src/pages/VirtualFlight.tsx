@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { apiPost, apiGet, api } from '../lib/api';
 import { Garage3D } from '../garage/Garage3D';
 import {closedAccess} from '../garage/drone3d';
@@ -8,6 +8,7 @@ import { flight, FLIGHT_MODES, type FlightMode, type FlightSnapshot } from '../g
 import './VirtualFlight.css';
 import {MobileFlightSession,freshPhone,type PhoneStatus} from '../garage/mobileFlight';
 import {PhysicalController,usePhysicalController} from '../garage/PhysicalController';
+import {historyPoints} from '../garage/flightHistory';
 import {cleanVisualEdits,type VisualEdits} from '../garage/visualEdits';
 
 type PairSession = { pair_id: string; expires_in_seconds: number; connect_url: string; qr_svg_data: string };
@@ -30,7 +31,9 @@ function loadGarageAssembly():{parts:Assembly;visualEdits:VisualEdits;aircraftKe
   }catch{return {parts:fallback,visualEdits:{},aircraftKey:'concept',linked:false};}
 }
 
-const snapshotSignature=(s:FlightSnapshot)=>[s.phase,s.mode,s.armed,s.payloadKg,s.windMS,s.windDeg,Math.floor(s.simTimeSec*4),s.startupProgress.toFixed(2),s.altitudeM.toFixed(2),s.speedMS.toFixed(1),s.climbRateMS.toFixed(1),s.headingDeg.toFixed(0),s.pitchDeg.toFixed(1),s.rollDeg.toFixed(1),s.batteryPct.toFixed(1),s.manualMotors?1:0,s.autoTakeoff?1:0,s.assistForward.toFixed(2),...Object.values(s.inputs).map(v=>v.toFixed(2)),s.motors.map(m=>Math.round(m.rpm)+'/'+Math.round(m.targetRpm)).join(','),s.message].join('|');
+const HistoryCharts=memo(function HistoryCharts({history}:{history:FlightSnapshot['history']}){
+  return <>{(['altitude','speed','battery'] as const).map(key=><div key={key}><small>{key==='altitude'?'AGL (m)':key==='speed'?'Ground speed (m/s)':'Battery (%)'}</small><svg role="img" aria-label={key+' history'} viewBox="0 0 300 60" style={{width:'100%',height:60}}><polyline fill="none" stroke="currentColor" strokeWidth="1.5" points={historyPoints(history,key)}/></svg></div>)}</>;
+},(a,b)=>a.history.length===b.history.length&&a.history[a.history.length-1]===b.history[b.history.length-1]);
 
 export function VirtualFlightPage(){
   const [garage,setGarage]=useState(loadGarageAssembly);
@@ -54,7 +57,8 @@ export function VirtualFlightPage(){
   const syncPhone=()=>{const session=phoneSession.current,live=freshPhone(remoteRef.current,remoteAt.current,performance.now());setPhoneUi(old=>old.active===session.active&&old.reason===session.reason&&old.live===live?old:{active:session.active,reason:session.reason,live});};
   const disablePhone=(reason:string)=>{phoneSession.current.disable(flight,reason);syncPhone();};
   const [snap,setSnap]=useState<FlightSnapshot>(()=>flight.snapshot());
-  const lastSig=useRef('');
+  const lastPublish=useRef(0);
+  const lastIdle=useRef('');
   const [throttle,setThrottle]=useState(50);
   const throttleRef=useRef(throttle);throttleRef.current=throttle;
   const [manualMotors,setManualMotors]=useState(false);
@@ -76,7 +80,13 @@ export function VirtualFlightPage(){
     }
     held.current.clear();setKeys([]);modeRef.current=next;setMode(next);
   };
-  const pushSnapshot=()=>{const s=flight.snapshot();const sig=snapshotSignature(s);if(sig!==lastSig.current){lastSig.current=sig;setSnap(s);}};
+  const pushSnapshot=(force=true)=>{
+    const now=performance.now(),s=flight.getState();
+    if(!force&&now-lastPublish.current<100)return;
+    const idle=[s.phase,s.armed,s.mode,s.message,s.batteryPct,s.history[s.history.length-1]?.t,...Object.values(s.inputs)].join('|');
+    if(!force&&s.phase==='OFF'&&!s.armed&&!s.motors.some(m=>m.rpm>0)&&idle===lastIdle.current)return;
+    lastIdle.current=idle;lastPublish.current=now;setSnap(flight.snapshot());
+  };
   useEffect(()=>{
     const down=(e:KeyboardEvent)=>{if(modeRef.current!=='computer'||e.defaultPrevented)return;if(['arrowup','arrowdown','arrowleft','arrowright','w','a','s','d','q','e','r','f',' '].includes(e.key.toLowerCase())){if(e.target instanceof HTMLElement&&(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)||(e.target.tagName==='BUTTON'&&e.key===' ')))return;e.preventDefault();held.current.add(e.key.toLowerCase());setKeys([...held.current]);}};
     const up=(e:KeyboardEvent)=>{held.current.delete(e.key.toLowerCase());setKeys([...held.current]);};
@@ -88,8 +98,8 @@ export function VirtualFlightPage(){
   // Control loop: keyboard, on-screen pad and paired phone all write into the one shared flight store.
   useEffect(()=>{
     const timer=window.setInterval(()=>{
-      if(modeRef.current==='controller'){pushSnapshot();return;}
-      if(modeRef.current==='mobile'){phoneSession.current.tick(remoteRef.current,remoteAt.current,performance.now(),flight,missingRef.current);syncPhone();pushSnapshot();return;}
+      if(modeRef.current==='controller'){pushSnapshot(false);return;}
+      if(modeRef.current==='mobile'){phoneSession.current.tick(remoteRef.current,remoteAt.current,performance.now(),flight,missingRef.current);syncPhone();pushSnapshot(false);return;}
       const k=(...names:string[])=>names.some(n=>held.current.has(n));
       const keyForward=(k('w','arrowup')?1:0)-(k('s','arrowdown')?1:0);
       const keyStrafe=(k('d')?1:0)-(k('a')?1:0);
@@ -98,7 +108,7 @@ export function VirtualFlightPage(){
       const trim=(k('r')?2:0)-(k('f')?2:0);
       if(trim)setThrottle(t=>clamp(t+trim,0,100));
       flight.setInputs({forward:keyForward,strafe:keyStrafe,collective:clamp((throttleRef.current-50)/50+climb,-1,1),yaw});
-      pushSnapshot();
+      pushSnapshot(false);
     },50);
     return()=>window.clearInterval(timer);
   },[]);
@@ -106,7 +116,7 @@ export function VirtualFlightPage(){
   useEffect(()=>{
     if(!pair?.pair_id)return;
     let active=true,timer:number|undefined;
-    const poll=async()=>{const started=performance.now();try{const s=await apiGet<PairStatus>('/mobile-pairing/'+pair.pair_id);if(active&&pairRef.current?.pair_id===pair.pair_id){remoteAt.current=started;remoteRef.current=s;setRemote(s);syncPhone();setError('');}}catch(e){if(active&&pairRef.current?.pair_id===pair.pair_id){remoteRef.current=null;setRemote(null);disablePhone('Phone connection lost. Re-enable after motors stop.');setError(e instanceof Error?e.message:'Remote connection lost.');}}finally{if(active&&pairRef.current?.pair_id===pair.pair_id)timer=window.setTimeout(poll,140);}};
+    const poll=async()=>{const started=performance.now();try{const s=await apiGet<PairStatus>('/mobile-pairing/'+pair.pair_id);if(active&&pairRef.current?.pair_id===pair.pair_id){remoteAt.current=started;remoteRef.current=s;setRemote(old=>old?.connected===s.connected&&old?.device_label===s.device_label?old:s);syncPhone();setError('');}}catch(e){if(active&&pairRef.current?.pair_id===pair.pair_id){remoteRef.current=null;setRemote(null);disablePhone('Phone connection lost. Re-enable after motors stop.');setError(e instanceof Error?e.message:'Remote connection lost.');}}finally{if(active&&pairRef.current?.pair_id===pair.pair_id)timer=window.setTimeout(poll,140);}};
     void poll();return()=>{active=false;clearTimeout(timer);};
   },[pair?.pair_id]);
   const disconnectPhone=async()=>{disablePhone('Phone disconnected. Pair again.');const old=pairRef.current;pairRef.current=null;setPair(null);remoteRef.current=null;setRemote(null);if(old)try{await api('/mobile-pairing/'+old.pair_id,{method:'DELETE'});}catch{setError('Could not revoke old session; remote control is disabled locally.');}};
@@ -170,7 +180,7 @@ export function VirtualFlightPage(){
           <label>Beacon frequency (Hz)<input type="number" min=".5" max="4" step=".5" defaultValue={flight.flashHz} onChange={e=>{flight.flashHz=clamp(+e.target.value,.5,4);}}/></label>
         </div>
         <h4>Flight history (last 300 samples)</h4>
-        {(['altitude','speed','battery'] as const).map(key=><div key={key}><small>{key==='altitude'?'AGL (m)':key==='speed'?'Ground speed (m/s)':'Battery (%)'}</small><svg role="img" aria-label={key+' history'} viewBox="0 0 300 60" style={{width:'100%',height:60}}><polyline fill="none" stroke="currentColor" strokeWidth="1.5" points={snap.history.map((v,i)=>[i*300/Math.max(1,snap.history.length-1),58-56*v[key]/Math.max(1,...snap.history.map(n=>n[key]))].join(',')).join(' ')}/></svg></div>)}{missingCore&&<p className="vf-warning" role="status">Core components removed or service access open: restore components and close all covers and drawers before startup or take-off.</p>}<div className="vf-stats"><div><span>Control input</span><b>{mode==='mobile'?(phoneUi.active?'Phone transmitter enabled':phoneUi.live?'Phone paired · disabled':'Awaiting mobile'):mode==='controller'?(controller.status.active?'Physical controller enabled':controller.pad?'Controller detected · disabled':'Awaiting controller'):'Keyboard / touch'}</b></div><div><span>Active inputs</span><b>{mode==='mobile'?(phoneUi.active?'Phone joystick channels':'None'):mode==='controller'?(controller.status.active?'Mapped joystick channels':'None'):keys.length?keys.join(', ').toUpperCase():'None'}</b></div><div><span>Garage assembly</span><b>{PARTS.filter(p=>garage.parts[p.id].installed).length} / {PARTS.length} component groups installed</b></div><div><span>Simulated battery</span><b>{snap.batteryPct.toFixed(0)}% (simulated)</b></div><div><span>Flight envelope</span><b>0–{snap.limits.maxAltitudeM} m · max {snap.limits.maxSpeedMS} m/s (simulated)</b></div><div><span>Startup gate</span><b>{phase==='OFF'?'Start motors first':phase==='STARTING'?'Startup running · take-off locked':'Take-off permitted'}</b></div></div>
+        <HistoryCharts history={snap.history}/>{missingCore&&<p className="vf-warning" role="status">Core components removed or service access open: restore components and close all covers and drawers before startup or take-off.</p>}<div className="vf-stats"><div><span>Control input</span><b>{mode==='mobile'?(phoneUi.active?'Phone transmitter enabled':phoneUi.live?'Phone paired · disabled':'Awaiting mobile'):mode==='controller'?(controller.status.active?'Physical controller enabled':controller.pad?'Controller detected · disabled':'Awaiting controller'):'Keyboard / touch'}</b></div><div><span>Active inputs</span><b>{mode==='mobile'?(phoneUi.active?'Phone joystick channels':'None'):mode==='controller'?(controller.status.active?'Mapped joystick channels':'None'):keys.length?keys.join(', ').toUpperCase():'None'}</b></div><div><span>Garage assembly</span><b>{PARTS.filter(p=>garage.parts[p.id].installed).length} / {PARTS.length} component groups installed</b></div><div><span>Simulated battery</span><b>{snap.batteryPct.toFixed(0)}% (simulated)</b></div><div><span>Flight envelope</span><b>0–{snap.limits.maxAltitudeM} m · max {snap.limits.maxSpeedMS} m/s (simulated)</b></div><div><span>Startup gate</span><b>{phase==='OFF'?'Start motors first':phase==='STARTING'?'Startup running · take-off locked':'Take-off permitted'}</b></div></div>
         <details className="vf-settings"><summary>Flight model settings (simulated, configurable)</summary><div className="vf-motor-grid">
           <label>Max horizontal speed <b>{snap.limits.maxSpeedMS} m/s</b><input type="range" min="4" max="24" step="1" value={snap.limits.maxSpeedMS} onChange={e=>{flight.config.maxSpeedMS=Number(e.target.value);pushSnapshot();}}/></label>
           <label>Max altitude <b>{snap.limits.maxAltitudeM} m</b><input type="range" min="5" max="120" step="5" value={snap.limits.maxAltitudeM} onChange={e=>{flight.config.maxAltitudeM=Number(e.target.value);pushSnapshot();}}/></label>

@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import {batchRigidMeshes} from './renderBatch';
 import { buildDrone, GROUND_Y, closedAccess, type ServiceAccess, type CompartmentDisplay, type DroneHandle, type ViewMode } from './drone3d';
 import { clamp, type Assembly, type ModelOptions, type PartId } from './model';
 import { acquireFlightTicker, flight, PHASE_LABEL, type FlightSim } from './flight';
@@ -135,6 +135,7 @@ export function Garage3D(props: Garage3DProps) {
   const propsRef = useRef(props);
   propsRef.current = props;
   const [available, setAvailable] = useState(true);
+  const [loading,setLoading]=useState(true);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const drag = useRef<{ id: number; sx: number; sy: number; lx: number; ly: number; moved: boolean } | null>(null);
   const pinchDist = useRef<number | null>(null);
@@ -148,20 +149,21 @@ export function Garage3D(props: Garage3DProps) {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    setLoading(true);
+    const initialize=()=>{
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     } catch {
-      setAvailable(false);
+      setAvailable(false);setLoading(false);
       return;
     }
     setAvailable(true);
-    const smallScreen = window.innerWidth < 820 || (window.matchMedia?.('(pointer: coarse)').matches ?? false);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, smallScreen ? 1.5 : 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
-    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.enabled = false;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.localClippingEnabled = true;
 
@@ -169,19 +171,15 @@ export function Garage3D(props: Garage3DProps) {
     scene.background = new THREE.Color(0x16212f);
     scene.fog = new THREE.Fog(0x16212f, 70, 800);
 
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
-    scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.5;
 
     const cam = new THREE.PerspectiveCamera(34, 1.6, 0.03, 1000);
 
     // ---------- lighting: key with shadows, cool fill, rim and hemisphere ----------
-    scene.add(new THREE.HemisphereLight(0xbfd6f2, 0x27313f, 0.5));
+    scene.add(new THREE.HemisphereLight(0xbfd6f2, 0x27313f, 0.95));
     const key = new THREE.DirectionalLight(0xffffff, 2.5);
     key.position.set(7, 12, 8);
-    key.castShadow = true;
-    const mapSize = smallScreen ? 1024 : 2048;
+    key.castShadow = false;
+    const mapSize = 512;
     key.shadow.mapSize.set(mapSize, mapSize);
     key.shadow.camera.left = -6; key.shadow.camera.right = 6;
     key.shadow.camera.top = 6; key.shadow.camera.bottom = -6;
@@ -240,12 +238,13 @@ export function Garage3D(props: Garage3DProps) {
     scene.add(outline);
 
     // ---------- sizing ----------
-    let width = 640, height = 480;
+    let dirty = true;
+    let width = 0, height = 0;
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
       const w = Math.max(1, Math.round(rect.width)), h = Math.max(1, Math.round(rect.height));
       if (w === width && h === height) return;
-      width = w; height = h;
+      width = w; height = h; dirty = true;
       renderer.setSize(w, h, false);
       cam.aspect = w / h;
       cam.updateProjectionMatrix();
@@ -256,6 +255,7 @@ export function Garage3D(props: Garage3DProps) {
 
     // ---------- picking and camera controls ----------
     const raycaster = new THREE.Raycaster();
+    raycaster.layers.enable(1);cam.layers.enable(2);
     const ndc = new THREE.Vector2();
     const pick = (clientX: number, clientY: number) => {
       const rect = canvas.getBoundingClientRect();
@@ -285,13 +285,17 @@ export function Garage3D(props: Garage3DProps) {
     let raf = 0;
     let last = performance.now();
     let inView = true;
-    const io = new IntersectionObserver((entries) => { inView = entries.some((e) => e.isIntersecting); }, { threshold: 0.01 });
+    const io = new IntersectionObserver((entries) => { inView = entries.some((e) => e.isIntersecting); if(inView)dirty=true; }, { threshold: 0.01 });
     io.observe(canvas);
     const sim=propsRef.current.simulation??flight;
     let lastServiceClosed:boolean|undefined;
     const applied: { mode: string; section: number; explode: number; wireframe: boolean; hidden: string; isolate: string | null; parts: Assembly | undefined; visualEdits:VisualEdits|undefined; drawers: string; access:string; compC1: string; compC2: string; displayAt: number } = { mode: '', section: -1, explode: -1, wireframe: false, hidden: '', isolate: '', parts: undefined, visualEdits:undefined, drawers: '', access:'', compC1: '', compC2: '', displayAt: -1 };
-    const rotors = new Array<number>(6).fill(0);
-    const dirs = [1, -1, 1, -1, 1, -1];
+    let batch:ReturnType<typeof batchRigidMeshes>|undefined;
+    let firstDraw=true;
+    let serviceAnimating=false, lastVisualState='', lastDisplay='';
+    let batchKey='';
+    const landingBox=new THREE.Box3(),landingLocal=new THREE.Box3(),inverse=new THREE.Matrix4(),corner=new THREE.Vector3();
+    let boundsDirty=true;
     const tmpBox = new THREE.Box3();
 
     const draw = (now: number, dt: number) => {
@@ -316,6 +320,12 @@ export function Garage3D(props: Garage3DProps) {
       // viewing mode and visibility
       const mode: ViewMode = p.viewMode ?? (p.cutaway ? 'section' : p.explode > 0 ? 'exploded' : 'standard');
       const section = clamp(p.section ?? 0.35, 0, 1);
+      // Restore the individual meshes before any editing, service motion or section changes.
+      const structureChanged=applied.mode!==mode||applied.section!==section||applied.hidden!==p.hidden.join(',')||applied.isolate!==(p.isolate??(mode==='component'?p.selected:null))||applied.parts!==p.parts||applied.visualEdits!==p.visualEdits||applied.explode!==p.explode||applied.wireframe!==p.wireframe;
+      const serviceRequested=Object.values(p.drawers??{}).some(Boolean)||Object.values(p.access??{}).some(Boolean);
+      const batchAllowed=mode==='standard'&&!p.wireframe&&p.explode===0&&!p.selected&&!p.selectedDetail&&!serviceRequested;
+      if(structureChanged||!batchAllowed){batch?.dispose();batch=undefined;batchKey='';}
+      if(structureChanged)boundsDirty=true;
       if (applied.mode !== mode || applied.section !== section) {
         handle.setViewMode(mode, section);
         applied.mode = mode; applied.section = section;
@@ -351,7 +361,10 @@ export function Garage3D(props: Garage3DProps) {
       const c2Key = c2 ? `${c2.text}|${c2.ok ? 1 : 0}` : '';
       if (c1 && applied.compC1 !== c1Key) { handle.setCompartmentDisplay('C1', c1); applied.compC1 = c1Key; }
       if (c2 && applied.compC2 !== c2Key) { handle.setCompartmentDisplay('C2', c2); applied.compC2 = c2Key; }
-      handle.update(dt);
+      serviceAnimating=handle.update(dt);
+      if(batchAllowed&&handle.isServiceClosed()&&!serviceAnimating&&!batchKey){
+        batch=batchRigidMeshes(handle.root,handle.rotorUnits);batchKey='ready';
+      }
       const serviceClosed=handle.isServiceClosed();if(serviceClosed!==lastServiceClosed){lastServiceClosed=serviceClosed;p.onServiceClosedChange?.(serviceClosed);}
 
       // shared flight state: rotors always follow the store; pose only in Flight Control
@@ -371,9 +384,20 @@ export function Garage3D(props: Garage3DProps) {
       handle.setFlightLights(sim.navLights&&s.armed,sim.beaconEnabled&&s.armed&&(s.simTimeSec*sim.flashHz)%1<.25);
       if(p.flightBound){
         // Keep the skid envelope above the floor even when banked.
-        handle.root.updateMatrixWorld(true);
-        const box=new THREE.Box3().setFromObject(handle.partGroups.landing);
-        if(box.min.y<GROUND_Y)handle.root.position.y+=GROUND_Y-box.min.y;
+        // Cache skid bounds in aircraft coordinates; transform only eight corners per frame.
+        if(boundsDirty){
+          handle.root.updateMatrixWorld(true);inverse.copy(handle.root.matrixWorld).invert();landingLocal.makeEmpty();
+          handle.partGroups.landing.traverse(obj=>{
+            if(!(obj instanceof THREE.Mesh))return;
+            if(!obj.geometry.boundingBox)obj.geometry.computeBoundingBox();
+            if(obj.geometry.boundingBox)landingLocal.union(landingBox.copy(obj.geometry.boundingBox).applyMatrix4(inverse.clone().multiply(obj.matrixWorld)));
+          });boundsDirty=false;
+        }
+        if(!landingLocal.isEmpty()){
+          handle.root.updateMatrix();let minY=Infinity;
+          for(const x of [landingLocal.min.x,landingLocal.max.x])for(const y of [landingLocal.min.y,landingLocal.max.y])for(const z of [landingLocal.min.z,landingLocal.max.z])minY=Math.min(minY,corner.set(x,y,z).applyMatrix4(handle.root.matrix).y);
+          if(minY<GROUND_Y)handle.root.position.y+=GROUND_Y-minY;
+        }
         floor.position.x=pose.x;floor.position.z=pose.z;grid.position.x=Math.round(pose.x/2)*2;grid.position.z=Math.round(pose.z/2)*2;
         key.position.set(pose.x+7,pose.y+12,pose.z+8);key.target.position.set(pose.x,pose.y,pose.z);
         if(!key.target.parent)scene.add(key.target);
@@ -385,11 +409,12 @@ export function Garage3D(props: Garage3DProps) {
 
       if (now - applied.displayAt > 300) {
         applied.displayAt = now;
-        handle.setDisplayLines([
+        const lines=[
           PHASE_LABEL[s.phase].toUpperCase(),
           `ALT ${s.altitudeM.toFixed(1)} m · ${s.speedMS.toFixed(1)} m/s · ${s.headingDeg.toFixed(0)}°`,
           `SIMULATED · BATT ${s.batteryPct.toFixed(0)}% · NO REAL AIRCRAFT`,
-        ]);
+        ];
+        const signature=lines.join('|');if(signature!==lastDisplay){lastDisplay=signature;handle.setDisplayLines(lines);}
       }
 
       // selection outline
@@ -408,11 +433,10 @@ export function Garage3D(props: Garage3DProps) {
       }
 
       const view=p.onboardView;
-      cam.fov=view&&view!=='orbit'?p.onboardFov??70:34;cam.updateProjectionMatrix();
+      const fov=view&&view!=='orbit'?p.onboardFov??70:34;if(cam.fov!==fov){cam.fov=fov;cam.updateProjectionMatrix();}
       if(p.flightBound&&view&&view!=='orbit'){
         const lens=handle.cameraLenses[view==='front'?0:1];
         if(lens&&visibleChain(lens)){
-          handle.root.updateMatrixWorld(true);
           const origin=lens.getWorldPosition(new THREE.Vector3());
           const local=view==='front'?new THREE.Vector3(-1,0,0):new THREE.Vector3(0,-1,0);
           const angle=(p.onboardAngle??0)*DEG;
@@ -423,16 +447,20 @@ export function Garage3D(props: Garage3DProps) {
         }
       }else cam.up.set(0,1,0);
       renderer.render(scene, cam);
+      if(firstDraw){firstDraw=false;setLoading(false);}
     };
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
-      const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
-      last = now;
-      // Skip work when hidden or scrolled away; on-demand redraws still apply view prop changes.
-      if (!document.hidden && inView) draw(now, dt);
+      if(document.hidden||!inView){last=now;return;}
+      const s=sim.getState();
+      const visualState=[s.phase,s.armed,s.altitudeM,s.xM,s.zM,s.headingDeg,s.pitchDeg,s.rollDeg,s.batteryPct.toFixed(0),sim.navLights,sim.beaconEnabled,sim.flashHz,(s.simTimeSec*sim.flashHz)%1<.25&&s.armed&&sim.beaconEnabled].join('|');
+      if(!dirty&&!serviceAnimating&&!s.motors.some(m=>m.rpm>0)&&visualState===lastVisualState)return;
+      if(now-last<1000/30-1)return;
+      const dt=Math.min(.1,Math.max(0,(now-last)/1000));last=now;
+      dirty=false;lastVisualState=visualState;draw(now,dt);
     };
     // Draw once on demand so view changes (mode, explode, drawers, camera) show even when the loop is paused.
-    redrawRef.current = () => { resize(); draw(performance.now(), 0); };
+    redrawRef.current = () => { resize(); dirty=true; };
     raf = requestAnimationFrame(loop);
 
     return () => {
@@ -442,6 +470,7 @@ export function Garage3D(props: Garage3DProps) {
       io.disconnect();
       canvas.removeEventListener('wheel', onWheel);
       pickRef.current = null;
+      batch?.dispose();
       handle.dispose();
       outline.geometry.dispose();
       (outline.material as THREE.Material).dispose();
@@ -452,14 +481,17 @@ export function Garage3D(props: Garage3DProps) {
       contact.geometry.dispose();
       (contact.material as THREE.Material).dispose();
       shadowTex.dispose();
-      envRT.dispose();
-      pmrem.dispose();
       renderer.dispose();
     };
+    };
+    // Let the page and controls paint before starting the expensive model construction.
+    let dispose:(()=>void)|undefined,timer:number|undefined;
+    const frame=requestAnimationFrame(()=>{timer=window.setTimeout(()=>{dispose=initialize();},0);});
+    return()=>{cancelAnimationFrame(frame);clearTimeout(timer);dispose?.();};
   }, [props.simulation]);
 
   // Redraw at once when a view prop changes (mode, explode, camera, drawers, selection, flight pose).
-  const viewKey = JSON.stringify([props.viewMode, props.cutaway, props.explode, props.section ?? -1, props.wireframe, props.isolate, props.hidden, props.parts ? 1 : 0, props.drawers ?? null, props.access??null, props.compartments ?? null, props.flightBound ?? false]);
+  const viewKey = JSON.stringify([props.viewMode, props.cutaway, props.explode, props.section ?? -1, props.wireframe, props.isolate, props.hidden, props.parts ? 1 : 0, props.drawers ?? null, props.access??null, props.compartments ?? null, props.flightBound ?? false,props.onboardView,props.onboardFov,props.onboardAngle]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { redrawRef.current?.(); }, [viewKey, props.camera.yaw, props.camera.pitch, props.camera.zoom, props.selected,props.selectedDetail,props.parts,props.visualEdits]);
 
@@ -546,6 +578,7 @@ export function Garage3D(props: Garage3DProps) {
         onLostPointerCapture={() => { drag.current = null; pointers.current.clear(); pinchDist.current = null; }}
         onKeyDown={onKeyDown}
       />
+      {loading&&available&&<div className="garage-canvas-fallback" role="status">Loading 3D aircraft… Flight controls are available below.</div>}
       {!available && <div className="garage-canvas-fallback">3D WebGL view unavailable in this browser. The simulation controls and telemetry remain available; onboard views require WebGL.</div>}
       <div className="garage-scene-label"><span>Penrose BloodlinkMw</span><small>3D ENGINEERING MODEL · SIMULATION ONLY</small></div>
       <div className="garage-scene-hint">Drag to orbit · Scroll or pinch to zoom · Click a part</div>

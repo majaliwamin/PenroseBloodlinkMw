@@ -149,7 +149,7 @@ export interface DroneHandle {
   setDrawers(target: { C1: boolean; C2: boolean }): void;
   setCompartmentDisplay(code: 'C1' | 'C2', value: CompartmentDisplay): void;
   setDisplayLines(lines: string[]): void;
-  update(dt: number): void;
+  update(dt: number): boolean;
   spinRotors(rpms: readonly number[], dirs: readonly number[], dt: number): void;
   partTarget(part: PartId): THREE.Object3D | null;
   dispose(): void;
@@ -1357,7 +1357,6 @@ export function buildDrone(): DroneHandle {
           }
         }
       }
-      applyTransforms();
       applyVisibility();
     },
     setVisibility(hidden, isolate) {
@@ -1421,7 +1420,8 @@ export function buildDrone(): DroneHandle {
       const d1=accessSlide.C1Lid>.01?1:drawerTarget.C1,d2=accessSlide.C2Lid>.01?1:drawerTarget.C2;
       const n1 = drawerSlide.C1 + (d1 - drawerSlide.C1) * k;
       const n2 = drawerSlide.C2 + (d2 - drawerSlide.C2) * k;
-      if (accessChanged||Math.abs(n1 - drawerSlide.C1) > 1e-4 || Math.abs(n2 - drawerSlide.C2) > 1e-4) {
+      const moving=accessChanged||Math.abs(n1 - drawerSlide.C1) > 1e-4 || Math.abs(n2 - drawerSlide.C2) > 1e-4;
+      if (moving) {
         drawerSlide = { C1: n1, C2: n2 };
         applyTransforms();
       }
@@ -1434,6 +1434,7 @@ export function buildDrone(): DroneHandle {
       }
       void wireframeOn;
       void sectionValue;
+      return moving||viewMode==='maintenance';
     },
     spinRotors(rpms, dirs, dt) {
       for (let i = 0; i < rotorUnits.length; i += 1) {
@@ -1463,7 +1464,6 @@ export function buildDrone(): DroneHandle {
   };
 
   applyMode();
-  applyTransforms();
   applyVisibility();
   return handle;
 }

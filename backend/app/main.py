@@ -4,6 +4,7 @@ Run locally:
     .venv/Scripts/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 """
 import logging
+import re
 import os
 import time
 import uuid
@@ -16,6 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
+from starlette.middleware.gzip import GZipMiddleware
 from sqlalchemy import text
 
 from .config import (
@@ -32,6 +34,16 @@ from .routers import (
 from .seed import ensure_seed, reanchor_demo
 
 log = logging.getLogger("bloodlinkmw")
+
+
+class FingerprintedAssets(StaticFiles):
+    """Cache only Vite content-hashed assets; never cache HTML or API responses."""
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        if response.status_code in (200, 304) and re.search(r"-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$", path):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
+
 
 
 @asynccontextmanager
@@ -163,7 +175,7 @@ def create_app() -> FastAPI:
     if FRONTEND_DIST.exists():
         assets = FRONTEND_DIST / "assets"
         if assets.exists():
-            app.mount("/assets", StaticFiles(directory=str(assets)), name="assets")
+            app.mount("/assets", GZipMiddleware(FingerprintedAssets(directory=str(assets)), minimum_size=1024, compresslevel=4), name="assets")
 
         @app.get("/{full_path:path}", include_in_schema=False)
         def spa(full_path: str):
@@ -172,7 +184,7 @@ def create_app() -> FastAPI:
             candidate = (FRONTEND_DIST / full_path).resolve()
             if full_path and candidate.is_file() and str(candidate).startswith(str(FRONTEND_DIST.resolve())):
                 return FileResponse(str(candidate))
-            return FileResponse(str(FRONTEND_DIST / "index.html"))
+            return FileResponse(str(FRONTEND_DIST / "index.html"), headers={"Cache-Control": "no-cache"})
 
     return app
 
