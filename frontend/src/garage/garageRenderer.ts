@@ -538,7 +538,7 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       const wasDirty=dirty,start=performance.now();
       dirty=false;lastVisualState=visualState;draw(now,dt);
       // Ignore initial shader construction, idle gaps and edits. Adjust only display resolution.
-      if((spinning||worldDriven)&&previousActive&&!wasDirty&&!propsRef.current.fullResolution&&interval<250&&quality.observe(performance.now()-start,interval))resize();
+      if((spinning||worldDriven&&s.phase!=='OFF')&&previousActive&&!wasDirty&&!propsRef.current.fullResolution&&interval<250&&quality.observe(performance.now()-start,interval))resize();
       previousActive=true;
     };
     // Draw once on demand so view changes (mode, explode, drawers, camera) show even when the loop is paused.

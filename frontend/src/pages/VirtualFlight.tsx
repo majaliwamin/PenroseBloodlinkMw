@@ -77,7 +77,20 @@ export function VirtualFlightPage(){
   const [customLng,setCustomLng]=useState(()=>locationById(MUST_LOCATION_ID).lng.toFixed(4));
   const [customKind,setCustomKind]=useState<RegionKind>('highlands');
   const [weatherId,setWeatherId]=useState<WeatherPresetId>('clear');
-  const [timeHours,setTimeHours]=useState(DEFAULT_TIME_HOURS);
+  const [timeHours,setTimeHours]=useState(()=>{try{return document.documentElement.dataset.theme==='dark'||localStorage.getItem('bloodlink-theme')==='dark'?1:DEFAULT_TIME_HOURS;}catch{return DEFAULT_TIME_HOURS;}});
+  // The global header calls its theme switch Day/Night. Synchronize that
+  // action with actual scene time, while allowing independent time-slider edits.
+  useEffect(()=>{
+    const root=document.documentElement;
+    let previous=root.dataset.theme;
+    const observer=new MutationObserver(()=>{
+      const next=root.dataset.theme;
+      if(next===previous)return;
+      previous=next;setTimeHours(next==='dark'?1:DEFAULT_TIME_HOURS);
+    });
+    observer.observe(root,{attributes:true,attributeFilter:['data-theme']});
+    return()=>observer.disconnect();
+  },[]);
   const [worldOn,setWorldOn]=useState(true);
   const [worldStats,setWorldStats]=useState<EnvironmentStats|null>(null);
   const environment:EnvironmentSettings={enabled:worldOn,locationId:location.id,label:location.name,lat:location.lat,lng:location.lng,kind:location.kind,weatherId,timeHours};
