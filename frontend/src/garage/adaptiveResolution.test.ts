@@ -4,8 +4,8 @@ import {AdaptiveResolution,pixelRatioFor} from './adaptiveResolution';
 describe('Adaptive resolution',()=>{
  it('caps physical framebuffer pixels while preserving native device-pixel sharpness',()=>{
   const ratio=pixelRatioFor(1920,1080,1,true);
-  expect(1920*1080*ratio**2).toBeCloseTo(1_600_000,0);
-  expect(pixelRatioFor(390,500,.8,true)).toBe(.8);
+  expect(ratio).toBe(1); // Native CSS sharpness takes priority over the soft budget.
+  expect(pixelRatioFor(390,500,.8,true)).toBe(1);
   expect(pixelRatioFor(1920,1080,.55,true,true)).toBe(1);
   expect(pixelRatioFor(390,500,.8,true,false,2)).toBe(1.6);
  });

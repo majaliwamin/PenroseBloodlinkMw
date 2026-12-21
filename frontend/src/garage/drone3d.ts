@@ -408,6 +408,7 @@ export function buildDrone(): DroneHandle {
     let light: THREE.PointLight | null = null;
     if (pointDistance) {
       light = new THREE.PointLight(color, 0, pointDistance, 2);
+      light.visible=false;
       light.position.set(0, -(radius + 0.04), 0);
       mesh.add(light);
     }
@@ -1369,7 +1370,12 @@ export function buildDrone(): DroneHandle {
       const level=Math.max(0,Math.min(1.25,Number(state[item.kind])||0));
       const night=Boolean(state.night);
       item.material.emissiveIntensity=level>0?(night?1.4+level*4.4:1.2+level*3.0):0;
-      if(item.light)item.light.intensity=level>0?pointLightGain(level,night)*(item.kind==='underMotor'?2.4:3):0;
+      if(item.light){
+        // Emissive lamps stay visible in daylight; avoid six expensive local
+        // point-light shader loops for daylight terrain and aircraft surfaces.
+        item.light.visible=night;
+        item.light.intensity=level>0?pointLightGain(level,night)*(item.kind==='underMotor'?2.4:3):0;
+      }
     }},
     components,connections,
     configure(update){configurationDepth++;try{update();}finally{if(--configurationDepth===0&&transformsPending)applyTransforms();}},
@@ -1498,4 +1504,5 @@ export function buildDrone(): DroneHandle {
   handle.configure(()=>{applyMode();applyVisibility();});
   return handle;
 }
+
 

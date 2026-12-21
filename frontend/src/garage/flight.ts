@@ -608,8 +608,12 @@ export function acquireFlightTicker(sim: FlightSim = flight): () => void {
     const loop=(ts:number)=>{
       if(tickers.get(sim)!==t)return;
       t.raf=requestAnimationFrame(loop);
-      const dt=Math.min(.1,Math.max(0,(ts-t.last)/1000));t.last=ts;
-      if(dt>0)sim.step(dt);
+      // Render stalls must not silently slow all flight physics to one tenth
+      // of real time. Catch up in the existing bounded integrator steps, while
+      // discarding long tab-suspension gaps instead of teleporting the aircraft.
+      let remaining=Math.min(.5,Math.max(0,(ts-t.last)/1000));t.last=ts;
+      if(typeof document!=='undefined'&&document.hidden)return;
+      while(remaining>1e-9){const dt=Math.min(.1,remaining);sim.step(dt);remaining-=dt;}
     };
     t.raf=requestAnimationFrame(loop);
   }
@@ -617,3 +621,4 @@ export function acquireFlightTicker(sim: FlightSim = flight): () => void {
   let released=false;
   return ()=>{if(released)return;released=true;const t=tickers.get(sim);if(t&&--t.refs===0){cancelAnimationFrame(t.raf);tickers.delete(sim);}};
 }
+

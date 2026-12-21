@@ -136,6 +136,8 @@ export function AppLayout() {
 
   if (!user) return null;
   const isDashboard = location.pathname === '/';
+  const flightFocus = location.pathname === '/virtual-flight';
+  const compactSidebar = sidebarCollapsed && !flightFocus;
   const meta = PAGE_META[location.pathname] ?? { title: 'Penrose BloodlinkMw', sub: 'Intelligent Medical Aerial Logistics' };
   const visibleNav = NAV_ITEMS.filter((n) => hasRole(user, n.roles));
   const navGroups = [
@@ -171,9 +173,9 @@ export function AppLayout() {
   };
 
   return (
-    <div className={`app-shell${drawer ? ' menu-open' : ''}${sidebarCollapsed ? ' sidebar-collapsed' : ''}`}>
+    <div className={`app-shell${drawer ? ' menu-open' : ''}${compactSidebar ? ' sidebar-collapsed' : ''}${flightFocus ? ' flight-focus' : ''}`}>
       {drawer && <div className="scrim" onClick={() => setDrawer(false)} aria-label="Close menu" />}
-      <aside className={`sidebar${drawer ? ' open' : ''}${sidebarCollapsed ? ' collapsed' : ''}`} aria-label="Main navigation" aria-hidden={false}>
+      <aside className={`sidebar${drawer ? ' open' : ''}${compactSidebar ? ' collapsed' : ''}`} aria-label="Main navigation" aria-hidden={flightFocus&&!drawer} inert={flightFocus&&!drawer}>
         <div className="side-logo">
           <button className="icon-btn side-close" onClick={() => setDrawer(false)} aria-label="Close menu" title="Close menu">
             <Icon name="close" size={20} />
@@ -190,7 +192,7 @@ export function AppLayout() {
             <section className="nav-group" key={group.title} aria-label={group.title}>
               <div className="nav-group-title">{group.title}</div>
               {group.items.map((item) => (
-                <NavLink key={item.to} to={item.to} end={item.end} title={sidebarCollapsed ? item.label : undefined} className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setDrawer(false)}>
+                <NavLink key={item.to} to={item.to} end={item.end} title={compactSidebar ? item.label : undefined} className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setDrawer(false)}>
                   <Icon name={item.icon} size={18} />
                   <span>{item.label}</span>
                 </NavLink>
@@ -200,8 +202,8 @@ export function AppLayout() {
         </nav>
         <div className="side-foot">
           <div className="side-status"><span className="dot-green" /> <span>System Online</span></div>
-          <button className="sidebar-collapse" type="button" onClick={() => setSidebarCollapsed(v => !v)} aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
-            <Icon name="chevronRight" size={16} /><span>{sidebarCollapsed ? 'Expand menu' : 'Collapse menu'}</span>
+          <button className="sidebar-collapse" type="button" onClick={() => flightFocus?setDrawer(false):setSidebarCollapsed(v => !v)} aria-label={compactSidebar ? 'Expand sidebar' : 'Collapse sidebar'} title={compactSidebar ? 'Expand sidebar' : 'Collapse sidebar'}>
+            <Icon name="chevronRight" size={16} /><span>{compactSidebar ? 'Expand menu' : 'Collapse menu'}</span>
           </button>
         </div>
       </aside>
@@ -209,7 +211,7 @@ export function AppLayout() {
       <div className="main">
         <header className="topbar">
           <div className="topbar-left">
-            <button className="icon-btn hamburger" onClick={() => { if (window.matchMedia('(max-width: 760px)').matches) setDrawer(true); else setSidebarCollapsed(v => !v); }} aria-label={drawer ? 'Close menu' : sidebarCollapsed ? 'Expand navigation' : 'Collapse navigation'} aria-expanded={drawer || !sidebarCollapsed} title="Toggle navigation"><Icon name="menu" size={20} /></button>
+            <button className="icon-btn hamburger" onClick={() => { if (flightFocus || window.matchMedia('(max-width: 760px)').matches) setDrawer(v=>!v); else setSidebarCollapsed(v => !v); }} aria-label={drawer ? 'Close menu' : flightFocus || compactSidebar ? 'Expand navigation' : 'Collapse navigation'} aria-expanded={flightFocus ? drawer : drawer || !compactSidebar} title="Toggle navigation"><Icon name="menu" size={20} /></button>
             <div>
               {!isDashboard && activeNav && <div className="page-context">{activeNav.label}</div>}
               <h1 className="page-title">{isDashboard ? `Welcome, ${user.display_name}` : meta.title}</h1>
@@ -289,3 +291,4 @@ export function AppLayout() {
 export function PageLink({ to, children }: { to: string; children: React.ReactNode }) {
   return <Link className="view-link" to={to}>{children} <Icon name="arrowRight" size={14} /></Link>;
 }
+

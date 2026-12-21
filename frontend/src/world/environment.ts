@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three';
 import {
-  CHUNK_SEGMENTS, CHUNK_SIZE_M, WATER_LEVEL_M, createRegionProfile, heightAt, sampleTerrain, slopeAt,
+  CHUNK_SEGMENTS, CHUNK_SIZE_M, WATER_LEVEL_M, LAUNCH_CLEARING_M, createRegionProfile, terrainHeightAt, sampleTerrain, slopeAt,
   type RegionProfile,
 } from './terrain';
 import {
@@ -108,7 +108,7 @@ export class WorldEnvironment {
   private active = false;
 
   private readonly chunks = new Map<string, ChunkRecord>();
-  private readonly pending = new Set<string>();
+  private chunkCenter = '';
   private queue: { cx: number; cz: number; distance: number }[] = [];
   private chunksBuilt = 0;
   private chunksDisposed = 0;
@@ -116,6 +116,7 @@ export class WorldEnvironment {
   private lastStatsAt = 0;
   private statsCallback: ((stats: EnvironmentStats) => void) | null = null;
 
+  private readonly terrainTexture: THREE.DataTexture;
   private readonly terrainMaterial: THREE.MeshStandardMaterial;
   private readonly trunkMaterial: THREE.MeshStandardMaterial;
   private readonly canopyMaterial: THREE.MeshStandardMaterial;
@@ -136,7 +137,7 @@ export class WorldEnvironment {
   private readonly fog: THREE.Fog;
   private readonly sunVector = { x: 0.4, y: 0.8, z: 0.3 };
 
-  private readonly water: THREE.Mesh;
+  private readonly waterGeometry: THREE.PlaneGeometry;
   private readonly waterMaterial: THREE.MeshStandardMaterial;
 
   private readonly cloudGroup = new THREE.Group();
@@ -182,6 +183,9 @@ export class WorldEnvironment {
     this.lights = lights;
 
     this.group.name = 'Streaming world';
+    // Every child (terrain, trees, buildings, water and rebased positions)
+    // is authored in metres. The aircraft and camera use scene units.
+    this.group.scale.setScalar(this.unitsPerMeter);
     this.group.visible = false;
     scene.add(this.group);
 
@@ -195,7 +199,21 @@ export class WorldEnvironment {
     this.roofGeometry.rotateY(Math.PI / 4);
     this.roofGeometry.translate(0, 0.5, 0);
 
-    this.terrainMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0 });
+    const detailSize=64;
+    const detailBytes=new Uint8Array(detailSize*detailSize*4);
+    for(let z=0;z<detailSize;z++)for(let x=0;x<detailSize;x++){
+      const i=(z*detailSize+x)*4;
+      const tint=Math.round(208+47*(.55*hash(x,z,89)+.45*hash(Math.floor(x/4),Math.floor(z/4),101)));
+      detailBytes[i]=detailBytes[i+1]=detailBytes[i+2]=tint;detailBytes[i+3]=255;
+    }
+    this.terrainTexture=new THREE.DataTexture(detailBytes,detailSize,detailSize,THREE.RGBAFormat);
+    this.terrainTexture.wrapS=this.terrainTexture.wrapT=THREE.RepeatWrapping;
+    this.terrainTexture.magFilter=THREE.LinearFilter;
+    this.terrainTexture.minFilter=THREE.LinearMipmapLinearFilter;
+    this.terrainTexture.generateMipmaps=true;
+    this.terrainTexture.anisotropy=4;
+    this.terrainTexture.needsUpdate=true;
+    this.terrainMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, map:this.terrainTexture, roughness: 0.96, metalness: 0 });
     this.trunkMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, flatShading: true });
     this.canopyMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0, flatShading: true });
     this.wallMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
@@ -208,7 +226,7 @@ export class WorldEnvironment {
       sunColor: { value: new THREE.Color() },
       sunDirection: { value: new THREE.Vector3(0.4, 0.8, 0.3) },
     };
-    const skyGeometry = new THREE.SphereGeometry(6000, 32, 18);
+    const skyGeometry = new THREE.SphereGeometry(16000, 32, 18);
     const skyMaterial = new THREE.ShaderMaterial({
       uniforms: this.skyUniforms,
       side: THREE.BackSide,
@@ -256,13 +274,7 @@ export class WorldEnvironment {
       color: 0x2f7da6, roughness: 0.16, metalness: 0.05, transparent: true, opacity: 0.88,
       depthWrite: false,
     });
-    this.water = new THREE.Mesh(new THREE.PlaneGeometry(4200, 4200, 1, 1), this.waterMaterial);
-    this.water.name = 'Water surface';
-    this.water.rotation.x = -Math.PI / 2;
-    this.water.position.y = WATER_LEVEL_M;
-    this.water.renderOrder = 2;
-    this.water.visible = false;
-    this.group.add(this.water);
+    this.waterGeometry = new THREE.PlaneGeometry(CHUNK_SIZE_M, CHUNK_SIZE_M, 1, 1);
 
     // Cloud sprites share one soft canvas texture.
     this.cloudTexture = this.makeCloudTexture();
@@ -345,12 +357,14 @@ export class WorldEnvironment {
     this.statsCallback = callback;
   }
 
+  hasPendingChunks(): boolean { return this.queue.length>0; }
+
   getSunDirection(): { x: number; y: number; z: number } {
     return this.sunVector;
   }
 
   groundHeightM(xM: number, zM: number): number {
-    return this.profile ? heightAt(this.profile, xM, zM) : 0;
+    return this.profile ? Math.max(WATER_LEVEL_M, terrainHeightAt(this.profile, xM, zM)) : 0;
   }
 
   private profileKeyFor(settings: EnvironmentSettings): string {
@@ -364,7 +378,6 @@ export class WorldEnvironment {
     this.sky.visible = false;
     this.cloudGroup.visible = false;
     this.rain.visible = false;
-    this.water.visible = false;
   }
 
   update(
@@ -372,7 +385,6 @@ export class WorldEnvironment {
     xM: number,
     zM: number,
     simTimeSec: number,
-    camera: THREE.Camera,
   ): EnvironmentFrameInfo {
     if (!settings.enabled) {
       this.deactivate();
@@ -382,7 +394,6 @@ export class WorldEnvironment {
     this.active = true;
     this.group.visible = true;
     this.sky.visible = true;
-    this.water.visible = true;
 
     const key = this.profileKeyFor(settings);
     if (key !== this.profileKey) {
@@ -401,43 +412,42 @@ export class WorldEnvironment {
     // Streaming: request nearby chunks, build within a frame budget, unload distant ones.
     const pCx = Math.floor(xM / CHUNK_SIZE_M);
     const pCz = Math.floor(zM / CHUNK_SIZE_M);
-    const wanted = new Set<string>();
-    const nextQueue: { cx: number; cz: number; distance: number }[] = [];
-    for (let dz = -WORLD_CHUNK_RADIUS; dz <= WORLD_CHUNK_RADIUS; dz += 1) {
-      for (let dx = -WORLD_CHUNK_RADIUS; dx <= WORLD_CHUNK_RADIUS; dx += 1) {
-        const distance = Math.hypot(dx, dz);
-        if (distance > WORLD_CHUNK_RADIUS + 0.25) continue;
-        const cx = pCx + dx;
-        const cz = pCz + dz;
-        const chunkKey = `${cx},${cz}`;
-        wanted.add(chunkKey);
-        if (!this.chunks.has(chunkKey) && !this.pending.has(chunkKey)) nextQueue.push({ cx, cz, distance });
+    // Rebuild the request list only when entering a different chunk.
+    // Never re-append existing requests: that formerly duplicated pending work every frame.
+    const center = `${pCx},${pCz}`;
+    if (center !== this.chunkCenter) {
+      this.chunkCenter = center;
+      const wanted = new Set<string>();
+      this.queue = [];
+      for (let dz = -WORLD_CHUNK_RADIUS; dz <= WORLD_CHUNK_RADIUS; dz += 1) {
+        for (let dx = -WORLD_CHUNK_RADIUS; dx <= WORLD_CHUNK_RADIUS; dx += 1) {
+          if (Math.hypot(dx, dz) > WORLD_CHUNK_RADIUS + 0.25) continue;
+          const cx = pCx + dx, cz = pCz + dz;
+          const chunkKey = `${cx},${cz}`;
+          wanted.add(chunkKey);
+          if (!this.chunks.has(chunkKey)) {
+            const distance = Math.hypot((cx + 0.5) * CHUNK_SIZE_M - xM, (cz + 0.5) * CHUNK_SIZE_M - zM);
+            this.queue.push({ cx, cz, distance });
+          }
+        }
       }
-    }
-    for (const item of this.queue) {
-      const chunkKey = `${item.cx},${item.cz}`;
-      if (wanted.has(chunkKey) && !this.chunks.has(chunkKey) && !this.pending.has(chunkKey)) nextQueue.push(item);
-    }
-    nextQueue.sort((a, b) => a.distance - b.distance);
-    this.queue = nextQueue;
-
-    for (const [chunkKey, record] of this.chunks) {
-      if (!wanted.has(chunkKey)) {
-        this.disposeChunk(record);
-        this.chunks.delete(chunkKey);
-        this.chunksDisposed += 1;
+      this.queue.sort((a, b) => a.distance - b.distance);
+      for (const [chunkKey, record] of this.chunks) {
+        if (!wanted.has(chunkKey)) {
+          this.disposeChunk(record);
+          this.chunks.delete(chunkKey);
+          this.chunksDisposed += 1;
+        }
       }
     }
 
     const budgetStart = performance.now();
     let builtThisFrame = 0;
-    while (this.queue.length && builtThisFrame < 2 && performance.now() - budgetStart < 5) {
+    while (this.queue.length && builtThisFrame < 1 && performance.now() - budgetStart < 5) {
       const item = this.queue.shift()!;
       const chunkKey = `${item.cx},${item.cz}`;
       if (this.chunks.has(chunkKey)) continue;
-      this.pending.add(chunkKey);
       const record = this.buildChunk(item.cx, item.cz, Math.hypot(item.cx - pCx, item.cz - pCz));
-      this.pending.delete(chunkKey);
       this.chunks.set(chunkKey, record);
       this.chunksBuilt += 1;
       builtThisFrame += 1;
@@ -458,7 +468,6 @@ export class WorldEnvironment {
     const sun = sunDirection(settings.timeHours);
     this.sunVector.x = sun.x; this.sunVector.y = sun.y; this.sunVector.z = sun.z;
 
-    this.sky.position.copy(camera.position);
     toColor(palette.top, this.skyUniforms.topColor.value);
     toColor(palette.horizon, this.skyUniforms.horizonColor.value);
     toColor(palette.sun, this.skyUniforms.sunColor.value);
@@ -478,40 +487,47 @@ export class WorldEnvironment {
     this.lights.hemi.groundColor.setRGB(palette.hemiGround[0], palette.hemiGround[1], palette.hemiGround[2], THREE.SRGBColorSpace);
     this.lights.hemi.intensity = palette.hemiIntensity;
     this.lights.fill.color.setRGB(palette.hemiSky[0], palette.hemiSky[1], palette.hemiSky[2], THREE.SRGBColorSpace);
-    this.lights.fill.intensity = 0.42 * (0.35 + 0.65 * palette.hemiIntensity / 1.55);
+    this.lights.fill.intensity = 1.0 * (0.15 + 0.85 * palette.hemiIntensity / 1.55);
     this.lights.rim.color.setRGB(palette.sun[0], palette.sun[1], palette.sun[2], THREE.SRGBColorSpace);
-    this.lights.rim.intensity = 0.34 * (0.4 + 0.6 * palette.hemiIntensity / 1.55);
+    this.lights.rim.intensity = 1.20 * (0.12 + 0.88 * palette.hemiIntensity / 1.55);
 
-    this.water.position.set(xM - originX, WATER_LEVEL_M, zM - originZ);
     this.waterMaterial.opacity = 0.86;
     this.waterMaterial.roughness = 0.16 + Math.max(preset.rain, preset.fog) * 0.25;
 
     this.updateClouds(weather, palette, xM, zM, originX, originZ, simTimeSec);
-    this.updateRain(weather, xM, zM, originX, originZ, simTimeSec, camera);
+    this.updateRain(weather, xM, zM, originX, originZ, simTimeSec);
 
-    const groundM = this.profile ? heightAt(this.profile, xM, zM) : 0;
-    const stats: EnvironmentStats = {
-      chunksLoaded: this.chunks.size,
-      chunksPending: this.queue.length,
-      chunksBuilt: this.chunksBuilt,
-      chunksDisposed: this.chunksDisposed,
-      trees: this.countTrees(),
-      buildings: this.countBuildings(),
-      lastChunkMs: Math.round(this.lastChunkMs * 10) / 10,
-      originX,
-      originZ,
-      groundM,
-      geo: localToGeo({ lat: settings.lat, lng: settings.lng }, xM, zM),
-      locationLabel: settings.label,
-      weatherLabel: preset.label,
-      profileKind: settings.kind,
-    };
+    const groundM = this.groundHeightM(xM, zM);
     const now = performance.now();
     if (this.statsCallback && now - this.lastStatsAt > 500) {
       this.lastStatsAt = now;
+      const stats: EnvironmentStats = {
+        chunksLoaded: this.chunks.size,
+        chunksPending: this.queue.length,
+        chunksBuilt: this.chunksBuilt,
+        chunksDisposed: this.chunksDisposed,
+        trees: this.countTrees(),
+        buildings: this.countBuildings(),
+        lastChunkMs: Math.round(this.lastChunkMs * 10) / 10,
+        originX,
+        originZ,
+        groundM,
+        geo: localToGeo({ lat: settings.lat, lng: settings.lng }, xM, zM),
+        locationLabel: settings.label,
+        weatherLabel: preset.label,
+        profileKind: settings.kind,
+      };
       this.statsCallback(stats);
     }
     return { originX, originZ, groundM };
+  }
+
+  /** Called after the final orbit/onboard camera has been positioned this frame. */
+  syncCamera(camera: THREE.Camera): void {
+    if (this.active) {
+      this.sky.position.copy(camera.position);
+      this.rain.position.y = camera.position.y;
+    }
   }
 
   private countTrees(): number {
@@ -579,7 +595,6 @@ export class WorldEnvironment {
     originX: number,
     originZ: number,
     simTimeSec: number,
-    camera: THREE.Camera,
   ): void {
     const active = weather.rain > 0.04;
     this.rain.visible = active;
@@ -588,7 +603,6 @@ export class WorldEnvironment {
     const positions = attr.array as Float32Array;
     const playerSceneX = (xM - originX) * this.unitsPerMeter;
     const playerSceneZ = (zM - originZ) * this.unitsPerMeter;
-    const playerSceneY = camera.position.y;
     const windRad = weather.effectiveWindDirDeg * Math.PI / 180;
     const windX = Math.sin(windRad) * weather.effectiveWindMS * 0.35;
     const windZ = -Math.cos(windRad) * weather.effectiveWindMS * 0.35;
@@ -606,7 +620,7 @@ export class WorldEnvironment {
       const dx = wrap(meta.x + windX * 2 + drift * windX * 0.15, 23);
       const dz = wrap(meta.z + windZ * 2 + drift * windZ * 0.15, 23);
       positions[i * 3] = playerSceneX + dx * this.unitsPerMeter;
-      positions[i * 3 + 1] = playerSceneY - 6 * this.unitsPerMeter + y * this.unitsPerMeter;
+      positions[i * 3 + 1] = -6 * this.unitsPerMeter + y * this.unitsPerMeter;
       positions[i * 3 + 2] = playerSceneZ + dz * this.unitsPerMeter;
     }
     attr.needsUpdate = true;
@@ -626,6 +640,7 @@ export class WorldEnvironment {
     const count = (n + 1) * (n + 1);
     const positions = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
+    const uvs = new Float32Array(count * 2);
     const samples = new Array(count);
     const color = this.tempColor;
 
@@ -641,6 +656,7 @@ export class WorldEnvironment {
         positions[index * 3] = lx;
         positions[index * 3 + 1] = sample.heightM;
         positions[index * 3 + 2] = lz;
+        uvs[index*2]=lx/4;uvs[index*2+1]=lz/4;
         color.setRGB(sample.color[0], sample.color[1], sample.color[2], THREE.SRGBColorSpace);
         colors[index * 3] = color.r;
         colors[index * 3 + 1] = color.g;
@@ -661,12 +677,23 @@ export class WorldEnvironment {
     const terrainGeometry = new THREE.BufferGeometry();
     terrainGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     terrainGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    terrainGeometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     terrainGeometry.setIndex(indices);
     terrainGeometry.computeVertexNormals();
     terrainGeometry.computeBoundingSphere();
     const terrain = new THREE.Mesh(terrainGeometry, this.terrainMaterial);
     terrain.name = 'Terrain';
     group.add(terrain);
+    // Water belongs only to loaded chunks that actually contain submerged terrain.
+    // A single world-wide water plane otherwise fills unloaded land with false ocean.
+    if (samples.some(sample => sample.water)) {
+      const water = new THREE.Mesh(this.waterGeometry, this.waterMaterial);
+      water.name = 'Chunk water surface';
+      water.rotation.x = -Math.PI / 2;
+      water.position.set(size / 2, WATER_LEVEL_M, size / 2);
+      water.renderOrder = 2;
+      group.add(water);
+    }
 
     // ---- Vegetation (instanced canopy + trunk) ----
     const trunkMatrices: THREE.Matrix4[] = [];
@@ -692,8 +719,9 @@ export class WorldEnvironment {
         if (h3 > density * 1.05 * lodFactor) continue;
         const wx = startX + lx;
         const wz = startZ + lz;
-        if (slopeAt(profile, wx, wz, 6) > 0.78) continue;
-        const ground = heightAt(profile, wx, wz);
+        if (Math.hypot(wx, wz) < LAUNCH_CLEARING_M || slopeAt(profile, wx, wz, 6) > 0.78) continue;
+        const ground = terrainHeightAt(profile, wx, wz);
+        if (ground <= WATER_LEVEL_M) continue;
         const conifer = (sample.biome === 'forest' || sample.biome === 'highland' || sample.biome === 'rock') && h4 < 0.34;
         const acacia = !conifer && (sample.moisture < 0.48 || sample.biome === 'grassland') && h4 > 0.55;
         const trunkH = (conifer ? 4.6 : 2.4) + h4 * (conifer ? 6.2 : 4.2);
@@ -737,8 +765,9 @@ export class WorldEnvironment {
         if (h3 > (sample.buildingDensity - 0.28) * 1.5) continue;
         const wx = startX + lx;
         const wz = startZ + lz;
-        if (slopeAt(profile, wx, wz, 5) > 0.34) continue;
-        const ground = heightAt(profile, wx, wz);
+        if (Math.hypot(wx, wz) < LAUNCH_CLEARING_M || slopeAt(profile, wx, wz, 5) > 0.34) continue;
+        const ground = terrainHeightAt(profile, wx, wz);
+        if (ground <= WATER_LEVEL_M) continue;
         const width = 4.2 + h1 * 4.8;
         const depth = 3.8 + h2 * 3.6;
         const wallH = 2.5 + h3 * 2.5;
@@ -816,7 +845,7 @@ export class WorldEnvironment {
       this.chunksDisposed += 1;
     }
     this.chunks.clear();
-    this.pending.clear();
+    this.chunkCenter = '';
     this.queue = [];
   }
 
@@ -828,9 +857,10 @@ export class WorldEnvironment {
     this.scene.remove(this.rain);
     this.sky.geometry.dispose();
     (this.sky.material as THREE.Material).dispose();
-    this.water.geometry.dispose();
+    this.waterGeometry.dispose();
     this.waterMaterial.dispose();
     this.terrainMaterial.dispose();
+    this.terrainTexture.dispose();
     this.trunkMaterial.dispose();
     this.canopyMaterial.dispose();
     this.wallMaterial.dispose();
@@ -848,3 +878,4 @@ export class WorldEnvironment {
     this.statsCallback = null;
   }
 }
+

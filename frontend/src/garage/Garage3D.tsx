@@ -14,6 +14,8 @@ import type {FrameMetrics} from './frameMetrics';
 import {enterViewportFullscreen} from './viewportFullscreen';
 import {LIGHTING_MODES,LIGHTING_MODE_LABEL,type AviationLightSettings,type LightingMode} from '../world/aviationLights';
 import type {EnvironmentSettings,EnvironmentStats} from '../world/environment';
+import {FLIGHT_HOME_CAMERA} from './orbitFraming';
+import {daylightFactor} from '../world/weather';
 
 export interface Garage3DProps extends ModelOptions {
   parts?: Assembly;
@@ -43,6 +45,8 @@ export interface Garage3DProps extends ModelOptions {
   onboardView?:'orbit'|'front'|'down';
   onboardFov?:number;
   onboardAngle?:number;
+  onResetView?:()=>void;
+  onSceneTimeChange?:(hours:number)=>void;
   fullResolution?:boolean;
   lighting?:AviationLightSettings;
   /** Streaming geospatial world for Virtual Flight. Disabled in the engineering studio. */
@@ -129,7 +133,8 @@ export function Garage3D(props: Garage3DProps) {
   const [lightBrightness,setLightBrightness]=useState(75);
   const [nightMode,setNightMode]=useState(false);
   const [lightMode,setLightMode]=useState<LightingMode>('auto');
-  const lightingSettings:AviationLightSettings={master:lightMaster,front:frontLight,rear:rearLight,left:leftLight,right:rightLight,beacon:beaconLight,strobe:strobeLight,underMotor:underLight,brightness:lightBrightness/100,mode:lightMode,night:nightMode,beaconHz:1};
+  const sceneNight=props.environment?.enabled?daylightFactor(props.environment.timeHours)<.1:nightMode;
+  const lightingSettings:AviationLightSettings={master:lightMaster,front:frontLight,rear:rearLight,left:leftLight,right:rightLight,beacon:beaconLight,strobe:strobeLight,underMotor:underLight,brightness:lightBrightness/100,mode:lightMode,night:sceneNight,beaconHz:1};
   propsRef.current={...props,fullResolution,lighting:lightingSettings};
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const drag = useRef<{ id: number; sx: number; sy: number; lx: number; ly: number; moved: boolean } | null>(null);
@@ -210,11 +215,17 @@ export function Garage3D(props: Garage3DProps) {
     pinchDist.current = null;
     if (drag.current?.id === e.pointerId) drag.current = null;
   };
+  const resetView=()=>{
+    propsRef.current.setCamera({...(propsRef.current.flightBound?FLIGHT_HOME_CAMERA:HOME_CAMERA)});
+    propsRef.current.onResetView?.();
+  };
   const onKeyDown = (e: KeyboardEvent<HTMLCanvasElement>) => {
+    // In the flight viewport arrows must reach the flight controller. Orbit is pointer-driven.
+    if(props.flightControls&&e.key.startsWith('Arrow'))return;
+    if(e.key==='0'){e.preventDefault();resetView();return;}
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '+', '=', '-', '0'].includes(e.key)) return;
     e.preventDefault();
     propsRef.current.setCamera((c) => {
-      if (e.key === '0') return { ...HOME_CAMERA };
       return {
         ...c,
         yaw: c.yaw + (e.key === 'ArrowLeft' ? 0.16 : e.key === 'ArrowRight' ? -0.16 : 0),
@@ -224,31 +235,8 @@ export function Garage3D(props: Garage3DProps) {
     });
   };
 
-  return (
-    <div ref={viewportRef} className={`garage3d-shell${props.flightControls?' garage3d-with-controls':''}${expandedFallback?' garage3d-expanded-fallback':''}`} onKeyDown={event=>{
-      if(expanded&&event.key==='Tab'){
-        const nodes=[...event.currentTarget.querySelectorAll<HTMLElement>('canvas[tabindex],button:not(:disabled),input:not(:disabled),select:not(:disabled),summary')].filter(n=>n.getClientRects().length>0);
-        if(!nodes.length)return;const i=nodes.indexOf(document.activeElement as HTMLElement);
-        event.preventDefault();nodes[(i+(event.shiftKey?-1:1)+nodes.length)%nodes.length].focus({preventScroll:true});
-      }
-    }}>
-      <div className="garage-canvas-wrap garage3d-wrap">
-      <canvas
-        ref={canvasRef}
-        tabIndex={0}
-        aria-label="Interactive 3D Penrose BloodlinkMw drone. Drag to rotate, pinch or scroll to zoom, click a component to select it. Arrow keys rotate, plus and minus zoom, zero resets the view."
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerCancel}
-        onLostPointerCapture={() => { drag.current = null; pointers.current.clear(); pinchDist.current = null; }}
-        onKeyDown={onKeyDown}
-      />
-      {loading&&available&&<div className="garage-canvas-fallback" role="status">Loading 3D aircraft… Flight controls are available below.</div>}
-      {!available && <div className="garage-canvas-fallback">3D WebGL view unavailable in this browser. The simulation controls and telemetry remain available; onboard views require WebGL.</div>}
-      <div className="garage-scene-label"><span>Penrose BloodlinkMw</span><small>3D ENGINEERING MODEL · SIMULATION ONLY</small></div>
-      <div className="garage-scene-hint">Drag to orbit · Scroll or pinch to zoom · Click a part</div>
-      <details className="garage-lighting-panel" open={true}>
+  const utilityControls=<>
+      <details className="garage-lighting-panel">
         <summary><span className="garage-lighting-indicator" aria-hidden="true">●</span> Lighting controls</summary>
         <div className="garage-lighting-actions">
           <label className="garage-light-toggle"><input type="checkbox" checked={lightMaster} onChange={e=>setLightMaster(e.target.checked)}/> Aircraft lights</label>
@@ -268,8 +256,8 @@ export function Garage3D(props: Garage3DProps) {
             <input aria-label="Aircraft LED brightness" type="range" min="10" max="100" step="5" value={lightBrightness} onChange={e=>setLightBrightness(Number(e.target.value))}/>
           </label>
           <div className="garage-light-presets">
-            <button type="button" aria-pressed={!nightMode} onClick={()=>setNightMode(false)}>Day scene</button>
-            <button type="button" aria-pressed={nightMode} onClick={()=>setNightMode(true)}>Night scene</button>
+            <button type="button" aria-pressed={!sceneNight} onClick={()=>{setNightMode(false);props.onSceneTimeChange?.(12);}}>Day scene</button>
+            <button type="button" aria-pressed={sceneNight} onClick={()=>{setNightMode(true);props.onSceneTimeChange?.(1);}}>Night scene</button>
           </div>
           <small>Lights sit on the arms beside each motor; under-motor lamps face down. Beacon and strobe use separate timed flashes.</small>
         </div>
@@ -290,6 +278,34 @@ export function Garage3D(props: Garage3DProps) {
       </div>}
       {available&&!loading&&<button className="garage-render-quality" type="button" aria-pressed={fullResolution} onClick={()=>setFullResolution(v=>!v)} title="Switch between automatic render resolution and full canvas resolution">Graphics: {fullResolution?'Full resolution':`Auto · ${Math.round(renderScale*100)}%`}</button>}
       <details className="garage-performance"><summary>Performance</summary><div>3D first render: {available&&metrics.firstFrameMs!==null?metrics.firstFrameMs+' ms':loading?'Loading…':'Unavailable'}<br/>Rendered FPS: {available?(metrics.fps??'Idle / sampling'):'Unavailable'}<br/>95th percentile frame interval: {available&&metrics.p95Ms!==null?metrics.p95Ms+' ms':'—'}<br/>Render submissions, not display/GPU timing.</div></details>
+  </>;
+
+  return (
+    <div ref={viewportRef} className={`garage3d-shell${props.flightControls?' garage3d-with-controls':''}${expandedFallback?' garage3d-expanded-fallback':''}`} onKeyDown={event=>{
+      if(expanded&&event.key==='Tab'){
+        const nodes=[...event.currentTarget.querySelectorAll<HTMLElement>('canvas[tabindex],button:not(:disabled),input:not(:disabled),select:not(:disabled),summary')].filter(n=>n.getClientRects().length>0);
+        if(!nodes.length)return;const i=nodes.indexOf(document.activeElement as HTMLElement);
+        event.preventDefault();nodes[(i+(event.shiftKey?-1:1)+nodes.length)%nodes.length].focus({preventScroll:true});
+      }
+    }}>
+      <div className="garage-canvas-wrap garage3d-wrap">
+      <canvas
+        ref={canvasRef}
+        tabIndex={0}
+        aria-label={props.flightControls?"Interactive 3D aircraft. Drag to orbit, pinch or focused scroll to zoom. Arrow keys fly the aircraft; zero resets the camera.":"Interactive 3D aircraft. Drag to orbit, pinch or focused scroll to zoom, click a component to select it. Arrow keys rotate, zero resets the camera."}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerCancel}
+        onLostPointerCapture={() => { drag.current = null; pointers.current.clear(); pinchDist.current = null; }}
+        onKeyDown={onKeyDown}
+      />
+      {loading&&available&&<div className="garage-canvas-fallback" role="status">Loading 3D aircraft… Flight controls are available below.</div>}
+      {!available && <div className="garage-canvas-fallback">3D WebGL view unavailable in this browser. The simulation controls and telemetry remain available; onboard views require WebGL.</div>}
+      {!props.flightControls&&<div className="garage-scene-label"><span>Penrose BloodlinkMw</span><small>3D ENGINEERING MODEL · SIMULATION ONLY</small></div>}
+      <div className="garage-scene-hint">Drag to orbit · Scroll or pinch to zoom · Click a part</div>
+      {!props.flightControls&&utilityControls}
+      {props.flightControls&&<button type="button" className="garage-reset-view" onClick={resetView} title="Restore the external camera without resetting flight">Reset view</button>}
       <button ref={fullscreenButton} type="button" className="garage3d-fullscreen-button" aria-label={expanded?'Exit fullscreen':'Expand viewport to fullscreen'} aria-pressed={expanded} title={expanded?'Exit fullscreen (Esc)':'Expand viewport to fullscreen'} onClick={()=>void toggleFullscreen()}>
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d={expanded?'M9 3v6H3 M15 3v6h6 M9 21v-6H3 M15 21v-6h6':'M9 3H3v6 M15 3h6v6 M3 15v6h6 M21 15v6h-6'}/>
@@ -297,8 +313,11 @@ export function Garage3D(props: Garage3DProps) {
         <span>{expanded?'Exit fullscreen':'Fullscreen'}</span>
       </button>
       </div>
-      {props.flightControls&&<section className="garage-flight-dock" aria-label="Flight controller">{props.flightControls}</section>}
+      {props.flightControls&&<section className="garage-flight-dock" aria-label="Flight controller">{props.flightControls}
+        <details className="garage-viewport-options"><summary>Aircraft view &amp; service settings</summary><div className="garage-viewport-utilities">{utilityControls}</div></details>
+      </section>}
     </div>
   );
 }
+
 

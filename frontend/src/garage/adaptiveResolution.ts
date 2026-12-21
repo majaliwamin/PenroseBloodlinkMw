@@ -7,7 +7,7 @@ export function pixelRatioFor(width:number,height:number,scale:number,lowPower:b
   const budget=lowPower?1_600_000:2_600_000;
   const adaptiveRatio=nativeRatio*Math.max(.7,Math.min(1,scale));
   const budgetRatio=Math.sqrt(budget/Math.max(1,width*height));
-  return Math.min(nativeRatio,adaptiveRatio,budgetRatio);
+  return Math.min(nativeRatio,Math.max(1,Math.min(adaptiveRatio,budgetRatio)));
 }
 export class AdaptiveResolution {
   scale:number;

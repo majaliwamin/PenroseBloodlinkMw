@@ -49,9 +49,6 @@
 .vf-settings summary { cursor: pointer; font-weight: 700; color: var(--text); margin-bottom: 8px; }
 @media(max-width:600px){ .vf-engine-start { flex-direction: column; align-items: stretch; } .vf-motor-readouts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
-/* Keep the primary controls in normal flow immediately after the 3D scene. */
-.vf-model .garage3d-with-controls>.garage3d-wrap{height:clamp(210px,calc(100dvh - 340px),480px);min-height:0}
-@media(max-width:760px){.vf-model .garage3d-with-controls>.garage3d-wrap{height:clamp(180px,calc(100dvh - 390px),340px)}}
 .vf-motor-readouts progress{width:100%;height:7px;accent-color:#43b8a6}
 .vf-motor-grid select,.vf-motor-grid input[type=number]{width:100%;min-width:0;background:var(--surface,#17212f);color:inherit;border:1px solid currentColor;border-radius:5px;padding:5px}
 
@@ -67,3 +64,19 @@
 .vf-world-presets button{border:1px solid var(--line,#c9d1de);background:var(--card,#fff);color:var(--text);border-radius:6px;padding:6px 8px;font-size:10.5px;cursor:pointer}
 .vf-world-bar{display:flex;flex-wrap:wrap;gap:6px 16px;padding:8px 14px;border-top:1px solid var(--line);background:#f7fafc;color:var(--muted);font-size:11px;line-height:1.4}
 .vf-world-bar b{color:var(--text)}
+
+/* A single responsive flight viewport; utilities expand below the flight dock. */
+.vf-model .garage3d-with-controls>.garage3d-wrap{height:clamp(320px,calc(100dvh - 270px),760px);min-height:320px}
+.vf-model .garage3d-with-controls:fullscreen>.garage3d-wrap,.vf-model .garage3d-with-controls.garage3d-expanded-fallback>.garage3d-wrap{flex:1 1 0!important;min-height:0!important;height:auto!important}
+.virtual-flight{gap:10px}
+.vf-stage-top{padding:8px 12px}
+.vf-flight-settings{min-width:0;border:1px solid #46617c;border-radius:7px}
+.vf-flight-settings>summary{cursor:pointer;padding:8px 10px;font-weight:700}
+.vf-flight-settings .vf-world-controls,.vf-flight-settings .vf-motor-grid{background:#182a3e;color:#eef4ff;border-radius:0}
+.vf-flight-settings label,.vf-flight-settings label b{color:#e2edf7}
+.vf-flight-settings select,.vf-flight-settings input[type=number],.vf-flight-settings button{background:#263b52;color:#eef4ff;border-color:#59728b}
+.vf-world-bar{background:var(--card)}
+@media(max-width:760px){.vf-model .garage3d-with-controls>.garage3d-wrap{height:clamp(260px,45dvh,520px);min-height:260px}}
+@media(max-height:480px) and (orientation:landscape){.vf-model .garage3d-with-controls>.garage3d-wrap{height:280px;min-height:280px}}
+
+@media(max-width:760px){.vf-stage-top>span:first-child{display:none}.vf-stage-top{letter-spacing:.04em;padding:7px 10px}}
