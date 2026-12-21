@@ -399,9 +399,10 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       if (!worldActive) {
         hemi.color.setHex(0xd8e8f8); hemi.groundColor.setHex(0x586674); hemi.intensity = 1.35;
         key.color.setHex(0xffffff); fill.color.setHex(0xa9cbed); rim.color.setHex(0xe8f3ff);
-        const sceneGain = lighting.night ? 0.72 : 1;
+        const sceneGain = lighting.night ? 0.13 : 1;
+        hemi.intensity = lighting.night ? 0.22 : 1.35;
         key.intensity = 2.9 * sceneGain; fill.intensity = 1.0 * sceneGain; rim.intensity = 1.25 * sceneGain;
-        scene.background = studioBackground; scene.fog = studioFog;
+        scene.background = lighting.night ? new THREE.Color(0x071020) : studioBackground; scene.fog = lighting.night ? new THREE.Fog(0x071020, studioFog.near, studioFog.far) : studioFog;
         renderer.toneMappingExposure = lighting.night ? 1.02 : 1.18;
       }
       const nextGain=worldActive&&env ? .12+.68*daylightFactor(env.timeHours) : lighting.night ? .22 : .8;
