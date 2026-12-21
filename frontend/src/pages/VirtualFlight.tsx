@@ -82,8 +82,9 @@ export function VirtualFlightPage(){
   const environment:EnvironmentSettings={enabled:worldOn,locationId:location.id,label:location.name,lat:location.lat,lng:location.lng,kind:location.kind,weatherId,timeHours};
   useEffect(()=>{setWorldStats(null);},[location.lat,location.lng,location.kind]);
   // Weather supplies the base wind, drifting direction and gust amplitude used by the shared flight physics.
-  const applyPresetLocation=(id:string)=>{
-    if(flight.getState().phase!=='OFF'||flight.getState().armed)return;
+  const applyPresetLocation=(id:string,resetForCampus=false)=>{
+    if(!resetForCampus&&(flight.getState().phase!=='OFF'||flight.getState().armed))return;
+    if(resetForCampus){held.current.clear();setKeys([]);phoneSession.current.disable(flight,'Switching to MUST clinic simulation');syncPhone();if(modeRef.current==='controller')controller.disable('Switching to MUST clinic simulation');modeRef.current='computer';setMode('computer');setThrottle(50);setManualMotors(false);flight.releaseInputs();}
     flight.reset();setCampusOverview(false);setOnboardView('orbit');setCamera(id===MUST_LOCATION_ID?MUST_HOME_CAMERA:FLIGHT_HOME_CAMERA);setWorldOn(true);
     if(id==='custom'){setLocation(locationByCoords(parseFloat(customLat)||0,parseFloat(customLng)||0,customKind));return;}
     const next=locationById(id);setLocation(next);setCustomLat(next.lat.toFixed(6));setCustomLng(next.lng.toFixed(6));setCustomKind(next.kind);
@@ -208,7 +209,7 @@ export function VirtualFlightPage(){
   const startDisabled=(phase==='OFF'&&(missingCore||(mode==='computer'&&!snap.armed)||(mode==='controller'&&!controller.canStart)||(mode==='mobile'&&!phoneUi.active)))||!(phase==='OFF'||phase==='READY'||phase==='FLYING'||phase==='LANDING');
   return <main className="virtual-flight">
     <section className="vf-stage">
-      <div className="vf-stage-top"><span>Penrose BloodlinkMw · 3D ENGINEERED MODEL</span><span>{garage.linked?'GARAGE ASSEMBLY LINKED':'STANDARD GARAGE ASSEMBLY'} · {snap.phaseLabel.toUpperCase()} · SIMULATION</span>{!campus&&<button className="vf-campus-shortcut" disabled={locationLocked} onClick={()=>applyPresetLocation(MUST_LOCATION_ID)}>Fly at MUST Clinic</button>}{campus&&<button className="vf-campus-shortcut" onClick={toggleCampusOverview}>{campusOverview?'Aircraft view':'Campus overview'}</button>}</div>
+      <div className="vf-stage-top"><span>Penrose BloodlinkMw · 3D ENGINEERED MODEL</span><span>{garage.linked?'GARAGE ASSEMBLY LINKED':'STANDARD GARAGE ASSEMBLY'} · {snap.phaseLabel.toUpperCase()} · SIMULATION</span>{!campus&&<button className="vf-campus-shortcut" type="button" onClick={()=>applyPresetLocation(MUST_LOCATION_ID,true)}>Fly at MUST Clinic</button>}{campus&&<button className="vf-campus-shortcut" onClick={toggleCampusOverview}>{campusOverview?'Aircraft view':'Campus overview'}</button>}</div>
       <div className="vf-model">
         <Garage3D parts={garage.parts} visualEdits={garage.visualEdits} camera={camera} setCamera={setCamera} selected={null} onSelect={(_id:PartId)=>{}} explode={0} cutaway={false} isolate={null} hidden={[]} wireframe={false} drawers={drawers} onDrawersChange={setDrawers} access={access} onAccessChange={setAccess} serviceLocked={phase!=='OFF'} onServiceClosedChange={setServiceClosed} flightBound campusOverview={campusOverview} onboardView={onboardView} onboardFov={onboardFov} onboardAngle={onboardAngle} onResetView={()=>{setOnboardView('orbit');setCampusOverview(false);if(campus)setCamera(MUST_HOME_CAMERA);}} onSceneTimeChange={setTimeHours} environment={environment} onWorldStats={setWorldStats} flightControls={<>
           <div className="garage-flight-status"><strong>Flight controller · {mode==='computer'?'Keyboard / touch':mode==='mobile'?'Phone':'Gamepad'}</strong><span>{snap.phaseLabel} · {snap.altitudeM.toFixed(1)} m · {snap.speedMS.toFixed(1)} m/s · {snap.headingDeg.toFixed(0)}°</span></div>
