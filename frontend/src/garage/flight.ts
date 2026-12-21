@@ -632,7 +632,7 @@ export class FlightSim {
     // Time-compressed visual training route, separate from untimed physics missions.
     if(mission?.durationSec && ['climb','transit','landing'].includes(mission.stage)){
       const t=clamp((s.simTimeSec-mission.startedAt)/mission.durationSec,0,1);
-      const ease=(v:number)=>{v=clamp(v,0,1);return v*v*(3-2*v);};
+      const ease=(v:number)=>{v=clamp(v,0,1);return v*v*v*(10+v*(-15+6*v));};
       const progress=ease((t-.2)/.6);
       const ox=mission.originX??0,oz=mission.originZ??0;
       const x=ox+(mission.x-ox)*progress,z=oz+(mission.z-oz)*progress;
