@@ -266,8 +266,6 @@ export class FlightSim {
 
   /** All control sources (keyboard, touch pad, scenarios, paired phone) write through this one method. */
   setInputs(patch: Partial<FlightInputs>) {
-    const mission=this.state.medicalMission;
-    if(mission?.durationSec&&['climb','transit','landing'].includes(mission.stage))return;
     const i = this.state.inputs;
     if (patch.forward !== undefined) i.forward = clamp(finite(patch.forward), -1, 1);
     if (patch.strafe !== undefined) i.strafe = clamp(finite(patch.strafe), -1, 1);
