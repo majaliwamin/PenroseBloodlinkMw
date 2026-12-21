@@ -306,3 +306,24 @@ describe('Shared Garage flight simulator', () => {
     expect(new Set(motors.map((m) => m.position)).size).toBe(6);
   });
 });
+
+ describe('Timed MUST clinic mission regression',()=>{
+  for(const duration of [5,10,30,180]) it('lands at the mapped pad after '+duration+' simulated seconds despite stick inputs',()=>{
+    const sim=startedSim();
+    expect(sim.requestMedicalDelivery({x:105,z:10},28,'Training cargo',duration)).toBe(true);
+    run(sim,duration/2);
+    expect(sim.snapshot().altitudeM).toBeGreaterThan(0);
+    sim.setInputs({forward:1,collective:1,yaw:1});
+    run(sim,duration/2);
+    const landed=sim.snapshot();
+    expect(landed.medicalMission?.stage).toBe('arrived');
+    expect(landed.xM).toBeCloseTo(105,6);
+    expect(landed.zM).toBeCloseTo(10,6);
+    expect(landed.altitudeM).toBe(0);
+    expect(landed.speedMS).toBe(0);
+    run(sim,10);
+    expect(sim.snapshot().phase).toBe('OFF');
+    expect(sim.snapshot().xM).toBeCloseTo(105,6);
+    expect(sim.completeMedicalHandover()).toBe(true);
+  });
+});
