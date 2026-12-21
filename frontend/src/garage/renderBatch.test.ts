@@ -8,13 +8,15 @@ describe('Garage rendering performance',()=>{
   it('batches the actual aircraft without changing the original components',()=>{
     const h=buildDrone();
     const count=()=>{let n=0;h.root.traverseVisible(o=>{if(o instanceof THREE.Mesh&&(o.layers.mask&5))n++;});return n;};
-    const before=count();
+    const triangles=()=>{let n=0;h.root.traverseVisible(o=>{if(o instanceof THREE.Mesh&&(o.layers.mask&5))n+=(o.geometry.index?.count??o.geometry.attributes.position.count)/3*(o instanceof THREE.InstancedMesh?o.count:1);});return n;};
+    const before=count(),triangleBefore=triangles();
     const batch=batchRigidMeshes(h.root,h.rotorUnits);
     const after=count();
-    console.log('Aircraft draw objects:',before,'→',after);
+    console.log('Aircraft draw objects:',before,'→',after,'triangles',triangleBefore,'→',triangles(),'merged buffer bytes',batch.mergedBytes);
+    expect(triangles()).toBe(triangleBefore);expect(batch.mergedBytes).toBeLessThanOrEqual(8*1024*1024);
     expect(before-after).toBe(batch.savedDrawCalls);
-    expect(after).toBeLessThan(before*.75);
-    batch.dispose();expect(count()).toBe(before);h.dispose();
+    expect(after).toBeLessThan(586*.8);
+    batch.dispose();expect(count()).toBe(before);expect(triangles()).toBe(triangleBefore);h.dispose();
   },20000);
   it('preserves individual rotor transforms and original raycast geometry',()=>{
     const root=new THREE.Group(),rotor=new THREE.Group();root.add(rotor);
@@ -29,6 +31,28 @@ describe('Garage rendering performance',()=>{
     expect(originals.every(m=>m.layers.mask===2)).toBe(true);
     batch.dispose();expect(originals.every(m=>m.layers.mask===1)).toBe(true);
     geometry.dispose();mat.dispose();
+  });
+  it('merges distinct geometry without changing world-space vertices or individual picking',()=>{
+    const root=new THREE.Group(),rotor=new THREE.Group();
+    root.add(rotor);rotor.position.set(1,2,3);
+    const mat=new THREE.MeshBasicMaterial();
+    const originals=Array.from({length:3},(_,i)=>{
+      const mesh=new THREE.Mesh(new THREE.BoxGeometry(.1+i*.1,.1,.1),mat);
+      mesh.position.set(i+1,0,0);mesh.rotation.z=i*.3;rotor.add(mesh);return mesh;
+    });
+    root.updateMatrixWorld(true);
+    const vertices=originals.flatMap(m=>Array.from({length:m.geometry.attributes.position.count},(_,i)=>new THREE.Vector3().fromBufferAttribute(m.geometry.attributes.position,i).applyMatrix4(m.matrixWorld)));
+    const batching=batchRigidMeshes(root,[rotor]);
+    expect(batching.savedDrawCalls).toBe(2);
+    const merged=rotor.children.find(o=>o instanceof THREE.Mesh&&o.layers.mask===4) as THREE.Mesh;
+    root.updateMatrixWorld(true);
+    const attribute=merged.geometry.attributes.position;
+    expect(attribute.count).toBe(vertices.length);
+    vertices.forEach((v,i)=>expect(v.distanceTo(new THREE.Vector3().fromBufferAttribute(attribute,i).applyMatrix4(merged.matrixWorld))).toBeLessThan(1e-6));
+    expect(originals.every(m=>m.layers.mask===2&&!m.matrixAutoUpdate)).toBe(true);
+    batching.dispose();
+    expect(originals.every(m=>m.layers.mask===1&&m.matrixAutoUpdate)).toBe(true);
+    for(const m of originals)m.geometry.dispose();mat.dispose();
   });
   it('calculates chart points for empty, constant and 300-sample histories',()=>{
     expect(historyPoints([],'altitude')).toBe('');

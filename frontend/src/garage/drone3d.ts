@@ -15,21 +15,10 @@ import {ARM_VISUAL,PROPULSION} from './propulsionStudy';
 import {ROTOR_REFERENCE} from './modernParts';
 import {visualDefault,type VisualEdits,type VisualComponent} from './visualEdits';
 
-export type ViewMode = 'standard' | 'internal' | 'exploded' | 'section' | 'component' | 'maintenance';
-
-export const VIEW_MODE_LABEL: Record<ViewMode, string> = {
-  standard: 'Standard',
-  internal: 'Internal (x-ray)',
-  exploded: 'Exploded',
-  section: 'Cross-section',
-  component: 'Component',
-  maintenance: 'Maintenance',
-};
-
-export interface CompartmentDisplay { text: string; ok?: boolean; label?: string }
+import {ROTOR_RADIUS,GROUND_Y,closedAccess,type ViewMode,type CompartmentDisplay,type ServiceAccess} from './droneModelTypes';
+export {ROTOR_RADIUS,GROUND_Y,closedAccess,VIEW_MODE_LABEL,type ViewMode,type CompartmentDisplay,type ServiceAccess} from './droneModelTypes';
 
 const DEG = Math.PI / 180;
-export const ROTOR_RADIUS = 2.72;
 const BODY_A = 1.10;                       // octagonal housing apothem (flats across X)
 const BODY_Z = 0.74;                       // depth scale of the octagonal housing
 const BODY_R = BODY_A / Math.cos(22.5 * DEG);
@@ -38,9 +27,6 @@ const CARRIER_Y = -0.62;
 const CARRIER_TOP = -0.12;
 const CARRIER_BOTTOM = -1.12;
 const DRAWER_TRAVEL = 1.30;
-export type ServiceAccess={avionics:boolean;battery:boolean;esc:boolean;C1Lid:boolean;C2Lid:boolean};
-export const closedAccess=():ServiceAccess=>({avionics:false,battery:false,esc:false,C1Lid:false,C2Lid:false});
-export const GROUND_Y = -1.478;
 
 interface Preset {
   p: THREE.MeshStandardMaterialParameters;
@@ -138,6 +124,7 @@ export interface DroneHandle {
   components: readonly VisualComponent[];
   connections: readonly {id:string;from:THREE.Object3D;to:THREE.Object3D;mesh:THREE.Mesh}[];
   setVisualEdits(edits:VisualEdits):void;
+  configure(update:()=>void):void;
   detailTarget(id:string):THREE.Object3D | null;
   setParts(parts: Assembly | undefined): void;
   setVisibility(hidden: readonly PartId[], isolate: PartId | null): void;
@@ -1252,7 +1239,10 @@ export function buildDrone(): DroneHandle {
     }
   }
 
+  let configurationDepth=0,transformsPending=false;
   const applyTransforms = () => {
+    if(configurationDepth){transformsPending=true;return;}
+    transformsPending=false;
     const e = clamp(explodeValue, 0, 1);
     const parts = lastParts;
     for (const p of PARTS) {
@@ -1341,6 +1331,7 @@ export function buildDrone(): DroneHandle {
     rotorUnits,cameraLenses,
     setFlightLights(nav,beacon){for(const item of flightLights){const on=item.beacon?beacon:nav;item.material.emissiveIntensity=on?3:0;item.light.intensity=on?1.7:0;}},
     components,connections,
+    configure(update){configurationDepth++;try{update();}finally{if(--configurationDepth===0&&transformsPending)applyTransforms();}},
     detailTarget(id){return detailObjects.get(id)??null},
     setVisualEdits(edits){visualEdits=edits;applyTransforms()},
     setParts(parts) {
@@ -1463,8 +1454,7 @@ export function buildDrone(): DroneHandle {
     },
   };
 
-  applyMode();
-  applyVisibility();
+  handle.configure(()=>{applyMode();applyVisibility();});
   return handle;
 }
 

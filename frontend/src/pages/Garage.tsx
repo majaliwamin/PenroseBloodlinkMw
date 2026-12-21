@@ -1,22 +1,14 @@
-import {DynamicsStudio} from '../garage/DynamicsStudio';
-import {ContactStudio} from '../garage/ContactStudio';
-import {PrecisionStudio} from '../garage/Precision.tsx';
-import {AdvancedCadStudio} from '../garage/AdvancedCad';
-import {ManufacturingStudio} from '../garage/Manufacturing.tsx';
-import {PhysicalPanel} from '../garage/Physical.tsx';
-import {Engineering} from '../garage/Engineering.tsx';
 import {useLaboratory,Tools,Simulation} from '../garage/Lab';
-import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {lazy,Suspense,useEffect,useRef,useState,type ReactNode} from 'react';
 import {Link,useSearchParams} from 'react-router-dom';
-import {Academy} from '../garage/Academy.tsx';
 import {Icon} from '../components/Icons';
 import {useApi} from '../lib/useApi';
 import {HOME_CAMERA,VIEWS,type Camera} from '../garage/DroneViewport';
 import {Garage3D} from '../garage/Garage3D';
-import {closedAccess} from '../garage/drone3d';
-import {VIEW_MODE_LABEL,type ViewMode} from '../garage/drone3d';
+import {closedAccess} from '../garage/droneModelTypes';
+import {VIEW_MODE_LABEL,type ViewMode} from '../garage/droneModelTypes';
 import {flight,PHASE_LABEL} from '../garage/flight';
-import type {CompartmentDisplay} from '../garage/drone3d';
+import type {CompartmentDisplay} from '../garage/droneModelTypes';
 import {PARTS,clamp,type PartId} from '../garage/model';
 import './Garage.css';
 import {PropulsionStudy} from '../garage/PropulsionStudy';
@@ -24,6 +16,15 @@ import {ModernReferences} from '../garage/ModernReferences';
 import {VisualEditor} from '../garage/VisualEditor';
 import type {VisualComponent} from '../garage/visualEdits';
 import {studioGroups,studios,studioFromParams,studioParams,type StudioId} from '../garage/workspace';
+
+const DynamicsStudio=lazy(()=>import('../garage/DynamicsStudio').then(module=>({default:module.DynamicsStudio})));
+const ContactStudio=lazy(()=>import('../garage/ContactStudio').then(module=>({default:module.ContactStudio})));
+const PrecisionStudio=lazy(()=>import('../garage/Precision.tsx').then(module=>({default:module.PrecisionStudio})));
+const AdvancedCadStudio=lazy(()=>import('../garage/AdvancedCad').then(module=>({default:module.AdvancedCadStudio})));
+const ManufacturingStudio=lazy(()=>import('../garage/Manufacturing.tsx').then(module=>({default:module.ManufacturingStudio})));
+const PhysicalPanel=lazy(()=>import('../garage/Physical.tsx').then(module=>({default:module.PhysicalPanel})));
+const Engineering=lazy(()=>import('../garage/Engineering.tsx').then(module=>({default:module.Engineering})));
+const Academy=lazy(()=>import('../garage/Academy.tsx').then(module=>({default:module.Academy})));
 
 interface FleetAircraft {
   id:string;code:string;name:string;model:string;payload_serial:string;firmware:string;adapter:string;status:string;
@@ -71,7 +72,7 @@ function Bench({aircraft,fleet,setAircraftId}:{aircraft?:FleetAircraft;fleet:Ret
   useEffect(()=>{try{localStorage.setItem('penrose-garage-theme',theme)}catch{/* theme remains session-local */}},[theme]);
   useEffect(()=>{if(!menu)return;const focusable=()=>Array.from(menuRef.current?.querySelectorAll<HTMLElement>('button,a[href]')??[]);focusable()[0]?.focus();const h=(e:KeyboardEvent)=>{if(e.key==='Escape'){setMenu(false);menuButton.current?.focus()}else if(e.key==='Tab'){const items=focusable(),first=items[0],last=items.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus()}}};window.addEventListener('keydown',h);return()=>window.removeEventListener('keydown',h)},[menu]);
   const navigate=(id:StudioId)=>{setVisited(prev=>prev.includes(id)?prev:[...prev,id]);setMenu(false);setParams(studioParams(params,id));heading.current?.closest('.main')?.scrollTo({top:0});requestAnimationFrame(()=>heading.current?.focus())};
-  const panel=(id:StudioId,child:ReactNode,retain=true)=>(studio===id||(retain&&visited.includes(id)))?<div key={id} className="gw-studio" hidden={studio!==id} aria-label={studios.find(x=>x.id===id)?.label}>{child}</div>:null;
+  const panel=(id:StudioId,child:ReactNode,retain=true)=>(studio===id||(retain&&visited.includes(id)))?<div key={id} className="gw-studio" hidden={studio!==id} aria-label={studios.find(x=>x.id===id)?.label}><Suspense fallback={<p role="status">Loading studio…</p>}>{child}</Suspense></div>:null;
   const [camera,setCamera]=useState<Camera>(HOME_CAMERA);
   const [explode,setExplode]=useState(0);
   const [mode,setMode]=useState<ViewMode>('standard');

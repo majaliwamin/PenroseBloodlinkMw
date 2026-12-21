@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { apiPost, apiGet, api } from '../lib/api';
 import { Garage3D } from '../garage/Garage3D';
-import {closedAccess} from '../garage/drone3d';
+import {closedAccess} from '../garage/droneModelTypes';
 import { HOME_CAMERA, type Camera } from '../garage/DroneViewport';
 import { PARTS, standard, clamp, type Assembly, type PartId } from '../garage/model';
 import { flight, FLIGHT_MODES, type FlightMode, type FlightSnapshot } from '../garage/flight';
