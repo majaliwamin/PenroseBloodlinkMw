@@ -134,8 +134,8 @@ export function Garage3D(props: Garage3DProps) {
   const [lightBrightness,setLightBrightness]=useState(75);
   const [nightMode,setNightMode]=useState(false);
   const [lightMode,setLightMode]=useState<LightingMode>('auto');
-  const sceneNight=props.environment?.enabled?daylightFactor(props.environment.timeHours)<.1:nightMode;
-  const lightingSettings:AviationLightSettings={master:lightMaster,front:frontLight,rear:rearLight,left:leftLight,right:rightLight,beacon:beaconLight,strobe:strobeLight,underMotor:underLight,brightness:lightBrightness/100,mode:lightMode,night:sceneNight,beaconHz:1};
+  const sceneNight=props.environment?daylightFactor(props.environment.timeHours)<.1:nightMode;
+  const lightingSettings:AviationLightSettings={master:sceneNight||lightMaster,front:frontLight,rear:rearLight,left:sceneNight||leftLight,right:sceneNight||rightLight,beacon:beaconLight,strobe:strobeLight,underMotor:underLight,brightness:lightBrightness/100,mode:sceneNight&&lightMode==='off'?'auto':lightMode,night:sceneNight,beaconHz:1};
   propsRef.current={...props,fullResolution,lighting:lightingSettings};
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const drag = useRef<{ id: number; sx: number; sy: number; lx: number; ly: number; moved: boolean } | null>(null);
