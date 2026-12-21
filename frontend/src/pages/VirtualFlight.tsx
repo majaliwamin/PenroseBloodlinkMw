@@ -2,7 +2,8 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { apiPost, ApiError, api } from '../lib/api';
 import { Garage3D } from '../garage/Garage3D';
 import {closedAccess} from '../garage/droneModelTypes';
-import { HOME_CAMERA, type Camera } from '../garage/DroneViewport';
+import type { Camera } from '../garage/DroneViewport';
+import {FLIGHT_HOME_CAMERA} from '../garage/orbitFraming';
 import { PARTS, standard, clamp, type Assembly, type PartId } from '../garage/model';
 import { flight, FLIGHT_MODES, type FlightMode, type FlightSnapshot } from '../garage/flight';
 import './VirtualFlight.css';
@@ -47,7 +48,7 @@ export function VirtualFlightPage(){
   const [serviceClosed,setServiceClosed]=useState(true);
   const missingCore=serviceOpen||!serviceClosed||['frame','arms','esc','motors','propellers','battery','controller','landing','carrier'].some(id=>!garage.parts[id as PartId].installed)||Object.entries(garage.visualEdits).some(([id,e])=>!e.installed&&/^(frame|arms|esc|motors|propellers|battery|controller|landing|carrier):/.test(id));
   useEffect(()=>{if(missingCore)flight.reset();},[missingCore]);
-  const [camera,setCamera]=useState<Camera>(HOME_CAMERA);
+  const [camera,setCamera]=useState<Camera>(FLIGHT_HOME_CAMERA);
   const [onboardView,setOnboardView]=useState<'orbit'|'front'|'down'>('orbit');
   const [onboardFov,setOnboardFov]=useState(70);
   const [onboardAngle,setOnboardAngle]=useState(0);
@@ -185,18 +186,17 @@ export function VirtualFlightPage(){
   const startAction=()=>{if(phase==='OFF'&&(missingCore||(mode==='computer'&&!snap.armed)||(mode==='controller'&&!controller.canStart)||(mode==='mobile'&&!phoneUi.active)))return;if(phase==='OFF')act(()=>flight.start());else if(phase==='READY'||phase==='FLYING'||phase==='LANDING'){if(mode==='mobile')disablePhone('Desktop stop. Re-enable after motors stop.');act(()=>flight.stop());}};
   const startDisabled=(phase==='OFF'&&(missingCore||(mode==='computer'&&!snap.armed)||(mode==='controller'&&!controller.canStart)||(mode==='mobile'&&!phoneUi.active)))||!(phase==='OFF'||phase==='READY'||phase==='FLYING'||phase==='LANDING');
   return <main className="virtual-flight">
-    <header className="vf-heading"><div><h2>Virtual Flight Control</h2><p>Fly the same 3D Penrose BloodlinkMw model and shared aircraft state used in the Garage workbench.</p></div><span className="vf-status"><i/> SIMULATION ACTIVE</span></header>
     <section className="vf-stage">
       <div className="vf-stage-top"><span>Penrose BloodlinkMw · 3D ENGINEERED MODEL</span><span>{garage.linked?'GARAGE ASSEMBLY LINKED':'STANDARD GARAGE ASSEMBLY'} · {snap.phaseLabel.toUpperCase()} · SIMULATION</span></div>
       <div className="vf-model">
-        <Garage3D parts={garage.parts} visualEdits={garage.visualEdits} camera={camera} setCamera={setCamera} selected={null} onSelect={(_id:PartId)=>{}} explode={0} cutaway={false} isolate={null} hidden={[]} wireframe={false} drawers={drawers} onDrawersChange={setDrawers} access={access} onAccessChange={setAccess} serviceLocked={phase!=='OFF'} onServiceClosedChange={setServiceClosed} flightBound onboardView={onboardView} onboardFov={onboardFov} onboardAngle={onboardAngle} environment={environment} onWorldStats={setWorldStats} flightControls={<>
+        <Garage3D parts={garage.parts} visualEdits={garage.visualEdits} camera={camera} setCamera={setCamera} selected={null} onSelect={(_id:PartId)=>{}} explode={0} cutaway={false} isolate={null} hidden={[]} wireframe={false} drawers={drawers} onDrawersChange={setDrawers} access={access} onAccessChange={setAccess} serviceLocked={phase!=='OFF'} onServiceClosedChange={setServiceClosed} flightBound onboardView={onboardView} onboardFov={onboardFov} onboardAngle={onboardAngle} onResetView={()=>setOnboardView('orbit')} onSceneTimeChange={setTimeHours} environment={environment} onWorldStats={setWorldStats} flightControls={<>
           <div className="garage-flight-status"><strong>Flight controller · {mode==='computer'?'Keyboard / touch':mode==='mobile'?'Phone':'Gamepad'}</strong><span>{snap.phaseLabel} · {snap.altitudeM.toFixed(1)} m · {snap.speedMS.toFixed(1)} m/s · {snap.headingDeg.toFixed(0)}°</span></div>
           <div className="garage-flight-actions"><button disabled={phase!=='OFF'||missingCore||mode!=='computer'} onClick={()=>act(()=>snap.armed?flight.disarm():flight.arm())}>{snap.armed?'Disarm':'Arm'}</button><button className={phase==='OFF'?'flight-primary':''} disabled={startDisabled} onClick={startAction}>{startLabel}</button><button disabled={phase!=='READY'||snap.manualMotors||missingCore||(mode==='controller'&&!controller.status.active)||(mode==='mobile'&&!phoneUi.active)} onClick={()=>act(()=>flight.requestTakeoff())}>Take off</button><button disabled={phase!=='FLYING'||mode==='mobile'} onClick={()=>act(()=>flight.hover())}>Hover</button><button disabled={phase!=='FLYING'||mode==='mobile'} onClick={()=>act(()=>flight.cruise())}>Cruise</button><button disabled={phase!=='FLYING'} onClick={()=>{if(mode==='mobile')disablePhone('Desktop landing. Re-enable after motors stop.');act(()=>flight.requestLanding());}}>Land</button><button className="flight-emergency" disabled={phase==='OFF'} onClick={emergency}>Emergency stop</button><button onClick={resetFlight}>Reset</button><button onClick={release}>Release controls</button></div>
           {mode==='computer'&&<><div className="garage-flight-actions garage-flight-directions" aria-label="Virtual flight directions">{([['w','Forward'],['s','Reverse'],['a','Left'],['d','Right'],['e','Climb'],['q','Descend'],['arrowleft','Yaw left'],['arrowright','Yaw right']] as const).map(([key,label])=><button key={key} disabled={phase!=='FLYING'} onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);hold(key,true)}} onPointerUp={()=>hold(key,false)} onPointerCancel={()=>hold(key,false)} onLostPointerCapture={()=>hold(key,false)} onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();hold(key,true)}}} onKeyUp={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();hold(key,false)}}} onBlur={()=>hold(key,false)}>{label}</button>)}</div><label className="flight-collective">Collective <b>{throttle}%</b><input type="range" min="0" max="100" value={throttle} disabled={!running} onChange={e=>setThrottle(Number(e.target.value))}/></label></>}
-          <div className="vf-motor-grid">          <label>Flight mode<select value={snap.mode} onChange={e=>{flight.setFlightMode(e.target.value as FlightMode);pushSnapshot();}}>{FLIGHT_MODES.map(m=><option key={m} value={m}>{m==='Autonomous delivery'?'Autonomous delivery (25 m north)':m}</option>)}</select></label>
+          <details className="vf-flight-settings"><summary>Flight mode, camera &amp; environment</summary><div className="vf-motor-grid"><label>Flight mode<select value={snap.mode} onChange={e=>{flight.setFlightMode(e.target.value as FlightMode);pushSnapshot();}}>{FLIGHT_MODES.map(m=><option key={m} value={m}>{m==='Autonomous delivery'?'Autonomous delivery (25 m north)':m}</option>)}</select></label>
           <label>Camera view<select value={onboardView} onChange={e=>setOnboardView(e.target.value as typeof onboardView)}><option value="orbit">External</option><option value="front">Forward live</option><option value="down">Downward live</option></select></label>
-          <label>Camera field of view {onboardFov}°<input type="range" min="45" max="110" value={onboardFov} onChange={e=>setOnboardFov(+e.target.value)}/></label>
-          <label>Camera viewing angle {onboardAngle}°<input type="range" min="-25" max="25" value={onboardAngle} onChange={e=>setOnboardAngle(+e.target.value)}/></label>
+          <label>Camera field of view {onboardFov}°<input type="range" min="45" max="110" disabled={onboardView==='orbit'} value={onboardFov} onChange={e=>setOnboardFov(+e.target.value)}/></label>
+          <label>Camera viewing angle {onboardAngle}°<input type="range" min="-25" max="25" disabled={onboardView==='orbit'} value={onboardAngle} onChange={e=>setOnboardAngle(+e.target.value)}/></label>
           <label className="vf-world-toggle"><input type="checkbox" checked={worldOn} onChange={e=>setWorldOn(e.target.checked)}/> Geospatial world &amp; daylight</label>
 </div>
 <div className="vf-world-controls" aria-label="World, weather and daylight controls">
@@ -209,6 +209,7 @@ export function VirtualFlightPage(){
           <label>Time of day <b>{timeHours.toFixed(1)} h</b><input aria-label="Time of day" type="range" min="0" max="24" step="0.25" value={timeHours} onChange={e=>setTimeHours(+e.target.value)}/></label>
           <div className="vf-world-presets"><button type="button" onClick={()=>{setTimeHours(DEFAULT_TIME_HOURS);setWeatherId('clear');}}>Bright midday</button><button type="button" onClick={()=>setTimeHours(20.5)}>Dusk</button><button type="button" onClick={()=>setTimeHours(1)}>Night</button></div>
         </div>
+        </details>
         <span className="garage-flight-help" role="status">{snap.message}</span>
         </>} />
       </div>
@@ -249,4 +250,5 @@ export function VirtualFlightPage(){
     </div>
   </main>;
 }
+
 

@@ -32,6 +32,21 @@ describe('Garage rendering performance',()=>{
     batch.dispose();expect(originals.every(m=>m.layers.mask===1)).toBe(true);
     geometry.dispose();mat.dispose();
   });
+  it('retains mirrored propellers as ordinary meshes instead of unsupported negative instances',()=>{
+    const root=new THREE.Group(),rotor=new THREE.Group();root.add(rotor);
+    const geometry=new THREE.BoxGeometry(.1,.1,1),mat=new THREE.MeshStandardMaterial();
+    const mirrors=Array.from({length:2},(_,i)=>{const mesh=new THREE.Mesh(geometry,mat);mesh.position.x=i;mesh.scale.z=-1;rotor.add(mesh);return mesh});
+    const normals=Array.from({length:2},(_,i)=>{const mesh=new THREE.Mesh(geometry,mat);mesh.position.x=i;rotor.add(mesh);return mesh});
+    const batching=batchRigidMeshes(root,[rotor]);
+    expect(mirrors.every(mesh=>mesh.layers.mask===1&&mesh.scale.z===-1)).toBe(true);
+    expect(normals.every(mesh=>mesh.layers.mask===2)).toBe(true);
+    const instances=rotor.children.find(x=>x instanceof THREE.InstancedMesh) as THREE.InstancedMesh;
+    const matrix=new THREE.Matrix4();
+    for(let i=0;i<instances.count;i++){instances.getMatrixAt(i,matrix);expect(matrix.determinant()).toBeGreaterThan(0);}
+    batching.dispose();
+    expect(mirrors.every(mesh=>mesh.layers.mask===1)).toBe(true);
+    geometry.dispose();mat.dispose();
+  });
   it('merges distinct geometry without changing world-space vertices or individual picking',()=>{
     const root=new THREE.Group(),rotor=new THREE.Group();
     root.add(rotor);rotor.position.set(1,2,3);
@@ -62,3 +77,4 @@ describe('Garage rendering performance',()=>{
     expect(historyPoints(history,'speed').split(' ')[0]).toBe('0,58');
   });
 });
+

@@ -15,6 +15,8 @@ import { seedFromCoords } from './geo';
 export const CHUNK_SIZE_M = 256;
 export const CHUNK_SEGMENTS = 24;
 export const WATER_LEVEL_M = -1.35;
+// Clear, level takeoff area. Blend into the surrounding procedural landscape.
+export const LAUNCH_CLEARING_M = 24;
 
 export interface RegionProfileInput {
   lat: number;
@@ -246,11 +248,22 @@ function applyWaterAndRoads(profile: RegionProfile, x: number, z: number, height
 
 export function heightAt(profile: RegionProfile, x: number, z: number): number {
   const relative = rawElevation(profile, x, z) - datumFor(profile);
-  return applyWaterAndRoads(profile, x, z, relative);
+  const elevation = applyWaterAndRoads(profile, x, z, relative);
+  return elevation * smoothstep(LAUNCH_CLEARING_M, LAUNCH_CLEARING_M + 24, Math.hypot(x, z));
 }
 
+/** Height on the actual rendered mesh, not the unsampled analytic surface.
+ * Chunk indices use triangles (a,c,b) and (b,c,d); interpolate the same plane. */
 export function terrainHeightAt(profile: RegionProfile, x: number, z: number): number {
-  return heightAt(profile, x, z);
+  const step = CHUNK_SIZE_M / CHUNK_SEGMENTS;
+  const gx = Math.floor(x / step), gz = Math.floor(z / step);
+  const tx = x / step - gx, tz = z / step - gz;
+  const a = heightAt(profile, gx * step, gz * step);
+  const b = heightAt(profile, (gx + 1) * step, gz * step);
+  const c = heightAt(profile, gx * step, (gz + 1) * step);
+  if (tx + tz <= 1) return a + (b - a) * tx + (c - a) * tz;
+  const d = heightAt(profile, (gx + 1) * step, (gz + 1) * step);
+  return d + (c - d) * (1 - tx) + (b - d) * (1 - tz);
 }
 
 export function slopeAt(profile: RegionProfile, x: number, z: number, stepM = 7): number {
@@ -390,7 +403,8 @@ export function sampleTerrain(profile: RegionProfile, x: number, z: number): Ter
 /** Deterministic site suitability for placing a building. */
 export function canPlaceBuilding(profile: RegionProfile, x: number, z: number): boolean {
   const sample = sampleTerrain(profile, x, z);
-  if (sample.water || sample.road > 0.3 || sample.biome === 'rock') return false;
+  if (Math.hypot(x, z) < LAUNCH_CLEARING_M || sample.water || sample.road > 0.3 || sample.biome === 'rock') return false;
   if (sample.buildingDensity < 0.52) return false;
   return slopeAt(profile, x, z, 5) < 0.3;
 }
+

@@ -9,6 +9,9 @@ export function batchRigidMeshes(root:THREE.Group, rotors:readonly THREE.Group[]
   root.updateMatrixWorld(true);
   root.traverseVisible(obj=>{
     if(!(obj instanceof THREE.Mesh)||obj instanceof THREE.InstancedMesh||obj.children.length||Array.isArray(obj.material)||obj.material.transparent||obj.material.clippingPlanes?.length||obj.layers.mask!==1)return;
+    // Three.js InstancedMesh does not support negative determinant matrices.
+    // Mirrored counter-rotating propellers must retain their normal mesh draw.
+    if(obj.matrixWorld.determinant()<=0)return;
     let anchor:THREE.Object3D=root;
     for(let parent=obj.parent;parent&&parent!==root;parent=parent.parent)if(anchors.has(parent)){anchor=parent;break;}
     const key=[anchor.id,obj.geometry.id,obj.material.id,obj.castShadow,obj.receiveShadow,obj.renderOrder].join(':');
@@ -76,3 +79,4 @@ export function batchRigidMeshes(root:THREE.Group, rotors:readonly THREE.Group[]
     for(const [mesh,auto] of frozen)mesh.matrixAutoUpdate=auto;
   }};
 }
+

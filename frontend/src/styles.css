@@ -552,3 +552,23 @@ html[data-theme="dark"] .nav-item.active { background: #1d3b5a; }
   .side-close { display: inline-flex; width: 30px; height: 30px; top: 9px; right: 9px; }
   .side-logo { padding-right: 46px; }
 }
+
+
+/* Full-width simulation workspace, with navigation available from its hamburger. */
+.flight-focus .sidebar{position:fixed;inset:0 auto 0 0;flex:none;width:min(286px,calc(100vw - 42px));height:100%;visibility:hidden;transform:translateX(-105%);opacity:0;pointer-events:none;z-index:40;box-shadow:12px 0 30px #08122047}
+.flight-focus .sidebar.open{visibility:visible;transform:translateX(0);opacity:1;pointer-events:auto}
+.flight-focus .scrim{display:block}
+.flight-focus .side-close{display:inline-flex;width:30px;height:30px;top:9px;right:9px}
+.flight-focus .side-logo{padding-right:42px}
+.flight-focus .page-context{display:none}
+.flight-focus .topbar{padding-block:8px;margin-bottom:8px}
+
+@media(max-width:760px){
+  .flight-focus .topbar{flex-wrap:nowrap;gap:6px;padding:8px 0}
+  .flight-focus .topbar-left{flex:1;flex-wrap:nowrap;gap:8px;min-width:0}
+  .flight-focus .page-title{font-size:17px;line-height:1.15}
+  .flight-focus .page-sub,.flight-focus .topbar-date{display:none}
+  .flight-focus .topbar-right{gap:4px;margin-left:0}
+  .flight-focus .hamburger,.flight-focus .bell-btn,.flight-focus .theme-toggle{width:36px;min-width:36px;height:36px}
+  .flight-focus .profile-btn{gap:3px}
+}

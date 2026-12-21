@@ -15,6 +15,20 @@ describe('Motor-driven concept aircraft',()=>{
    release1();expect(frame).toBeDefined();release2();expect(frame).toBeUndefined();
   }finally{vi.unstubAllGlobals();}
  });
+ it('catches up ordinary frame stalls without integrating an unbounded suspended-tab gap',()=>{
+  let frame:FrameRequestCallback|undefined;
+  vi.stubGlobal('window',{});vi.stubGlobal('requestAnimationFrame',(fn:FrameRequestCallback)=>{frame=fn;return 1});
+  vi.stubGlobal('cancelAnimationFrame',()=>{frame=undefined;});
+  try{
+   const s=new FlightSim(),release=acquireFlightTicker(s),start=performance.now();
+   frame!(start+300);
+   expect(s.getState().simTimeSec).toBeCloseTo(.3,1);
+   const before=s.getState().simTimeSec;
+   frame!(start+10000);
+   expect(s.getState().simTimeSec-before).toBeCloseTo(.5,6);
+   release();
+  }finally{vi.unstubAllGlobals();}
+ });
  it('allocates physical force and torque in the corrected frame',()=>{
   const f=mixThrust(60,-2,-.2,-1,MOTOR_LAYOUT,0,0,50);
   const w=rotorWrench(MOTOR_LAYOUT.map((m,i)=>({...m,thrustN:f[i]})),0,0);
@@ -43,3 +57,4 @@ describe('Motor-driven concept aircraft',()=>{
   expect(s.snapshot().phase).toBe('READY');expect(Math.hypot(s.snapshot().xM,s.snapshot().zM)).toBeLessThan(2);
  });
 });
+

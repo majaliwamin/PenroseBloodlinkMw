@@ -4,8 +4,8 @@ import {
   localToGeo, locationById, locationByCoords, seedFromCoords, shouldRebaseOrigin,
 } from './geo';
 import {
-  CHUNK_SIZE_M, WATER_LEVEL_M, canPlaceBuilding, createRegionProfile, fbm, heightAt, sampleTerrain,
-  slopeAt, valueNoise,
+  CHUNK_SIZE_M, CHUNK_SEGMENTS, LAUNCH_CLEARING_M, WATER_LEVEL_M, canPlaceBuilding, createRegionProfile, fbm, heightAt, sampleTerrain,
+  slopeAt, terrainHeightAt, valueNoise,
 } from './terrain';
 import {
   DEFAULT_TIME_HOURS, WEATHER_PRESETS, daylightFactor, sampleWeather, skyPalette, sunDirection, weatherPreset,
@@ -72,6 +72,26 @@ describe('procedural terrain', () => {
       const left = heightAt(profile, edge - 0.001, 25);
       const right = heightAt(profile, edge + 0.001, 25);
       expect(Math.abs(left - right)).toBeLessThan(0.2);
+    }
+  });
+
+  it('keeps every launch datum flat and dry and interpolates the rendered triangles',()=>{
+    const step=CHUNK_SIZE_M/CHUNK_SEGMENTS;
+    for(const preset of LOCATION_PRESETS){
+      const profile=createRegionProfile(preset);
+      for(const [x,z] of [[0,0],[3,4],[-5,4],[0,-8]]){
+        expect(Math.hypot(x,z)).toBeLessThan(LAUNCH_CLEARING_M);
+        expect(terrainHeightAt(profile,x,z)).toBeCloseTo(0,10);
+        expect(canPlaceBuilding(profile,x,z)).toBe(false);
+      }
+      for(const [gx,gz] of [[20,30],[-27,41],[-30,-21]]){
+        const a=heightAt(profile,gx*step,gz*step);
+        const b=heightAt(profile,(gx+1)*step,gz*step);
+        const c=heightAt(profile,gx*step,(gz+1)*step);
+        const d=heightAt(profile,(gx+1)*step,(gz+1)*step);
+        expect(terrainHeightAt(profile,(gx+.25)*step,(gz+.25)*step)).toBeCloseTo(.5*a+.25*b+.25*c,8);
+        expect(terrainHeightAt(profile,(gx+.75)*step,(gz+.75)*step)).toBeCloseTo(.5*d+.25*b+.25*c,8);
+      }
     }
   });
 
@@ -216,4 +236,5 @@ describe('aviation lighting system', () => {
     expect(pointLightGain(1, true)).toBeGreaterThan(pointLightGain(1, false));
   });
 });
+
 

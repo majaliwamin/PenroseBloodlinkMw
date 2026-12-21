@@ -13,6 +13,31 @@ import type {VisualEdits} from './visualEdits';
 import type {Garage3DProps} from './Garage3D';
 import {FrameMeter,type FrameMetrics} from './frameMetrics';
 import {AdaptiveResolution,pixelRatioFor} from './adaptiveResolution';
+import {ORBIT_FOV,orbitDistance} from './orbitFraming';
+import {daylightFactor} from '../world/weather';
+
+/** Small studio/sky reflection map. Only the aircraft materials receive it;
+ * its original geometry, colours, roughness and metalness remain unchanged. */
+function aircraftReflection(): THREE.DataTexture {
+  const width = 128, height = 64;
+  const bytes = new Uint8Array(width * height * 4);
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+    const v=y/(height-1), u=x/width;
+    const softbox=Math.pow(Math.max(0,Math.cos((u-.2)*2*Math.PI)),28)*Math.exp(-Math.pow((v-.62)*6,2));
+    const rim=Math.pow(Math.max(0,Math.cos((u-.72)*2*Math.PI)),16)*Math.exp(-Math.pow((v-.72)*5,2));
+    const sky=.23+.39*v, light=.48*softbox+.22*rim;
+    const k=(y*width+x)*4;
+    bytes[k]=Math.round(Math.min(1,sky+light)*255);
+    bytes[k+1]=Math.round(Math.min(1,sky+light+.04)*255);
+    bytes[k+2]=Math.round(Math.min(1,sky+light+.09)*255);
+    bytes[k+3]=255;
+  }
+  const texture=new THREE.DataTexture(bytes,width,height,THREE.RGBAFormat);
+  texture.colorSpace=THREE.SRGBColorSpace;
+  texture.mapping=THREE.EquirectangularReflectionMapping;
+  texture.needsUpdate=true;
+  return texture;
+}
 
 const DEG=Math.PI/180;
 function visibleChain(obj: THREE.Object3D): boolean {
@@ -65,7 +90,7 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
     scene.fog = studioFog;
 
 
-    const cam = new THREE.PerspectiveCamera(34, 1.6, 0.03, 20000);
+    const cam = new THREE.PerspectiveCamera(ORBIT_FOV, 1.6, 0.05, 20000);
 
     // ---------- lighting: key with shadows, cool fill, rim and hemisphere ----------
     const hemi = new THREE.HemisphereLight(0xd8e8f8, 0x586674, 1.35);
@@ -128,6 +153,19 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
     // ---------- drone model ----------
     const handle: DroneHandle = buildDrone();
     scene.add(handle.root);
+    const reflection=aircraftReflection();
+    const aircraftMaterials=new Set<THREE.MeshStandardMaterial>();
+    handle.root.traverse(object=>{
+      if(!(object instanceof THREE.Mesh))return;
+      for(const material of Array.isArray(object.material)?object.material:[object.material]){
+        if(material instanceof THREE.MeshStandardMaterial){
+          material.envMap=reflection;
+          material.envMapIntensity=.8;
+          aircraftMaterials.add(material);
+        }
+      }
+    });
+    let reflectionGain=-1;
     propsRef.current.onComponents?.(handle.components);
     const outline = new THREE.BoxHelper(handle.root, 0xbca7ff);
     outline.material.depthTest = false;
@@ -176,6 +214,7 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
     };
     pickRef.current = pick;
     const onWheel = (event: WheelEvent) => {
+      if(document.activeElement!==canvas&&!event.ctrlKey)return;
       event.preventDefault();
       propsRef.current.setCamera((c) => ({ ...c, zoom: clamp(c.zoom * Math.exp(-event.deltaY * 0.001), 0.5, 2.6) }));
     };
@@ -196,6 +235,22 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
     let batchKey='';
     const landingBox=new THREE.Box3(),landingLocal=new THREE.Box3(),inverse=new THREE.Matrix4(),corner=new THREE.Vector3();
     let boundsDirty=true;
+    const aircraftBounds=new THREE.Box3(), aircraftCenter=new THREE.Vector3(), worldCenter=new THREE.Vector3(), localMatrix=new THREE.Matrix4();
+    // Cache support points of the visible geometry rather than using the eight
+    // empty corners of one oversized global box. Compact enough for every frame.
+    const fitDirections:THREE.Vector3[]=[];
+    for(let x=-2;x<=2;x++)for(let y=-2;y<=2;y++)for(let z=-2;z<=2;z++){
+      if(x||y||z)fitDirections.push(new THREE.Vector3(x,y,z).normalize());
+    }
+    const fitLocals=fitDirections.map(()=>new THREE.Vector3());
+    const fitCorners=fitDirections.map(()=>new THREE.Vector3());
+    const fitScores=new Float64Array(fitDirections.length);
+    const addFitPoint=(point:THREE.Vector3)=>{
+      for(let i=0;i<fitDirections.length;i++){
+        const score=point.dot(fitDirections[i]);
+        if(score>fitScores[i]){fitScores[i]=score;fitLocals[i].copy(point);}
+      }
+    };
     const tmpBox = new THREE.Box3();
     const bodyYaw=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),MODEL_YAW);
     const rpmBuffer=new Array<number>(6),directionBuffer=new Array<number>(6);
@@ -208,27 +263,16 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       // camera from orbit props
       const c = p.camera;
       const aspect = width / height;
-      const fit = clamp(1.5 / Math.max(0.55, aspect), 1, 2.3);
-      const dist = (13.2 * fit) / clamp(c.zoom, 0.45, 2.6);
       const s=sim.getState();
       const env=p.flightBound?p.environment:undefined;
       const worldActive=Boolean(env?.enabled);
       let originX=s.xM,originZ=s.zM,groundM=0;
-      if(worldActive&&env){const frame=world.update(env,s.xM,s.zM,s.simTimeSec,cam);originX=frame.originX;originZ=frame.originZ;groundM=frame.groundM;}else world.deactivate();
+      if(worldActive&&env){const frame=world.update(env,s.xM,s.zM,s.simTimeSec);originX=frame.originX;originZ=frame.originZ;groundM=frame.groundM;}else world.deactivate();
       const pose=flightPresentation(s.xM,s.zM,s.altitudeM);
       const ax=worldActive?(s.xM-originX)*unitsPerMeter:pose.x;
       const az=worldActive?(s.zM-originZ)*unitsPerMeter:pose.z;
       const groundY=worldActive?groundM*unitsPerMeter:0;
       const ay=worldActive?groundY-GROUND_Y+pose.y:pose.y;
-      const cx=p.flightBound?ax:0,cz=p.flightBound?az:0;
-      const ty=p.flightBound?(worldActive?ay-0.08:-0.08+pose.cameraY):-0.08;
-      cam.position.set(
-        cx+Math.cos(c.pitch) * Math.sin(c.yaw) * dist,
-        ty + Math.sin(c.pitch) * dist,
-        cz+Math.cos(c.pitch) * Math.cos(c.yaw) * dist,
-      );
-      cam.up.set(0,1,0);cam.lookAt(cx, ty, cz);
-
       // viewing mode and visibility
       const mode: ViewMode = p.viewMode ?? (p.cutaway ? 'section' : p.explode > 0 ? 'exploded' : 'standard');
       const section = clamp(p.section ?? 0.35, 0, 1);
@@ -275,7 +319,59 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       const c2Key = c2 ? `${c2.text}|${c2.ok ? 1 : 0}` : '';
       if (c1 && applied.compC1 !== c1Key) { handle.setCompartmentDisplay('C1', c1); applied.compC1 = c1Key; }
       if (c2 && applied.compC2 !== c2Key) { handle.setCompartmentDisplay('C2', c2); applied.compC2 = c2Key; }
+      const wasServiceAnimating=serviceAnimating;
       serviceAnimating=handle.update(dt);
+      if(wasServiceAnimating&&!serviceAnimating)boundsDirty=true;
+      if(boundsDirty){
+        handle.root.updateMatrixWorld(true);
+        inverse.copy(handle.root.matrixWorld).invert();
+        aircraftBounds.makeEmpty();landingLocal.makeEmpty();fitScores.fill(-Infinity);
+        handle.root.traverseVisible(obj=>{
+          if(!(obj instanceof THREE.Mesh)||obj.layers.mask!==1)return;
+          if(!obj.geometry.boundingBox)obj.geometry.computeBoundingBox();
+          if(!obj.geometry.boundingBox)return;
+          localMatrix.multiplyMatrices(inverse,obj.matrixWorld);
+          const bounds=obj.geometry.boundingBox;
+          aircraftBounds.union(landingBox.copy(bounds).applyMatrix4(localMatrix));
+          if(p.flightBound){
+            for(const x of [bounds.min.x,bounds.max.x])for(const y of [bounds.min.y,bounds.max.y])for(const z of [bounds.min.z,bounds.max.z]){
+              corner.set(x,y,z).applyMatrix4(localMatrix);
+              addFitPoint(corner);
+            }
+          }
+        });
+        handle.partGroups.landing.traverseVisible(obj=>{
+          if(!(obj instanceof THREE.Mesh)||!obj.geometry.boundingBox)return;
+          localMatrix.multiplyMatrices(inverse,obj.matrixWorld);
+          landingLocal.union(landingBox.copy(obj.geometry.boundingBox).applyMatrix4(localMatrix));
+        });
+        if(!aircraftBounds.isEmpty()){
+          aircraftBounds.getCenter(aircraftCenter);
+          // Cover the full rotor sweep at every RPM, not only the parked blade angle.
+          if(p.flightBound)for(const rotor of handle.rotorUnits){
+            if(!visibleChain(rotor))continue;
+            localMatrix.multiplyMatrices(inverse,rotor.matrixWorld);
+            // Root-space rotor origin is stable; derive the sweep from its local blades.
+            const rotorInverse=new THREE.Matrix4().copy(rotor.matrixWorld).invert();
+            let radius=0,minY=Infinity,maxY=-Infinity;
+            rotor.traverseVisible(obj=>{
+              if(!(obj instanceof THREE.Mesh)||!obj.geometry.boundingBox)return;
+              const bounds=obj.geometry.boundingBox,matrix=new THREE.Matrix4().multiplyMatrices(rotorInverse,obj.matrixWorld);
+              for(const x of [bounds.min.x,bounds.max.x])for(const y of [bounds.min.y,bounds.max.y])for(const z of [bounds.min.z,bounds.max.z]){
+                corner.set(x,y,z).applyMatrix4(matrix);
+                radius=Math.max(radius,Math.hypot(corner.x,corner.z));minY=Math.min(minY,corner.y);maxY=Math.max(maxY,corner.y);
+              }
+            });
+            if(!Number.isFinite(minY))continue;
+            // Circumscribed ring includes the tips between successive samples.
+            for(let i=0;i<16;i++)for(const y of [minY,maxY]){
+              const angle=i*Math.PI/8,r=radius/Math.cos(Math.PI/16);
+              corner.set(Math.cos(angle)*r,y,Math.sin(angle)*r).applyMatrix4(localMatrix);addFitPoint(corner);
+            }
+          }
+        }
+        boundsDirty=false;
+      }
       if(batchAllowed&&handle.isServiceClosed()&&!serviceAnimating&&!batchKey){
         batch=batchRigidMeshes(handle.root,handle.rotorUnits);batchKey='ready';
       }
@@ -308,28 +404,29 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
         scene.background = studioBackground; scene.fog = studioFog;
         renderer.toneMappingExposure = lighting.night ? 1.02 : 1.18;
       }
+      const nextGain=worldActive&&env ? .12+.68*daylightFactor(env.timeHours) : lighting.night ? .22 : .8;
+      if(nextGain!==reflectionGain){
+        reflectionGain=nextGain;
+        for(const material of aircraftMaterials)material.envMapIntensity=nextGain;
+      }
       if(p.flightBound){
+        // Keep the rendered skid envelope above the same surface that is drawn.
+        // Do not alter the simulation's AGL, dynamics, or controller state.
+        if(!landingLocal.isEmpty() && altitudeM<3){
+          handle.root.updateMatrix();let lift=0;
+          for(const x of [landingLocal.min.x,landingLocal.max.x])for(const y of [landingLocal.min.y,landingLocal.max.y])for(const z of [landingLocal.min.z,landingLocal.max.z]){
+            corner.set(x,y,z).applyMatrix4(handle.root.matrix);
+            const surface=worldActive?world.groundHeightM(originX+corner.x/unitsPerMeter,originZ+corner.z/unitsPerMeter)*unitsPerMeter:GROUND_Y;
+            lift=Math.max(lift,surface-corner.y);
+          }
+          handle.root.position.y+=lift;
+        }
         if(worldActive){
           const sun=world.getSunDirection();
           key.position.set(ax+sun.x*120,ay+sun.y*120,az+sun.z*120);key.target.position.set(ax,ay,az);
           fill.position.set(ax-60,ay+40,az-30);fill.target.position.set(ax,ay,az);
           rim.position.set(ax-40,ay+52,az-90);rim.target.position.set(ax,ay,az);
         } else {
-          // Keep the skid envelope above the floor even when banked.
-          // Cache skid bounds in aircraft coordinates; transform only eight corners per frame.
-          if(boundsDirty){
-            handle.root.updateMatrixWorld(true);inverse.copy(handle.root.matrixWorld).invert();landingLocal.makeEmpty();
-            handle.partGroups.landing.traverse(obj=>{
-              if(!(obj instanceof THREE.Mesh))return;
-              if(!obj.geometry.boundingBox)obj.geometry.computeBoundingBox();
-              if(obj.geometry.boundingBox)landingLocal.union(landingBox.copy(obj.geometry.boundingBox).applyMatrix4(inverse.clone().multiply(obj.matrixWorld)));
-            });boundsDirty=false;
-          }
-          if(!landingLocal.isEmpty()){
-            handle.root.updateMatrix();let minY=Infinity;
-            for(const x of [landingLocal.min.x,landingLocal.max.x])for(const y of [landingLocal.min.y,landingLocal.max.y])for(const z of [landingLocal.min.z,landingLocal.max.z])minY=Math.min(minY,corner.set(x,y,z).applyMatrix4(handle.root.matrix).y);
-            if(minY<GROUND_Y)handle.root.position.y+=GROUND_Y-minY;
-          }
           floor.position.x=pose.x;floor.position.z=pose.z;grid.position.x=Math.round(pose.x/2)*2;grid.position.z=Math.round(pose.z/2)*2;
           key.position.set(pose.x+7,pose.y+12,pose.z+8);key.target.position.set(pose.x,pose.y,pose.z);
         }
@@ -363,8 +460,28 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
         outline.visible = false;outlined=null;
       }
 
+      // Resolve the orbit after the aircraft pose and any ground clearance.
+      // Fit to the visible aircraft, including its skids and blade tips.
+      handle.root.updateWorldMatrix(true,false);
+      worldCenter.copy(aircraftCenter).applyMatrix4(handle.root.matrixWorld);
+      if(p.flightBound&&!aircraftBounds.isEmpty()){
+        for(let i=0;i<fitCorners.length;i++)fitCorners[i].copy(fitLocals[i]).sub(aircraftCenter).applyQuaternion(handle.root.quaternion);
+      }
+      const fitted = p.flightBound ? orbitDistance(fitCorners,aspect,c.yaw,c.pitch,c.zoom) :
+        13.2 * clamp(1.5 / Math.max(.55,aspect),1,2.3) / clamp(c.zoom,.45,2.6);
+      if(!p.flightBound)worldCenter.set(0,-.08,0);
+      cam.position.set(
+        worldCenter.x+Math.cos(c.pitch)*Math.sin(c.yaw)*fitted,
+        worldCenter.y+Math.sin(c.pitch)*fitted,
+        worldCenter.z+Math.cos(c.pitch)*Math.cos(c.yaw)*fitted,
+      );
+      if(worldActive){
+        const floorY=unitsPerMeter*world.groundHeightM(originX+cam.position.x/unitsPerMeter,originZ+cam.position.z/unitsPerMeter);
+        cam.position.y=Math.max(cam.position.y,floorY+.55*unitsPerMeter);
+      }
+      cam.up.set(0,1,0);cam.lookAt(worldCenter);
       const view=p.onboardView;
-      const fov=view&&view!=='orbit'?p.onboardFov??70:34;if(cam.fov!==fov){cam.fov=fov;cam.updateProjectionMatrix();}
+      const fov=view&&view!=='orbit'?p.onboardFov??70:ORBIT_FOV;if(cam.fov!==fov){cam.fov=fov;cam.updateProjectionMatrix();}
       if(p.flightBound&&view&&view!=='orbit'){
         const lens=handle.cameraLenses[view==='front'?0:1];
         if(lens&&visibleChain(lens)){
@@ -377,6 +494,7 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
           cam.lookAt(lensTarget.copy(cam.position).add(local));
         }
       }else cam.up.set(0,1,0);
+      world.syncCamera(cam);
       renderer.render(scene, cam);
       const metric=meter.draw(performance.now());if(metric)setMetrics(metric);
       if(firstDraw){firstDraw=false;setLoading(false);}
@@ -394,12 +512,14 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       const worldDriven=Boolean(props.flightBound&&props.environment?.enabled);
       const visualState=[s.phase,s.armed,s.altitudeM,s.xM,s.zM,s.headingDeg,s.pitchDeg,s.rollDeg,s.batteryPct.toFixed(0),sim.navLights,sim.beaconEnabled,sim.flashHz,(s.simTimeSec*sim.flashHz)%1<.25&&s.armed&&sim.beaconEnabled,JSON.stringify(props.lighting??null),props.environment?`${props.environment.weatherId}|${props.environment.timeHours}|${props.environment.lat}|${props.environment.lng}|${props.environment.kind}`:''].join('|');
       if(!dirty&&!serviceAnimating&&!s.motors.some(m=>m.rpm>0)&&visualState===lastVisualState&&!worldDriven){if(previousActive){quality.reset();setMetrics(meter.idle());}previousActive=false;return;}
-      if(now-last<1000/30-1)return;
+      const spinning=s.motors.some(m=>m.rpm>0);
+      const intervalTarget=worldDriven&&!spinning&&s.phase==='OFF'&&!dirty&&!serviceAnimating&&!world.hasPendingChunks()?1000/8:1000/30;
+      if(now-last<intervalTarget-1)return;
       const interval=now-last,dt=Math.min(.1,Math.max(0,interval/1000));last=now;
       const wasDirty=dirty,start=performance.now();
       dirty=false;lastVisualState=visualState;draw(now,dt);
       // Ignore initial shader construction, idle gaps and edits. Adjust only display resolution.
-      if(previousActive&&!wasDirty&&!propsRef.current.fullResolution&&interval<250&&quality.observe(performance.now()-start,interval))resize();
+      if(spinning&&previousActive&&!wasDirty&&!propsRef.current.fullResolution&&interval<250&&quality.observe(performance.now()-start,interval))resize();
       previousActive=true;
     };
     // Draw once on demand so view changes (mode, explode, drawers, camera) show even when the loop is paused.
@@ -417,6 +537,7 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       world.dispose();
       batch?.dispose();
       handle.dispose();
+      reflection.dispose();
       outline.geometry.dispose();
       (outline.material as THREE.Material).dispose();
       floor.geometry.dispose();
@@ -429,3 +550,4 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       renderer.dispose();
     };
 }
+

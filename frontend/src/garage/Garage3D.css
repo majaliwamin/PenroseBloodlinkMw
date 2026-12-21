@@ -66,3 +66,15 @@
 .garage-lighting-actions small{color:#b8cbe0;line-height:1.4}
 .garage-lighting-panel button:focus-visible,.garage-lighting-panel input:focus-visible{outline:2px solid #b9d9ff;outline-offset:2px}
 @media(max-width:480px){.garage-lighting-panel{top:58px;right:8px;width:min(218px,calc(100% - 16px));font-size:11px}.garage-lighting-panel summary{min-height:42px}.garage-lighting-actions{gap:7px;padding:8px}}
+
+
+/* For actual flight, settings live in the controller dock, never over the aircraft. */
+.garage-reset-view{position:absolute;top:12px;left:12px;z-index:4;min-height:42px;padding:8px 12px;border:1px solid #9eb7d45e;border-radius:8px;background:#142235eb;color:#f1f5ff;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.garage-reset-view:focus-visible{outline:2px solid #d0bfff;outline-offset:2px}
+.garage-viewport-options{min-width:0;border:1px solid #46617c;border-radius:7px}
+.garage-viewport-options>summary{cursor:pointer;padding:8px 10px;font-weight:700}
+.garage-viewport-utilities{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px;padding:8px;align-items:start}
+.garage-viewport-utilities .garage-lighting-panel,.garage-viewport-utilities .garage-service-controls,.garage-viewport-utilities .garage-body-orientation,.garage-viewport-utilities .garage-render-quality,.garage-viewport-utilities .garage-performance{position:static;width:100%;max-width:none;box-shadow:none}
+.garage-viewport-utilities .garage-service-controls details{max-width:none}
+.garage-viewport-utilities .garage-body-orientation{width:auto;align-self:start;justify-self:start}
+@media(max-width:480px){.garage-reset-view{top:12px;left:8px}}
