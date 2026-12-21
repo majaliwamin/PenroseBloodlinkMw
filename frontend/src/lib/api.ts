@@ -53,6 +53,7 @@ export interface AuthOptions {
 export interface ApiOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
+  signal?: AbortSignal;
 }
 
 export async function api<T>(path: string, options: ApiOptions = {}): Promise<T> {
@@ -72,6 +73,7 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       credentials: 'same-origin',
+      signal: options.signal,
     });
   } catch {
     throw new ApiError(0, 'Cannot reach the BloodlinkMw server. Check that the backend is running.');

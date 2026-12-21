@@ -9,6 +9,7 @@ import {MODEL_YAW} from './flightDynamics';
 import {flightPresentation} from './flightPresentation';
 import type {VisualEdits} from './visualEdits';
 import type {Garage3DProps} from './Garage3D';
+import {FrameMeter,type FrameMetrics} from './frameMetrics';
 import {AdaptiveResolution,pixelRatioFor} from './adaptiveResolution';
 
 const DEG=Math.PI/180;
@@ -34,7 +35,8 @@ function makeShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:Garage3DProps},pickRef:{current:((x:number,y:number)=>void)|null},redrawRef:{current:(()=>void)|null},setAvailable:(available:boolean)=>void,setLoading:(loading:boolean)=>void,setRenderScale:(scale:number)=>void){
+export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:Garage3DProps},pickRef:{current:((x:number,y:number)=>void)|null},redrawRef:{current:(()=>void)|null},setAvailable:(available:boolean)=>void,setLoading:(loading:boolean)=>void,setRenderScale:(scale:number)=>void,setMetrics:(metrics:FrameMetrics)=>void,startedAt:number){
+    const meter=new FrameMeter(startedAt);
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -339,19 +341,20 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
         }
       }else cam.up.set(0,1,0);
       renderer.render(scene, cam);
+      const metric=meter.draw(performance.now());if(metric)setMetrics(metric);
       if(firstDraw){firstDraw=false;setLoading(false);}
     };
     let previousActive=false,contextLost=false;
-    const onContextLost=(event:Event)=>{event.preventDefault();contextLost=true;previousActive=false;quality.reset();setAvailable(false);setLoading(false);};
+    const onContextLost=(event:Event)=>{event.preventDefault();contextLost=true;previousActive=false;quality.reset();setMetrics(meter.idle());setAvailable(false);setLoading(false);};
     const onContextRestored=()=>{contextLost=false;dirty=true;firstDraw=true;setAvailable(true);setLoading(true);};
     canvas.addEventListener('webglcontextlost',onContextLost);
     canvas.addEventListener('webglcontextrestored',onContextRestored);
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
-      if(contextLost||document.hidden||!inView){last=now;if(previousActive)quality.reset();previousActive=false;return;}
+      if(contextLost||document.hidden||!inView){last=now;if(previousActive){quality.reset();setMetrics(meter.idle());}previousActive=false;return;}
       const s=sim.getState();
       const visualState=[s.phase,s.armed,s.altitudeM,s.xM,s.zM,s.headingDeg,s.pitchDeg,s.rollDeg,s.batteryPct.toFixed(0),sim.navLights,sim.beaconEnabled,sim.flashHz,(s.simTimeSec*sim.flashHz)%1<.25&&s.armed&&sim.beaconEnabled].join('|');
-      if(!dirty&&!serviceAnimating&&!s.motors.some(m=>m.rpm>0)&&visualState===lastVisualState){if(previousActive)quality.reset();previousActive=false;return;}
+      if(!dirty&&!serviceAnimating&&!s.motors.some(m=>m.rpm>0)&&visualState===lastVisualState){if(previousActive){quality.reset();setMetrics(meter.idle());}previousActive=false;return;}
       if(now-last<1000/30-1)return;
       const interval=now-last,dt=Math.min(.1,Math.max(0,interval/1000));last=now;
       const wasDirty=dirty,start=performance.now();
