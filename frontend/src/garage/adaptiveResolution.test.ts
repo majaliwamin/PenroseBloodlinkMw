@@ -1,24 +1,30 @@
 import {describe,it,expect} from 'vitest';
 import {AdaptiveResolution,pixelRatioFor} from './adaptiveResolution';
+
 describe('Adaptive resolution',()=>{
- it('caps mobile framebuffer pixel count without modifying camera aspect',()=>{
-  const scale=pixelRatioFor(1920,1080,1,true);
-  expect(1920*1080*scale**2).toBeCloseTo(480000);
+ it('caps physical framebuffer pixels while preserving native device-pixel sharpness',()=>{
+  const ratio=pixelRatioFor(1920,1080,1,true);
+  expect(1920*1080*ratio**2).toBeCloseTo(1_600_000,0);
   expect(pixelRatioFor(390,500,.8,true)).toBe(.8);
   expect(pixelRatioFor(1920,1080,.55,true,true)).toBe(1);
+  expect(pixelRatioFor(390,500,.8,true,false,2)).toBe(1.6);
  });
- it('lowers resolution after sustained slow frames and never goes below its limit',()=>{
+ it('lowers resolution gradually after sustained slow frames and respects its floor',()=>{
   const q=new AdaptiveResolution(false);
   for(let i=0;i<23;i++)expect(q.observe(35,49)).toBe(false);
-  expect(q.observe(35,49)).toBe(true);expect(q.scale).toBe(.9);
+  expect(q.observe(35,49)).toBe(true);
+  expect(q.scale).toBe(.95);
   for(let i=0;i<240;i++)q.observe(35,50);
-  expect(q.scale).toBe(.55);
+  expect(q.scale).toBe(.7);
  });
- it('recovers gradually only after sustained fast frames and clears idle samples',()=>{
+ it('recovers gradually only after three sustained fast windows and clears idle samples',()=>{
   const q=new AdaptiveResolution(true);
+  expect(q.scale).toBe(.9);
   for(let i=0;i<23;i++)q.observe(35,49);
-  q.reset();q.observe(5,33);expect(q.scale).toBe(.8);
-  for(let i=0;i<72;i++)q.observe(5,33);
-  expect(q.scale).toBe(.85);
+  q.reset();
+  q.observe(5,33);
+  expect(q.scale).toBe(.9);
+  for(let i=0;i<71;i++)q.observe(5,33);
+  expect(q.scale).toBe(.925);
  });
 });
