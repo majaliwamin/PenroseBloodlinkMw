@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import './MobileSimulator.css';
-import { api, apiGet, apiPost } from '../lib/api';
+import {restoreDesktop,rememberDesktop} from '../lib/mobilePairing';
+import { api, ApiError, apiPost } from '../lib/api';
 
 type Fix = {
   latitude: number; longitude: number; altitude: number | null;
@@ -44,7 +45,7 @@ export function MobileSimulatorPage() {
   const [samples, setSamples] = useState<Sample[]>([]);
   const [recording, setRecording] = useState(false);
   const [error, setError] = useState('');
-  const [pair, setPair] = useState<PairSession | null>(null);
+  const [pair, setPair] = useState<PairSession | null>(()=>restoreDesktop('field'));
   const [pairStatus, setPairStatus] = useState<PairStatus | null>(null);
   const [pairBusy, setPairBusy] = useState(false);
   const [pairError, setPairError] = useState('');
@@ -156,24 +157,26 @@ export function MobileSimulatorPage() {
 
   useEffect(() => {
     if (!pair?.pair_id) return;
-    let active = true;
-    const poll = async () => {
-      try {
-        const result = await apiGet<PairStatus>('/mobile-pairing/' + pair.pair_id);
-        if (active) { setPairStatus(result); setPairError(''); }
-      } catch (e) {
-        if (active) setPairError(e instanceof Error ? e.message : 'Unable to read paired phone status.');
-      }
+    let active=true,timer:number|undefined,controller:AbortController|undefined;
+    const poll=async()=>{
+      controller=new AbortController();const timeout=window.setTimeout(()=>controller?.abort(),8000);
+      try{
+        const result=await api<PairStatus>('/mobile-pairing/'+pair.pair_id,{signal:controller.signal});
+        if(active){setPairStatus(result);setPairError('');}
+      }catch(e){if(active){
+        if(e instanceof ApiError&&e.status===404){rememberDesktop('field',null);setPair(null);setPairStatus(null);setPairError('Pairing expired or was revoked. Generate a new QR code.');active=false;}
+        else setPairError('Telemetry temporarily delayed. Retrying existing pairing.');
+      }}finally{clearTimeout(timeout);if(active)timer=window.setTimeout(poll,2000);}
     };
-    void poll();
-    const timer = window.setInterval(() => { void poll(); }, 2000);
-    return () => { active = false; window.clearInterval(timer); };
+    void poll();return()=>{active=false;clearTimeout(timer);controller?.abort();};
   }, [pair?.pair_id]);
 
   const createPhonePairing = async () => {
     setPairBusy(true); setPairError(''); setPairStatus(null);
     try {
+      if(pair)await api('/mobile-pairing/'+pair.pair_id,{method:'DELETE'});
       const result = await apiPost<PairSession>('/mobile-pairing/create');
+      rememberDesktop('field',result);
       setPair(result);
     } catch (e) { setPairError(e instanceof Error ? e.message : 'Could not create QR pairing.'); }
     finally { setPairBusy(false); }
@@ -182,7 +185,7 @@ export function MobileSimulatorPage() {
   const revokePhonePairing = async () => {
     if (!pair) return;
     try { await api('/mobile-pairing/' + pair.pair_id, { method: 'DELETE' }); }
-    finally { setPair(null); setPairStatus(null); }
+    finally { rememberDesktop('field',null);setPair(null); setPairStatus(null); }
   };
 
   const startSensors = async () => {
@@ -241,10 +244,10 @@ export function MobileSimulatorPage() {
     <section className="sim-panel sim-pair-panel">
       <div className="sim-log-head"><div><h3>Connect a second phone to this dashboard</h3><p>Generate a short-lived QR code, scan it using the Android phone, then carry the phone while this dashboard receives its measurements.</p></div><span className={pairStatus?.connected ? 'sim-pair-state connected' : 'sim-pair-state'}>{pairStatus?.connected ? 'PHONE CONNECTED' : 'NOT PAIRED'}</span></div>
       <div className="sim-pair-body">
-        <div className="sim-pair-qr">{pair ? <img src={pair.qr_svg_data} alt="One-time phone pairing QR code" /> : <div className="sim-pair-placeholder">QR code appears here</div>}</div>
+        <div className="sim-pair-qr">{pair?.qr_svg_data&&!pairStatus?.connected ? <img src={pair.qr_svg_data} alt="One-time phone pairing QR code" /> : <div className="sim-pair-placeholder">QR code appears here</div>}</div>
         <div className="sim-pair-info">
           <div className="sim-actions"><button className="btn btn-primary" onClick={createPhonePairing} disabled={pairBusy}>{pairBusy ? 'Generating…' : 'Generate phone QR code'}</button><button className="btn" onClick={revokePhonePairing} disabled={!pair}>Revoke connection</button></div>
-          {pair && <p className="sim-pair-hint">Scan within {Math.ceil(pair.expires_in_seconds / 60)} minutes. The code is single-use. Phone pairing expires after 8 hours or when revoked.</p>}
+          {pair && <p className="sim-pair-hint">The QR code is single-use and valid for 3 minutes. The connected phone pairing renews while active and expires after 8 hours of inactivity or when revoked.</p>}
           {pairStatus?.connected && <div className="sim-pair-readings"><strong>{pairStatus.device_label || 'Mobile device'} · {pairStatus.sample_count} received samples</strong>{pairStatus.latest && <span>GPS {Number(pairStatus.latest.latitude).toFixed(6)}, {Number(pairStatus.latest.longitude).toFixed(6)} · Height AGL {latestHeightAgl == null ? 'calculating terrain…' : latestHeightAgl.toFixed(1) + ' m'}</span>}</div>}
           {pairError && <p className="sim-error">{pairError}</p>}
           <p className="sim-pair-hint">The phone must open the QR link over the same reachable application origin. For GPS permission, use the deployed HTTPS app or a properly configured HTTPS development address. Pairing only transfers sensor estimates; it cannot issue aircraft commands.</p>

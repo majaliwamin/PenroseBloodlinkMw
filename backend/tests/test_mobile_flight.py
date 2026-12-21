@@ -152,3 +152,48 @@ def test_flight_dashboard_ack_and_expired_input(client):
     assert ack["command_id"] == 1 and ack["phase"] == "STARTING" and ack["age_ms"] >= 0
     assert client.post(root+"/control",headers=phone,json={**frame,"sequence":3,"captured_at_ms":frame["captured_at_ms"]-9000}).status_code == 422
     client.delete(root+"/"+pair["pair_id"], headers=owner)
+
+
+def test_active_pairing_renews_and_resume_neutralizes_prior_command(client):
+    root = "/api/mobile-pairing"
+    owner = auth(client, "admin")
+    pair = client.post(root+"/create", headers=owner, json={"purpose":"flight"}).json()
+    code = parse_qs(urlsplit(pair["connect_url"]).fragment)["code"][0]
+    connected = client.post(root+"/connect", json={"pairing_code":code}).json()
+    phone = {"Authorization":"Bearer "+connected["device_token"]}
+    with SessionLocal() as db:
+        db.execute(text("UPDATE mobile_pairing_sessions SET device_expires_at=:expiry WHERE pair_id=:id"),
+                   {"expiry":time.time()+60,"id":pair["pair_id"]})
+        db.commit()
+    frame = {"sequence":1,"command_id":1,"command":"start","captured_at_ms":int(time.time()*1000)}
+    assert client.post(root+"/control",headers=phone,json=frame).json()["accepted"]
+    with SessionLocal() as db:
+        expiry=db.execute(text("SELECT device_expires_at FROM mobile_pairing_sessions WHERE pair_id=:id"),{"id":pair["pair_id"]}).scalar_one()
+        assert expiry > time.time()+7*3600
+    resumed=client.post(root+"/resume",headers=phone).json()
+    assert resumed["sequence"]>1 and resumed["command_id"]>1
+    status=client.get(root+"/"+pair["pair_id"],headers=owner).json()
+    assert status["control"]["command"]=="stop" and status["control"]["pitch"]==0
+    assert not client.post(root+"/control",headers=phone,json={**frame,"sequence":2}).json()["accepted"]
+    assert client.post(root+"/control",headers=phone,json={**frame,"sequence":resumed["sequence"]+1,"command_id":resumed["command_id"],"command":"stop"}).json()["accepted"]
+    client.delete(root+"/"+pair["pair_id"],headers=owner)
+    assert client.post(root+"/resume",headers=phone).status_code==401
+
+
+def test_field_resume_preserves_history_and_rejects_old_frames(client):
+    root="/api/mobile-pairing"
+    owner=auth(client,"admin")
+    pair=client.post(root+"/create",headers=owner,json={"purpose":"field"}).json()
+    code=parse_qs(urlsplit(pair["connect_url"]).fragment)["code"][0]
+    reply=client.post(root+"/connect",json={"pairing_code":code}).json()
+    phone={"Authorization":"Bearer "+reply["device_token"]}
+    stamp=int(time.time()*1000)
+    frame={"latitude":0,"longitude":0,"horizontal_accuracy_m":5,"captured_at_ms":stamp,"sequence":1}
+    assert client.post(root+"/telemetry",headers=phone,json=frame).status_code==200
+    resumed=client.post(root+"/resume",headers=phone).json()
+    assert resumed["telemetry_sequence"]>1
+    assert client.post(root+"/telemetry",headers=phone,json={**frame,"sequence":2}).status_code==409
+    assert client.post(root+"/telemetry",headers=phone,json={**frame,"sequence":resumed["telemetry_sequence"]+1}).status_code==200
+    status=client.get(root+"/"+pair["pair_id"],headers=owner).json()
+    assert status["sample_count"]==2
+    client.delete(root+"/"+pair["pair_id"],headers=owner)

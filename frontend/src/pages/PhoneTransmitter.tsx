@@ -1,12 +1,6 @@
 import {useEffect,useRef,useState,type PointerEvent} from 'react';
 import {PHONE_TIMEOUT,type DashboardStatus,type PhoneCommand,type PhoneFrame} from '../garage/mobileFlight';
-type Reply={device_token:string;purpose:string;server_time_ms:number};
-let pending:{code:string;promise:Promise<Reply>}|null=null;
-function connect(code:string){
-  if(pending?.code===code)return pending.promise;
-  const promise=fetch('/api/mobile-pairing/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pairing_code:code,device_label:'Phone transmitter'})}).then(async r=>{const d=await r.json();if(!r.ok||d.purpose!=='flight')throw Error(d.detail||'Invalid flight pairing.');return d as Reply;});
-  pending={code,promise};return promise;
-}
+import {openPhone,resumePhone,forgetPhone,PairingError,pairingGone} from '../lib/mobilePairing';
 const initial=():PhoneFrame=>({pitch:0,roll:0,yaw:0,climb:0,sequence:0,command_id:0,command:'none'});
 function Stick({label,xLabel,yLabel,x,y,onMove,disabled}:{label:string;xLabel:string;yLabel:string;x:number;y:number;onMove:(x:number,y:number)=>void;disabled:boolean}){
   const pointer=useRef<number|null>(null);
@@ -24,8 +18,8 @@ export function PhoneTransmitter(){
   useEffect(()=>{
     let active=true,timer:number|undefined,token='',abort:AbortController|undefined,inFlight=false,lastSuccess=performance.now(),lastSent=0,lastMetric=0,serverEpoch=0,pairedAt=0,expired=false,preempted=false;
     const code=new URLSearchParams(location.hash.slice(1)).get('code');
-    if(!code){setStatus('Not paired');setError('Scan a new Virtual Flight QR code on your desktop.');return;}
-    const captured=()=>Math.round(serverEpoch+performance.now()-pairedAt);
+
+    const captured=()=>Math.round(serverEpoch+Date.now()-pairedAt);
     const neutralize=()=>{if(!ref.current.pitch&&!ref.current.roll&&!ref.current.climb&&!ref.current.yaw)return;ref.current={...ref.current,pitch:0,roll:0,climb:0,yaw:0};setFrame({...ref.current});};
     const leave=()=>{
       neutralize();if(!token||expired)return;
@@ -44,9 +38,11 @@ export function PhoneTransmitter(){
       const timeout=window.setTimeout(()=>controller.abort(),4500);
       try{
         const r=await fetch('/api/mobile-pairing/control',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(current),signal:controller.signal});
-        if(r.status===401||r.status===404){expired=true;throw Error('Session expired. Scan a new QR code.');}
+        if(pairingGone(r.status)){expired=true;forgetPhone('flight');throw Error('Pairing expired or revoked.');}
+        if(r.status===422){const reply=await resumePhone('flight',token);apply(reply);throw Error('Resynchronizing clock and inputs.');}
         if(!r.ok)throw Error('Control update delayed.');
-        const data=await r.json() as {accepted:boolean;dashboard?:DashboardStatus|null};
+        const data=await r.json() as {accepted:boolean;dashboard?:DashboardStatus|null;server_time_ms?:number};
+        if(data.server_time_ms){serverEpoch=data.server_time_ms;pairedAt=Date.now();}
         if(active&&!preempted){
           const now=performance.now();lastSuccess=now;
           const d=data.dashboard&&data.dashboard.age_ms<6500?data.dashboard:null;
@@ -67,7 +63,9 @@ export function PhoneTransmitter(){
       }finally{clearTimeout(timeout);inFlight=false;if(active&&!expired&&!document.hidden)timer=window.setTimeout(tick,preempted?0:120);}
     };
     wake.current=(urgent=false)=>{if(!active||!token||expired||document.hidden)return;if(inFlight){if(urgent){preempted=true;abort?.abort();}return;}clearTimeout(timer);timer=window.setTimeout(tick,urgent?0:Math.max(0,80-(performance.now()-lastSent)));};
-    void connect(code).then(reply=>{if(!active)return;token=reply.device_token;serverEpoch=reply.server_time_ms??Date.now();pairedAt=performance.now();history.replaceState(null,'',location.pathname+'?mode=flight');void tick();}).catch(e=>{if(active){setStatus('Pairing failed');setError(String(e.message||e));}});
+    const apply=(reply:Awaited<ReturnType<typeof openPhone>>)=>{token=reply.device_token;serverEpoch=reply.server_time_ms??Date.now();pairedAt=Date.now();ref.current={...initial(),sequence:reply.sequence,command_id:reply.command_id,command:reply.command_id>0?'stop':'none'};setFrame({...ref.current});lastSuccess=performance.now();};
+    const connect=async()=>{try{const reply=await openPhone('flight',code,'Phone transmitter');if(!active)return;apply(reply);history.replaceState(null,'',location.pathname+'?mode=flight');void tick();}catch(e){if(!active)return;if(e instanceof PairingError&&pairingGone(e.status)){forgetPhone('flight');setStatus('Not paired');setError(e.message);}else{setStatus('Connecting · retrying');setError('Temporary connection delay. Retrying the existing pairing.');timer=window.setTimeout(connect,2000);}}};
+    void connect();
     window.addEventListener('blur',neutralize);window.addEventListener('pagehide',leave);document.addEventListener('visibilitychange',hidden);
     return()=>{active=false;wake.current=()=>{};abort?.abort();clearTimeout(timer);window.removeEventListener('blur',neutralize);window.removeEventListener('pagehide',leave);document.removeEventListener('visibilitychange',hidden);};
   },[]);

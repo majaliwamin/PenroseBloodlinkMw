@@ -25,7 +25,8 @@ from ..security import get_current_user
 
 router = APIRouter(prefix="/api/mobile-pairing", tags=["mobile field simulator"])
 _PAIR_TTL = 180
-_DEVICE_TTL = 8 * 60 * 60
+_DEVICE_TTL = 8 * 60 * 60  # sliding inactivity window
+_RENEW_INTERVAL = 60 * 60
 _MAX_SAMPLES = 1000
 
 
@@ -71,12 +72,18 @@ def _device_session(db: Session, authorization: str | None):
         raise HTTPException(status_code=401, detail="Phone pairing token expired or revoked.")
     now = time.time()
     result = db.execute(text("""
-        SELECT pair_id, purpose FROM mobile_pairing_sessions
+        SELECT pair_id, purpose, device_expires_at FROM mobile_pairing_sessions
         WHERE device_hash = :digest AND device_expires_at > :now
     """), {"digest": _digest(token), "now": now}).mappings().first()
     if not result:
         db.commit()
         raise HTTPException(status_code=401, detail="Phone pairing token expired or revoked.")
+    # Renew only periodically, inside the authenticated request transaction.
+    # Ordinary heartbeat traffic keeps the pairing alive without another QR scan.
+    if result["device_expires_at"] - now < _DEVICE_TTL - _RENEW_INTERVAL:
+        db.execute(text("""UPDATE mobile_pairing_sessions SET device_expires_at=:expires
+                    WHERE pair_id=:id AND device_hash=:digest AND device_expires_at>:now"""),
+                   {"expires": now + _DEVICE_TTL, "id": result["pair_id"], "digest": _digest(token), "now": now})
     return result["pair_id"], result["purpose"]
 
 
@@ -220,6 +227,37 @@ def connect_phone(body: ConnectIn, db: Session = Depends(get_db)):
             "expires_in_seconds": _DEVICE_TTL, "purpose": purpose, "server_time_ms": int(time.time()*1000)}
 
 
+@router.post("/resume")
+def resume_phone(authorization: str | None = Header(default=None), db: Session = Depends(get_db)):
+    """Recover a paired browser after reload or clock suspension, never replay inputs."""
+    pair_id, purpose = _device_session(db, authorization)
+    item = _row(db, pair_id, lock=True)
+    now = int(time.time()*1000)
+    latest = item["latest"] or {}
+    old = item["control"] or {}
+    if purpose == "flight":
+        # Supersede requests still in flight from the previous page instance.
+        sequence = min(9007199254740990, old.get("sequence", 0) + 1024)
+        command_id = min(9007199254740990, old.get("command_id", 0) + 1024)
+        frame = ControlIn(sequence=sequence, command_id=command_id, command="stop",
+                          captured_at_ms=now).model_dump()
+        frame["received_at_ms"] = now
+        db.execute(text("UPDATE mobile_pairing_sessions SET control_json=:control WHERE pair_id=:id"),
+                   {"control": json.dumps(frame, separators=(",", ":")), "id": pair_id})
+    else:
+        sequence = min(9007199254740990, latest.get("field_control_sequence", 0) + 1024)
+        command_id = 0
+        latest.update(field_control_sequence=sequence, pitch_deg=0, roll_deg=0,
+                      acceleration_z_mps2=0, engine_started=False, throttle_pct=0,
+                      control_received_at_ms=now, control_captured_at_ms=now)
+        db.execute(text("UPDATE mobile_pairing_sessions SET latest_json=:latest, last_telemetry_sequence=:seq WHERE pair_id=:id"),
+                   {"latest": json.dumps(latest, separators=(",", ":")), "seq": min(9007199254740990, item["last_telemetry_sequence"]+1024), "id": pair_id})
+    db.commit()
+    return {"pair_id": pair_id, "purpose": purpose, "sequence": sequence, "command_id": command_id,
+            "telemetry_sequence": min(9007199254740990, item["last_telemetry_sequence"]+1024),
+            "server_time_ms": now}
+
+
 @router.post("/control")
 def submit_control(body: ControlIn, authorization: str | None = Header(default=None),
                    db: Session = Depends(get_db)):
@@ -235,12 +273,12 @@ def submit_control(body: ControlIn, authorization: str | None = Header(default=N
         previous = item["control"]
         if previous and (body.sequence <= previous["sequence"] or body.command_id < previous["command_id"]):
             db.rollback()
-            return {"accepted": False, "dashboard": _dashboard(item)}
+            return {"accepted": False, "dashboard": _dashboard(item), "server_time_ms": int(time.time()*1000)}
         control = {**body.model_dump(), "received_at_ms": now_ms}
         db.execute(text("UPDATE mobile_pairing_sessions SET control_json=:control WHERE pair_id=:id"),
                    {"control": json.dumps(control, separators=(",", ":")), "id": pair_id})
         db.commit()
-        return {"accepted": True, "received_at_ms": now_ms, "dashboard": _dashboard(item)}
+        return {"accepted": True, "received_at_ms": now_ms, "dashboard": _dashboard(item), "server_time_ms": int(time.time()*1000)}
     item = _row(db, pair_id, lock=True)
     previous_sequence = (item["latest"] or {}).get("field_control_sequence", -1)
     if body.sequence <= previous_sequence:
@@ -283,8 +321,10 @@ def submit_telemetry(body: TelemetryIn, authorization: str | None = Header(defau
     record = body.model_dump()
     # Telemetry refreshes latest GPS data but must not reset the independent
     # remote-control replay counter stored in the same JSON document.
-    if item["latest"] and "field_control_sequence" in item["latest"]:
-        record["field_control_sequence"] = item["latest"]["field_control_sequence"]
+    if item["latest"]:
+        for key in ("field_control_sequence", "control_received_at_ms", "control_captured_at_ms", "control_source"):
+            if key in item["latest"]:
+                record[key] = item["latest"][key]
     record["received_at_ms"] = now_ms
     samples = (item["samples"] + [record])[-_MAX_SAMPLES:]
     db.execute(text("""
