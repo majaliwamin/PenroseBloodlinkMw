@@ -131,7 +131,7 @@ export function Garage3D(props: Garage3DProps) {
   const [beaconLight,setBeaconLight]=useState(true);
   const [strobeLight,setStrobeLight]=useState(true);
   const [underLight,setUnderLight]=useState(true);
-  const [lightBrightness,setLightBrightness]=useState(75);
+  const [lightBrightness,setLightBrightness]=useState(props.flightBound?100:75);
   const [nightMode,setNightMode]=useState(false);
   const [lightMode,setLightMode]=useState<LightingMode>('auto');
   const sceneNight=props.environment?daylightFactor(props.environment.timeHours)<.1:nightMode;
