@@ -120,7 +120,7 @@ export interface DroneHandle {
   partGroups: Record<PartId, THREE.Group>;
   rotorUnits: THREE.Group[];
   cameraLenses: readonly THREE.Object3D[];
-  setFlightLights(nav:boolean,beacon:boolean):void;
+  setFlightLights(state:{master:boolean;front:boolean;rear:boolean;strobe:boolean;brightness:number;armed:boolean}):void;
   components: readonly VisualComponent[];
   connections: readonly {id:string;from:THREE.Object3D;to:THREE.Object3D;mesh:THREE.Mesh}[];
   setVisualEdits(edits:VisualEdits):void;
@@ -1329,7 +1329,7 @@ export function buildDrone(): DroneHandle {
     object: root,
     partGroups,
     rotorUnits,cameraLenses,
-    setFlightLights(nav,beacon){for(const item of flightLights){const on=item.beacon?beacon:nav;item.material.emissiveIntensity=on?3:0;item.light.intensity=on?1.7:0;}},
+    setFlightLights(state){for(const item of flightLights){const front=item.mesh.name.includes('nose-nav');const on=state.master&&(item.beacon?state.strobe:!state.armed?false:front?state.front:state.rear);const gain=Math.max(.1,Math.min(1,state.brightness));item.material.emissiveIntensity=on?3*gain:0;item.light.intensity=on?1.7*gain:0;}},
     components,connections,
     configure(update){configurationDepth++;try{update();}finally{if(--configurationDepth===0&&transformsPending)applyTransforms();}},
     detailTarget(id){return detailObjects.get(id)??null},
