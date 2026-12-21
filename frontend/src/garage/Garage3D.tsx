@@ -42,6 +42,7 @@ export interface Garage3DProps extends ModelOptions {
   /** Isolated training store. Default remains the shared Garage flight store. */
   simulation?:FlightSim;
   flightControls?:ReactNode;
+  campusOverview?:boolean;
   onboardView?:'orbit'|'front'|'down';
   onboardFov?:number;
   onboardAngle?:number;
@@ -162,7 +163,7 @@ export function Garage3D(props: Garage3DProps) {
   }, [props.simulation]);
 
   // Redraw at once when a view prop changes (mode, explode, camera, drawers, selection, flight pose).
-  const viewKey = JSON.stringify([props.viewMode, props.cutaway, props.explode, props.section ?? -1, props.wireframe, props.isolate, props.hidden, props.parts ? 1 : 0, props.drawers ?? null, props.access??null, props.compartments ?? null, props.flightBound ?? false,props.onboardView,props.onboardFov,props.onboardAngle,lightMaster,frontLight,rearLight,leftLight,rightLight,beaconLight,strobeLight,underLight,lightBrightness,nightMode,lightMode,props.environment??null]);
+  const viewKey = JSON.stringify([props.viewMode, props.cutaway, props.explode, props.section ?? -1, props.wireframe, props.isolate, props.hidden, props.parts ? 1 : 0, props.drawers ?? null, props.access??null, props.compartments ?? null, props.flightBound ?? false,props.campusOverview,props.onboardView,props.onboardFov,props.onboardAngle,lightMaster,frontLight,rearLight,leftLight,rightLight,beaconLight,strobeLight,underLight,lightBrightness,nightMode,lightMode,props.environment??null]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { redrawRef.current?.(); }, [viewKey, props.camera.yaw, props.camera.pitch, props.camera.zoom, props.selected,props.selectedDetail,props.parts,props.visualEdits,fullResolution]);
 

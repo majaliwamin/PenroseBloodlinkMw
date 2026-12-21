@@ -467,8 +467,10 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       if(p.flightBound&&!aircraftBounds.isEmpty()){
         for(let i=0;i<fitCorners.length;i++)fitCorners[i].copy(fitLocals[i]).sub(aircraftCenter).applyQuaternion(handle.root.quaternion);
       }
-      const fitted = p.flightBound ? orbitDistance(fitCorners,aspect,c.yaw,c.pitch,c.zoom) :
+      const campusOverview=worldActive&&p.campusOverview&&env?.locationId==='must-clinic'&&(!p.onboardView||p.onboardView==='orbit');
+      const fitted = campusOverview ? unitsPerMeter*185*Math.max(1,1.1/aspect)/clamp(c.zoom,.5,2.6) : p.flightBound ? orbitDistance(fitCorners,aspect,c.yaw,c.pitch,c.zoom) :
         13.2 * clamp(1.5 / Math.max(.55,aspect),1,2.3) / clamp(c.zoom,.45,2.6);
+      if(campusOverview)worldCenter.set((53-originX)*unitsPerMeter,(world.groundHeightM(53,5)+5)*unitsPerMeter,(5-originZ)*unitsPerMeter);
       if(!p.flightBound)worldCenter.set(0,-.08,0);
       cam.position.set(
         worldCenter.x+Math.cos(c.pitch)*Math.sin(c.yaw)*fitted,
@@ -481,7 +483,7 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       }
       cam.up.set(0,1,0);cam.lookAt(worldCenter);
       const view=p.onboardView;
-      const fov=view&&view!=='orbit'?p.onboardFov??70:ORBIT_FOV;if(cam.fov!==fov){cam.fov=fov;cam.updateProjectionMatrix();}
+      const fov=view&&view!=='orbit'?p.onboardFov??70:ORBIT_FOV;const near=campusOverview?2:.05;if(cam.fov!==fov||cam.near!==near){cam.fov=fov;cam.near=near;cam.updateProjectionMatrix();}
       if(p.flightBound&&view&&view!=='orbit'){
         const lens=handle.cameraLenses[view==='front'?0:1];
         if(lens&&visibleChain(lens)){

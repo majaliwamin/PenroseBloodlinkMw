@@ -11,6 +11,7 @@
  */
 import type { RegionKind } from './geo';
 import { seedFromCoords } from './geo';
+import { MUST_LOCATION_ID, campusTerrain, campusCoverage, campusRoadDistance } from './mustCampus';
 
 export const CHUNK_SIZE_M = 256;
 export const CHUNK_SEGMENTS = 24;
@@ -22,10 +23,12 @@ export interface RegionProfileInput {
   lat: number;
   lng: number;
   kind: RegionKind;
+  id?: string;
 }
 
 export interface RegionProfile {
   seed: number;
+  campus: boolean;
   kind: RegionKind;
   lat: number;
   lng: number;
@@ -136,6 +139,7 @@ const KIND_TUNING: Record<RegionKind, Pick<RegionProfile, 'relief' | 'forestBias
 export function createRegionProfile(input: RegionProfileInput): RegionProfile {
   const tuning = KIND_TUNING[input.kind];
   return {
+    campus: input.id === MUST_LOCATION_ID,
     seed: seedFromCoords(input.lat, input.lng, input.kind),
     kind: input.kind,
     lat: input.lat,
@@ -199,6 +203,7 @@ function datumFor(profile: RegionProfile): number {
 }
 
 export function roadDistance(profile: RegionProfile, x: number, z: number): number {
+  if (profile.campus && campusCoverage(x,z)) return campusRoadDistance(x,z);
   const s = profile.seed;
   const roadZ = 68 + 34 * Math.sin(x / 355 + s * 0.1) + 15 * Math.sin(x / 132 + s * 0.2);
   const roadX = 132 + 58 * Math.sin(z / 430 + s * 0.05) + 24 * Math.sin(z / 166 + s * 0.15);
@@ -249,7 +254,8 @@ function applyWaterAndRoads(profile: RegionProfile, x: number, z: number, height
 export function heightAt(profile: RegionProfile, x: number, z: number): number {
   const relative = rawElevation(profile, x, z) - datumFor(profile);
   const elevation = applyWaterAndRoads(profile, x, z, relative);
-  return elevation * smoothstep(LAUNCH_CLEARING_M, LAUNCH_CLEARING_M + 24, Math.hypot(x, z));
+  const procedural = elevation * smoothstep(LAUNCH_CLEARING_M, LAUNCH_CLEARING_M + 24, Math.hypot(x, z));
+  return profile.campus ? campusTerrain(x,z,procedural) : procedural;
 }
 
 /** Height on the actual rendered mesh, not the unsampled analytic surface.
@@ -306,10 +312,11 @@ function scaleColor(c: readonly [number, number, number], factor: number): [numb
 export function sampleTerrain(profile: RegionProfile, x: number, z: number): TerrainSample {
   const s = profile.seed;
   const heightM = heightAt(profile, x, z);
-  const water = heightM < WATER_LEVEL_M;
+  const mapped = profile.campus && campusCoverage(x,z);
+  const water = !mapped && heightM < WATER_LEVEL_M;
 
   const roadDist = roadDistance(profile, x, z);
-  const road = 1 - smoothstep(3.2, 6.8, roadDist);
+  const road = mapped ? 0 : 1 - smoothstep(3.2, 6.8, roadDist);
 
   const moisture = fbm(x / 800, z / 800, s + 163, 4);
   const villageField = fbm(x / 460 + 19, z / 460 + 13, s + 101, 4);
@@ -352,10 +359,10 @@ export function sampleTerrain(profile: RegionProfile, x: number, z: number): Ter
   } else if (road > 0.45) {
     biome = 'grassland';
     color = blendColor(BASE_COLORS.grassland, BASE_COLORS.road, road);
-  } else if (heightM < WATER_LEVEL_M + 1.3) {
+  } else if (!mapped && heightM < WATER_LEVEL_M + 1.3) {
     biome = 'beach';
     color = scaleColor(BASE_COLORS.beach, micro);
-  } else if (profile.kind === 'wetland' || (heightM < 2.6 && moisture > 0.55)) {
+  } else if (profile.kind === 'wetland' || (!mapped && heightM < 2.6 && moisture > 0.55)) {
     biome = 'wetland';
     color = scaleColor(BASE_COLORS.wetland, micro);
   } else if (settlement > 0.55) {
@@ -394,7 +401,7 @@ export function sampleTerrain(profile: RegionProfile, x: number, z: number): Ter
     road,
     field,
     treeDensity,
-    buildingDensity: buildingDensity * (water ? 0 : 1) * (roadDist > 8 ? 1 : 0),
+    buildingDensity: (mapped ? 0 : buildingDensity) * (water ? 0 : 1) * (roadDist > 8 ? 1 : 0),
     moisture,
     color,
   };
