@@ -4,7 +4,7 @@ This document separates software features from physical, clinical and aviation v
 
 ## Implemented in the software foundation
 
-- QR phone-to-dashboard pairing for the Mobile Field Simulator. The authenticated desktop creates a single-use pairing QR (3-minute expiry); the phone exchanges it for a scoped telemetry token (8-hour expiry), sends validated GPS/orientation/motion samples, and the dashboard polls the latest measurements. The phone token is stored only as a hash server-side, pairing can be revoked, and the one-time code is placed in the URL fragment. The relay is currently process-local and intended for one backend instance; restarts, multiple workers or multiple service instances require a shared TTL store before production use.
+- QR phone-to-dashboard pairing for the Mobile Field Simulator and Virtual Flight. The authenticated desktop creates a single-use pairing QR (3-minute expiry); the phone exchanges it for a scoped telemetry token (8-hour expiry), sends validated GPS/orientation/motion samples, and the dashboard polls the latest measurements. The phone token is stored only as a hash server-side, pairing can be revoked, and the one-time code is placed in the URL fragment. Pairing sessions are stored in the database table `mobile_pairing_sessions` (migration `002_mobile_pairing_sessions.sql`), so sessions survive a process restart. Heartbeat traffic extends the device expiry. This remains a demonstration relay, not a safety-certified command link.
 
 - Mobile Field Simulator: browser-based phone GPS location, GPS altitude (when provided), horizontal/vertical accuracy, ground speed, device orientation and motion readings where supported. Supports timestamped route capture and CSV export. Experimental barometer access is detected where available; no pressure-to-altitude conversion is asserted without a reference pressure. Measurements remain device-derived estimates and do not authorise flight or replace certified navigation equipment.
 
@@ -20,6 +20,15 @@ This document separates software features from physical, clinical and aviation v
 - Temperature excursion evidence endpoints: `POST /api/evidence/compartments/{compartment_id}/excursions`, `GET /api/evidence/compartments/{compartment_id}/excursions` and `PATCH /api/evidence/excursions/{excursion_id}/review`. Reviews are human-recorded dispositions and do not automatically release or discard any unit.
 - Readiness checks distinguish PASS, FAIL and NOT_VERIFIED. The report is explicitly non-authorising and cannot approve dispatch or flight.
 - Read-only hardware adapter dataclasses carry device sequence, timestamp, firmware, calibration, battery-health and payload-lock evidence fields.
+
+## Flight world, weather and aviation lighting (simulation)
+
+- Unlimited simulated movement: no horizontal boundary, configurable altitude ceiling of 5000 m by default, and unlimited endurance enabled by default with a simulated battery pack swap.
+- Floating-origin streaming world around the aircraft. Deterministic procedural terrain includes hills, mountains, plateaus, valleys, lakes, rivers, ponds, roads, farmland, woodland, settlements and water. Malawi and regional presets are included, with custom latitude/longitude and region type inputs.
+- Six weather presets affect sky, fog, clouds, rain and wind. Wind direction drifts and deterministic gusts affect flight drift and attitude. Daylight defaults to bright 13:00 and can be changed with the time-of-day slider.
+- Aviation lights are evaluated with deterministic timing and mounted on the arms near each motor, with under-motor lamps, a red beacon and a white double-flash strobe. Left navigation is red, right navigation is green, front and rear position lights are white. Lighting controls remain inside the Virtual Flight viewport.
+- Limits: terrain is procedural and is not based on surveyed DEM or satellite data. Buildings, roads and settlements are generated art. There is no terrain or building collision, no airspace and no traffic. Visual browser verification of the new world and controls is still required.
+- See `docs/FLIGHT_WORLD.md` for the model, conventions and limits.
 
 ## Not physically integrated or validated
 

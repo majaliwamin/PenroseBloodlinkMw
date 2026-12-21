@@ -25,22 +25,40 @@ describe('Shared 3D concept assembly integrity',()=>{
    h.dispose();
   }finally{vi.unstubAllGlobals()}
  },20000);
- it('mounts forward and downward cameras and checks independent forward, rear, left, right and beacon lamps',()=>{
+ it('mounts cameras and arm/motor aviation lights with red-left, green-right, white-front/rear, beacon, strobe and under-motor lamps',()=>{
   const h=buildDrone();expect(h.cameraLenses).toHaveLength(2);
   const nose=h.cameraLenses[0],down=h.cameraLenses[1];
   expect(nose.getWorldPosition(new THREE.Vector3()).x).toBeLessThan(-1);
   expect(down.getWorldPosition(new THREE.Vector3()).y).toBeLessThan(-1.2);
-  const light=(name:string)=>h.root.getObjectByName(name)!.children.find(o=>o instanceof THREE.PointLight) as THREE.PointLight;
-  const front=light('sensors-front-light'),rear=light('sensors-rear-light'),green=light('sensors-left-light'),red=light('sensors-right-light'),beacon=light('sensors-beacon-light');
-  expect(front.getWorldPosition(new THREE.Vector3()).x).toBeLessThan(0);
-  expect(rear.getWorldPosition(new THREE.Vector3()).x).toBeGreaterThan(0);
-  h.setFlightLights({master:true,front:true,rear:true,left:true,right:true,strobe:false,brightness:1});
-  for(const lamp of [front,rear,green,red])expect(lamp.intensity).toBeGreaterThan(0);
-  expect(beacon.intensity).toBe(0);
-  h.setFlightLights({master:true,front:false,rear:false,left:false,right:false,strobe:true,brightness:1});
-  expect(front.intensity).toBe(0);expect(rear.intensity).toBe(0);expect(green.intensity).toBe(0);expect(red.intensity).toBe(0);expect(beacon.intensity).toBeGreaterThan(0);
-  h.setFlightLights({master:false,front:true,rear:true,left:true,right:true,strobe:true,brightness:1});
-  for(const lamp of [front,rear,green,red,beacon])expect(lamp.intensity).toBe(0);
+  const lamps:{mesh:THREE.Mesh;kind:string}[]=[];
+  h.root.traverse(o=>{if(o instanceof THREE.Mesh&&o.name.startsWith('flight-light-'))lamps.push({mesh:o,kind:o.name.replace('flight-light-','')});});
+  const by=(kind:string)=>lamps.filter(l=>l.kind===kind).map(l=>l.mesh);
+  expect(by('left')).toHaveLength(3);expect(by('right')).toHaveLength(3);
+  expect(by('front')).toHaveLength(2);expect(by('rear')).toHaveLength(2);
+  expect(by('beacon')).toHaveLength(1);expect(by('strobe')).toHaveLength(1);expect(by('underMotor')).toHaveLength(6);
+  for(const m of by('left'))expect(m.getWorldPosition(new THREE.Vector3()).z).toBeGreaterThan(0);
+  for(const m of by('right'))expect(m.getWorldPosition(new THREE.Vector3()).z).toBeLessThan(0);
+  for(const m of by('front'))expect(m.getWorldPosition(new THREE.Vector3()).x).toBeLessThan(0);
+  for(const m of by('rear'))expect(m.getWorldPosition(new THREE.Vector3()).x).toBeGreaterThan(0);
+  expect((by('left')[0].material as THREE.MeshStandardMaterial).emissive.getHex()).toBe(0xff2626);
+  expect((by('right')[0].material as THREE.MeshStandardMaterial).emissive.getHex()).toBe(0x20ff62);
+  const underLights=by('underMotor').map(m=>m.children.find(c=>c instanceof THREE.PointLight) as THREE.PointLight);
+  for(const m of by('underMotor')){
+    const p=m.getWorldPosition(new THREE.Vector3());
+    expect(Math.hypot(p.x,p.z)).toBeGreaterThan(1.7);
+    expect(p.y).toBeLessThan(0.25);
+  }
+  for(const m of by('underMotor'))expect(m.children.find(c=>c instanceof THREE.PointLight)).toBeTruthy();
+  const on={left:1,right:1,front:1,rear:1,beacon:0,strobe:0,underMotor:1};
+  h.setFlightLights({...on,night:false});
+  for(const lamp of underLights)expect(lamp.intensity).toBeGreaterThan(0);
+  for(const m of by('left'))expect((m.material as THREE.MeshStandardMaterial).emissiveIntensity).toBeGreaterThan(0);
+  h.setFlightLights({left:0,right:0,front:0,rear:0,beacon:1,strobe:0,underMotor:0,night:true});
+  for(const lamp of underLights)expect(lamp.intensity).toBe(0);
+  expect((by('beacon')[0].material as THREE.MeshStandardMaterial).emissiveIntensity).toBeGreaterThan(0);
+  h.setFlightLights({left:0,right:0,front:0,rear:0,beacon:0,strobe:0,underMotor:0});
+  for(const lamp of underLights)expect(lamp.intensity).toBe(0);
+  for(const l of lamps)expect((l.mesh.material as THREE.MeshStandardMaterial).emissiveIntensity).toBe(0);
   const relative=nose.getWorldPosition(new THREE.Vector3());h.root.rotation.y=.7;h.root.position.set(4,6,8);
   near(nose.getWorldPosition(new THREE.Vector3()),h.root.localToWorld(relative));h.dispose();
  });

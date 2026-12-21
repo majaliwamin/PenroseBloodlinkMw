@@ -259,6 +259,45 @@ describe('Shared Garage flight simulator', () => {
     expect(snap.limits.maxAltitudeM).toBe(8);
   });
 
+  it('flies without a distance boundary and keeps unlimited endurance available', () => {
+    const sim = flyingSim();
+    expect(sim.snapshot().limits.maxAltitudeM).toBe(5000);
+    expect(sim.snapshot().unlimitedEndurance).toBe(true);
+    sim.config.maxSpeedMS = 60;
+    sim.setInputs({ forward: 1 });
+    run(sim, 25);
+    const far = sim.snapshot();
+    expect(Math.hypot(far.xM, far.zM)).toBeGreaterThan(100);
+    expect(far.phase).toBe('FLYING');
+    sim.setInputs({ forward: 0 });
+    // A simulated battery swap keeps the flight available when endurance is unlimited.
+    sim.getState().batteryPct = 0.01;
+    run(sim, 1);
+    const swapped = sim.snapshot();
+    expect(swapped.phase).toBe('FLYING');
+    expect(swapped.batteryPct).toBeGreaterThan(90);
+    expect(swapped.message).toContain('Unlimited-endurance');
+  });
+
+  it('applies deterministic wind gusts to flight when configured', () => {
+    const calm = flyingSim();
+    const gusty = flyingSim();
+    for (const sim of [calm, gusty]) { sim.windMS = 6; sim.windDeg = 45; }
+    gusty.config.windGustMS = 4.5;
+    run(calm, 5);
+    run(gusty, 5);
+    const a = calm.snapshot(), b = gusty.snapshot();
+    expect(b.windGustMS).toBe(4.5);
+    expect(a.windGustMS).toBe(0);
+    expect(Math.hypot(a.xM - b.xM, a.zM - b.zM)).toBeGreaterThan(0.05);
+    const repeat = flyingSim();
+    repeat.windMS = 6; repeat.windDeg = 45; repeat.config.windGustMS = 4.5;
+    run(repeat, 5);
+    const c = repeat.snapshot();
+    expect(c.xM).toBeCloseTo(b.xM, 8);
+    expect(c.zM).toBeCloseTo(b.zM, 8);
+  });
+
   it('lists the six motors with unique names and positions', () => {
     const sim = new FlightSim();
     const motors = sim.snapshot().motors;

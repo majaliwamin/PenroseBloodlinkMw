@@ -130,6 +130,43 @@ Other paths or methods under `/api/ai` return 404/405. AI endpoints never modify
 | GET | `/admin/open-questions` | any authenticated | Register of clinical/aviation/engineering questions awaiting expert approval |
 | POST | `/admin/demo-reset` | admin | Wipe and re-seed DEMO data (returns new demo time anchor; sessions stay valid) |
 
+## Garage projects
+
+| Method | Path | Roles | Purpose |
+| --- | --- | --- | --- |
+| GET | `/garage?aircraft=` | any authenticated | Saved Garage project revision history for an aircraft |
+| GET | `/garage/{project}/{revision}` | any authenticated | Open one saved project revision |
+| POST | `/garage` | any authenticated | Save a validated project revision |
+
+## Operational evidence
+
+| Method | Path | Roles | Purpose |
+| --- | --- | --- | --- |
+| POST | `/evidence/custody` | authorised evidence roles | Record a blood-unit custody event |
+| GET | `/evidence/custody/{unit_ref}` | any authenticated | Custody history for a unit |
+| POST | `/evidence/devices` | authorised evidence roles | Register simulated device evidence (real hardware onboarding remains blocked) |
+| GET | `/evidence/devices` | any authenticated | List simulated device records |
+| POST | `/evidence/missions/{mission_ref}/readiness` | authorised evidence roles | Record a non-authorising readiness assessment |
+| GET | `/evidence/missions/{mission_ref}/readiness` | any authenticated | Readiness history and current checks |
+| POST | `/evidence/compartments/{compartment_id}/excursions` | authorised evidence roles | Record a temperature excursion |
+| GET | `/evidence/compartments/{compartment_id}/excursions` | any authenticated | Excursion history |
+| PATCH | `/evidence/excursions/{excursion_id}/review` | authorised evidence roles | Record a human review disposition |
+
+Evidence records remain non-authorising and cannot approve dispatch, launch or real flight.
+
+## Mobile pairing and flight relay
+
+| Method | Path | Roles | Purpose |
+| --- | --- | --- | --- |
+| POST | `/mobile-pairing/create` | any authenticated | Create a single-use pairing code and QR payload |
+| POST | `/mobile-pairing/connect` | pairing code | Exchange the pairing code for a scoped device token |
+| POST | `/mobile-pairing/resume` | device token | Resume a paired phone session |
+| POST | `/mobile-pairing/control` | device token | Submit validated phone stick inputs |
+| POST | `/mobile-pairing/telemetry` | device token | Submit phone GPS/Orientation telemetry samples |
+| POST | `/mobile-pairing/{pair_id}/flight-sync` | any authenticated | Desktop flight phase/control acknowledgement sync |
+| GET | `/mobile-pairing/{pair_id}` | any authenticated | Pairing status and latest samples |
+| DELETE | `/mobile-pairing/{pair_id}` | any authenticated | Revoke a pairing |
+
 ## DEMO simulation
 
 | Method | Path | Roles | Purpose |

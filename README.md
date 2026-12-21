@@ -96,6 +96,7 @@ The implementation status, software endpoints and outstanding physical-validatio
 9. **AI Intelligence** — advisory insights (demand forecast, shortage, expiry, delivery, cold chain, maintenance, ops summary), acknowledgement, capabilities and limits.
 10. **Reports** — summary counts, activity chart and CSV exports (inventory, missions, alerts, audit).
 11. **Administration** — users, roles, audit log, settings, open clinical/aviation/engineering questions, DEMO reset.
+12. **Virtual Flight** — shared 3D aircraft model and flight simulator with a streaming geospatial world, weather and daylight controls, and aviation lighting controls in the viewport. See [docs/FLIGHT_WORLD.md](docs/FLIGHT_WORLD.md).
 
 See `docs/` for architecture, API, data model, hardware adapters, safety rules, clinical open questions and testing evidence.
 
@@ -103,7 +104,7 @@ See `docs/` for architecture, API, data model, hardware adapters, safety rules, 
 
 ```bash
 cd backend && ./.venv/Scripts/python.exe -m pytest        # API + workflow tests
-cd frontend && npx vitest run                             # format helper tests (4)
+cd frontend && npx vitest run                             # frontend unit tests
 cd frontend && npm run build                              # tsc -b + vite build
 ```
 
@@ -127,10 +128,10 @@ This project is licensed under the MIT License. See [LICENSE](LICENSE).
 penrose-bloodlinkmw/
   backend/
     app/            FastAPI app, models, seed, routers, services, ai, adapters
-    migrations/     portable SQL migrations (001_initial through 004_active_mission_constraints)
+    migrations/     portable SQL migrations (001_initial through 008_correct_aircraft_branding)
     tests/          pytest API tests
   frontend/
-    src/            React app (pages, components, lib)
+    src/            React app (pages, components, lib, garage, world)
     public/         logo, favicon, map-terrain.svg
   docs/             architecture, API, adapters, safety, data model, clinical questions, testing
   scripts/          smoke test and screenshot helpers

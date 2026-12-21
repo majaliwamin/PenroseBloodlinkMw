@@ -30,16 +30,27 @@ def create_backup(database_url: str, directory: Path) -> Path:
             raise FileNotFoundError(f"SQLite database does not exist: {source}")
         final = directory / f"bloodlinkmw-{timestamp}.sqlite3"
         temporary = final.with_suffix(".sqlite3.tmp")
+        src = dst = None
         try:
             fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
             os.close(fd)
-            with sqlite3.connect(f"file:{source}?mode=ro", uri=True) as src:
-                with sqlite3.connect(temporary) as dst:
-                    src.backup(dst)
+            src = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
+            dst = sqlite3.connect(temporary)
+            src.backup(dst)
+            # Close both connections before replacing the file. On Windows an open
+            # handle makes the rename fail with PermissionError.
+            dst.close()
+            dst = None
+            src.close()
+            src = None
             if temporary.stat().st_size == 0:
                 raise RuntimeError("SQLite backup is empty.")
             temporary.replace(final)
         except Exception:
+            if dst is not None:
+                dst.close()
+            if src is not None:
+                src.close()
             temporary.unlink(missing_ok=True)
             raise
         return final

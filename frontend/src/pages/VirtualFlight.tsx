@@ -11,6 +11,9 @@ import {MobileFlightSession,freshPhone,type PhoneStatus} from '../garage/mobileF
 import {PhysicalController,usePhysicalController} from '../garage/PhysicalController';
 import {historyPoints} from '../garage/flightHistory';
 import {cleanVisualEdits,type VisualEdits} from '../garage/visualEdits';
+import {DEFAULT_LOCATION_ID,LOCATION_PRESETS,REGION_KIND_LABEL,formatCoordinate,formatDistance,locationById,locationByCoords,type LocationPreset,type RegionKind} from '../world/geo';
+import {DEFAULT_TIME_HOURS,WEATHER_LABEL,WEATHER_ORDER,WEATHER_PRESETS,sampleWeather,weatherPreset,type WeatherPresetId} from '../world/weather';
+import type {EnvironmentSettings,EnvironmentStats} from '../world/environment';
 
 type PairSession = { pair_id: string; expires_in_seconds: number; connect_url: string; qr_svg_data: string };
 type PairStatus = PhoneStatus;
@@ -59,6 +62,22 @@ export function VirtualFlightPage(){
   const syncPhone=()=>{const session=phoneSession.current,live=freshPhone(remoteRef.current,remoteAt.current,performance.now());setPhoneUi(old=>old.active===session.active&&old.reason===session.reason&&old.live===live?old:{active:session.active,reason:session.reason,live});};
   const disablePhone=(reason:string)=>{phoneSession.current.disable(flight,reason);syncPhone();};
   const [snap,setSnap]=useState<FlightSnapshot>(()=>flight.snapshot());
+  const [location,setLocation]=useState<LocationPreset>(()=>locationById(DEFAULT_LOCATION_ID));
+  const [customLat,setCustomLat]=useState(()=>locationById(DEFAULT_LOCATION_ID).lat.toFixed(4));
+  const [customLng,setCustomLng]=useState(()=>locationById(DEFAULT_LOCATION_ID).lng.toFixed(4));
+  const [customKind,setCustomKind]=useState<RegionKind>('highlands');
+  const [weatherId,setWeatherId]=useState<WeatherPresetId>('clear');
+  const [timeHours,setTimeHours]=useState(DEFAULT_TIME_HOURS);
+  const [worldOn,setWorldOn]=useState(true);
+  const [worldStats,setWorldStats]=useState<EnvironmentStats|null>(null);
+  const environment:EnvironmentSettings={enabled:worldOn,locationId:location.id,label:location.name,lat:location.lat,lng:location.lng,kind:location.kind,weatherId,timeHours};
+  useEffect(()=>{setWorldStats(null);},[location.lat,location.lng,location.kind]);
+  // Weather supplies the base wind, drifting direction and gust amplitude used by the shared flight physics.
+  const applyPresetLocation=(id:string)=>{
+    if(id==='custom'){setLocation(locationByCoords(parseFloat(customLat)||0,parseFloat(customLng)||0,customKind));return;}
+    const next=locationById(id);setLocation(next);setCustomLat(next.lat.toFixed(4));setCustomLng(next.lng.toFixed(4));setCustomKind(next.kind);
+  };
+  const applyCustomLocation=()=>setLocation(locationByCoords(parseFloat(customLat)||0,parseFloat(customLng)||0,customKind));
   const lastPublish=useRef(0);
   const lastIdle=useRef('');
   const [throttle,setThrottle]=useState(50);
@@ -89,6 +108,18 @@ export function VirtualFlightPage(){
     if(!force&&s.phase==='OFF'&&!s.armed&&!s.motors.some(m=>m.rpm>0)&&idle===lastIdle.current)return;
     lastIdle.current=idle;lastPublish.current=now;setSnap(flight.snapshot());
   };
+  // Weather supplies the base wind, drifting direction and gust amplitude used by the shared flight physics.
+  useEffect(()=>{
+    const preset=weatherPreset(weatherId);
+    flight.windMS=preset.windMS;flight.windDeg=preset.windDirDeg;flight.config.windGustMS=preset.gustMS;
+    pushSnapshot();
+    const timer=window.setInterval(()=>{
+      const s=flight.getState(),w=sampleWeather(weatherId,s.simTimeSec);
+      flight.windMS=preset.windMS;flight.windDeg=Math.round(w.effectiveWindDirDeg);
+      pushSnapshot(false);
+    },1500);
+    return()=>window.clearInterval(timer);
+  },[weatherId]);
   useEffect(()=>{
     const down=(e:KeyboardEvent)=>{if(modeRef.current!=='computer'||e.defaultPrevented)return;if(['arrowup','arrowdown','arrowleft','arrowright','w','a','s','d','q','e','r','f',' '].includes(e.key.toLowerCase())){if(e.target instanceof HTMLElement&&(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)||(e.target.tagName==='BUTTON'&&e.key===' ')))return;e.preventDefault();held.current.add(e.key.toLowerCase());setKeys([...held.current]);}};
     const up=(e:KeyboardEvent)=>{held.current.delete(e.key.toLowerCase());setKeys([...held.current]);};
@@ -158,7 +189,7 @@ export function VirtualFlightPage(){
     <section className="vf-stage">
       <div className="vf-stage-top"><span>Penrose BloodlinkMw · 3D ENGINEERED MODEL</span><span>{garage.linked?'GARAGE ASSEMBLY LINKED':'STANDARD GARAGE ASSEMBLY'} · {snap.phaseLabel.toUpperCase()} · SIMULATION</span></div>
       <div className="vf-model">
-        <Garage3D parts={garage.parts} visualEdits={garage.visualEdits} camera={camera} setCamera={setCamera} selected={null} onSelect={(_id:PartId)=>{}} explode={0} cutaway={false} isolate={null} hidden={[]} wireframe={false} drawers={drawers} onDrawersChange={setDrawers} access={access} onAccessChange={setAccess} serviceLocked={phase!=='OFF'} onServiceClosedChange={setServiceClosed} flightBound onboardView={onboardView} onboardFov={onboardFov} onboardAngle={onboardAngle} flightControls={<>
+        <Garage3D parts={garage.parts} visualEdits={garage.visualEdits} camera={camera} setCamera={setCamera} selected={null} onSelect={(_id:PartId)=>{}} explode={0} cutaway={false} isolate={null} hidden={[]} wireframe={false} drawers={drawers} onDrawersChange={setDrawers} access={access} onAccessChange={setAccess} serviceLocked={phase!=='OFF'} onServiceClosedChange={setServiceClosed} flightBound onboardView={onboardView} onboardFov={onboardFov} onboardAngle={onboardAngle} environment={environment} onWorldStats={setWorldStats} flightControls={<>
           <div className="garage-flight-status"><strong>Flight controller · {mode==='computer'?'Keyboard / touch':mode==='mobile'?'Phone':'Gamepad'}</strong><span>{snap.phaseLabel} · {snap.altitudeM.toFixed(1)} m · {snap.speedMS.toFixed(1)} m/s · {snap.headingDeg.toFixed(0)}°</span></div>
           <div className="garage-flight-actions"><button disabled={phase!=='OFF'||missingCore||mode!=='computer'} onClick={()=>act(()=>snap.armed?flight.disarm():flight.arm())}>{snap.armed?'Disarm':'Arm'}</button><button className={phase==='OFF'?'flight-primary':''} disabled={startDisabled} onClick={startAction}>{startLabel}</button><button disabled={phase!=='READY'||snap.manualMotors||missingCore||(mode==='controller'&&!controller.status.active)||(mode==='mobile'&&!phoneUi.active)} onClick={()=>act(()=>flight.requestTakeoff())}>Take off</button><button disabled={phase!=='FLYING'||mode==='mobile'} onClick={()=>act(()=>flight.hover())}>Hover</button><button disabled={phase!=='FLYING'||mode==='mobile'} onClick={()=>act(()=>flight.cruise())}>Cruise</button><button disabled={phase!=='FLYING'} onClick={()=>{if(mode==='mobile')disablePhone('Desktop landing. Re-enable after motors stop.');act(()=>flight.requestLanding());}}>Land</button><button className="flight-emergency" disabled={phase==='OFF'} onClick={emergency}>Emergency stop</button><button onClick={resetFlight}>Reset</button><button onClick={release}>Release controls</button></div>
           {mode==='computer'&&<><div className="garage-flight-actions garage-flight-directions" aria-label="Virtual flight directions">{([['w','Forward'],['s','Reverse'],['a','Left'],['d','Right'],['e','Climb'],['q','Descend'],['arrowleft','Yaw left'],['arrowright','Yaw right']] as const).map(([key,label])=><button key={key} disabled={phase!=='FLYING'} onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);hold(key,true)}} onPointerUp={()=>hold(key,false)} onPointerCancel={()=>hold(key,false)} onLostPointerCapture={()=>hold(key,false)} onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();hold(key,true)}}} onKeyUp={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();hold(key,false)}}} onBlur={()=>hold(key,false)}>{label}</button>)}</div><label className="flight-collective">Collective <b>{throttle}%</b><input type="range" min="0" max="100" value={throttle} disabled={!running} onChange={e=>setThrottle(Number(e.target.value))}/></label></>}
@@ -166,10 +197,23 @@ export function VirtualFlightPage(){
           <label>Camera view<select value={onboardView} onChange={e=>setOnboardView(e.target.value as typeof onboardView)}><option value="orbit">External</option><option value="front">Forward live</option><option value="down">Downward live</option></select></label>
           <label>Camera field of view {onboardFov}°<input type="range" min="45" max="110" value={onboardFov} onChange={e=>setOnboardFov(+e.target.value)}/></label>
           <label>Camera viewing angle {onboardAngle}°<input type="range" min="-25" max="25" value={onboardAngle} onChange={e=>setOnboardAngle(+e.target.value)}/></label>
-</div><span className="garage-flight-help" role="status">{snap.message}</span>
+          <label className="vf-world-toggle"><input type="checkbox" checked={worldOn} onChange={e=>setWorldOn(e.target.checked)}/> Geospatial world &amp; daylight</label>
+</div>
+<div className="vf-world-controls" aria-label="World, weather and daylight controls">
+          <label>Location<select aria-label="World location" value={LOCATION_PRESETS.some(p=>p.id===location.id)?location.id:'custom'} onChange={e=>applyPresetLocation(e.target.value)}>{LOCATION_PRESETS.map(p=><option key={p.id} value={p.id}>{p.name} · {p.country}</option>)}<option value="custom">Custom coordinates</option></select></label>
+          <label>Weather<select aria-label="Weather preset" value={weatherId} onChange={e=>setWeatherId(e.target.value as WeatherPresetId)}>{WEATHER_ORDER.map(id=><option key={id} value={id}>{WEATHER_LABEL[id] ?? WEATHER_PRESETS[id].label}</option>)}</select></label>
+          <label>Latitude (deg)<input type="number" min="-85" max="85" step="0.0001" value={customLat} onChange={e=>setCustomLat(e.target.value)}/></label>
+          <label>Longitude (deg)<input type="number" min="-180" max="180" step="0.0001" value={customLng} onChange={e=>setCustomLng(e.target.value)}/></label>
+          <label>Region type<select aria-label="Region type" value={customKind} onChange={e=>setCustomKind(e.target.value as RegionKind)}>{(Object.keys(REGION_KIND_LABEL) as RegionKind[]).map(kind=><option key={kind} value={kind}>{REGION_KIND_LABEL[kind]}</option>)}</select></label>
+          <button type="button" onClick={applyCustomLocation}>Fly at coordinates</button>
+          <label>Time of day <b>{timeHours.toFixed(1)} h</b><input aria-label="Time of day" type="range" min="0" max="24" step="0.25" value={timeHours} onChange={e=>setTimeHours(+e.target.value)}/></label>
+          <div className="vf-world-presets"><button type="button" onClick={()=>{setTimeHours(DEFAULT_TIME_HOURS);setWeatherId('clear');}}>Bright midday</button><button type="button" onClick={()=>setTimeHours(20.5)}>Dusk</button><button type="button" onClick={()=>setTimeHours(1)}>Night</button></div>
+        </div>
+        <span className="garage-flight-help" role="status">{snap.message}</span>
         </>} />
       </div>
-      <div className="vf-model-caption"><span>{garage.linked?'Loaded from Garage session assembly':'Using the standard Garage Penrose BloodlinkMw assembly'} · Rotor animation is slowed for display; position uses a uniform scene scale</span><button onClick={refreshGarage}>Refresh Garage assembly</button></div>
+      <div className="vf-model-caption"><span>{garage.linked?'Loaded from Garage session assembly':'Using the standard Garage Penrose BloodlinkMw assembly'} · {worldOn?'Streaming geospatial terrain, vegetation, settlements and daylight':'Studio view'} · 1 m = 4.39 scene units</span><button onClick={refreshGarage}>Refresh Garage assembly</button></div>
+      <div className="vf-world-bar" aria-live="off"><span><b>{location.name}</b> · {location.description}</span><span>{worldStats?`Position ${formatCoordinate(worldStats.geo)} · flown ${formatDistance(Math.hypot(snap.xM,snap.zM))} · last origin rebase ${formatDistance(Math.hypot(worldStats.originX,worldStats.originZ))} from start`:`Position ${formatCoordinate(location)}`}</span><span>{worldStats?`Terrain ${worldStats.groundM.toFixed(1)} m · ${worldStats.chunksLoaded} chunks loaded / ${worldStats.chunksPending} pending · ${worldStats.trees} trees · ${worldStats.buildings} buildings · last chunk ${worldStats.lastChunkMs.toFixed(1)} ms`:'Building terrain chunks…'}</span><span>Wind {snap.windMS.toFixed(1)} m/s + gusts {snap.windGustMS.toFixed(1)} m/s @ {snap.windDeg}°</span></div>
       <div className="vf-hud"><div><small>HEIGHT AGL</small><b>{snap.altitudeM.toFixed(1)} <em>m</em></b></div><div><small>GROUND SPEED</small><b>{snap.speedMS.toFixed(1)} <em>m/s</em></b></div><div><small>HEADING</small><b>{snap.headingDeg.toFixed(0)}<em>°</em></b></div><div><small>PITCH / ROLL</small><b>{snap.pitchDeg.toFixed(0)}° / {snap.rollDeg.toFixed(0)}°</b></div><div><small>VERTICAL RATE</small><b>{snap.climbRateMS.toFixed(1)} <em>m/s</em></b></div><div><small>COLLECTIVE</small><b>{snap.manualMotors?'MANUAL':Math.round(snap.inputs.collective*100)}<em>{snap.manualMotors?'':'%'}</em></b></div></div>
     </section>
     <div className="vf-layout">
@@ -186,22 +230,18 @@ export function VirtualFlightPage(){
         <div><span>Angular rates (pitch / yaw / roll)</span><b>{snap.angularVelocity.map(v=>v.toFixed(1)).join(' / ')} °/s</b></div>
         <div><span>Battery (simulated)</span><b>{snap.voltage.toFixed(1)} V · {snap.current.toFixed(1)} A · {snap.powerW.toFixed(0)} W</b></div>
         <div><span>Estimated endurance at current load</span><b>{snap.current>0?snap.enduranceMin.toFixed(1)+' min':'—'}</b></div>
-        <div><span>Payload / wind</span><b>{snap.payloadKg.toFixed(1)} kg · {snap.windMS.toFixed(1)} m/s @ {snap.windDeg}°</b></div></div>
+        <div><span>Payload / wind</span><b>{snap.payloadKg.toFixed(1)} kg · {snap.windMS.toFixed(1)} m/s + gusts {snap.windGustMS.toFixed(1)} m/s @ {snap.windDeg}°</b></div></div>
         {snap.batteryPct<25&&<p className="vf-warning">Low simulated battery</p>}
         <div className="vf-motor-grid">
           <label>C1 payload (kg)<input type="number" min="0" max="3" step=".1" disabled={phase!=='OFF'} value={flight.payload1Kg} onChange={e=>{flight.payload1Kg=clamp(+e.target.value,0,3);pushSnapshot();}}/></label>
           <label>C2 payload (kg)<input type="number" min="0" max="3" step=".1" disabled={phase!=='OFF'} value={flight.payload2Kg} onChange={e=>{flight.payload2Kg=clamp(+e.target.value,0,3);pushSnapshot();}}/></label>
-          <label>Wind strength (m/s)<input type="range" min="0" max="8" step=".5" value={flight.windMS} onChange={e=>{flight.windMS=+e.target.value;pushSnapshot();}}/></label>
-          <label>Wind direction (°)<input type="range" min="0" max="360" step="15" value={flight.windDeg} onChange={e=>{flight.windDeg=+e.target.value;pushSnapshot();}}/></label>
-          <label><input type="checkbox" defaultChecked={flight.navLights} onChange={e=>{flight.navLights=e.target.checked;}}/> Steady navigation lamps</label>
-          <label><input type="checkbox" defaultChecked={flight.beaconEnabled} onChange={e=>{flight.beaconEnabled=e.target.checked;}}/> Anti-collision beacon</label>
-          <label>Beacon frequency (Hz)<input type="number" min=".5" max="4" step=".5" defaultValue={flight.flashHz} onChange={e=>{flight.flashHz=clamp(+e.target.value,.5,4);}}/></label>
+          <label><input type="checkbox" checked={snap.unlimitedEndurance} onChange={e=>{flight.config.unlimitedEndurance=e.target.checked;pushSnapshot();}}/> Unlimited endurance (simulated)</label>
         </div>
         <h4>Flight history (last 300 samples)</h4>
-        <HistoryCharts history={snap.history}/>{missingCore&&<p className="vf-warning" role="status">Core components removed or service access open: restore components and close all covers and drawers before startup or take-off.</p>}<div className="vf-stats"><div><span>Control input</span><b>{mode==='mobile'?(phoneUi.active?'Phone transmitter enabled':phoneUi.live?'Phone paired · disabled':'Awaiting mobile'):mode==='controller'?(controller.status.active?'Physical controller enabled':controller.pad?'Controller detected · disabled':'Awaiting controller'):'Keyboard / touch'}</b></div><div><span>Active inputs</span><b>{mode==='mobile'?(phoneUi.active?'Phone joystick channels':'None'):mode==='controller'?(controller.status.active?'Mapped joystick channels':'None'):keys.length?keys.join(', ').toUpperCase():'None'}</b></div><div><span>Garage assembly</span><b>{PARTS.filter(p=>garage.parts[p.id].installed).length} / {PARTS.length} component groups installed</b></div><div><span>Simulated battery</span><b>{snap.batteryPct.toFixed(0)}% (simulated)</b></div><div><span>Flight envelope</span><b>0–{snap.limits.maxAltitudeM} m · max {snap.limits.maxSpeedMS} m/s (simulated)</b></div><div><span>Startup gate</span><b>{phase==='OFF'?'Start motors first':phase==='STARTING'?'Startup running · take-off locked':'Take-off permitted'}</b></div></div>
+        <HistoryCharts history={snap.history}/>{missingCore&&<p className="vf-warning" role="status">Core components removed or service access open: restore components and close all covers and drawers before startup or take-off.</p>}<div className="vf-stats"><div><span>Control input</span><b>{mode==='mobile'?(phoneUi.active?'Phone transmitter enabled':phoneUi.live?'Phone paired · disabled':'Awaiting mobile'):mode==='controller'?(controller.status.active?'Physical controller enabled':controller.pad?'Controller detected · disabled':'Awaiting controller'):'Keyboard / touch'}</b></div><div><span>Active inputs</span><b>{mode==='mobile'?(phoneUi.active?'Phone joystick channels':'None'):mode==='controller'?(controller.status.active?'Mapped joystick channels':'None'):keys.length?keys.join(', ').toUpperCase():'None'}</b></div><div><span>Garage assembly</span><b>{PARTS.filter(p=>garage.parts[p.id].installed).length} / {PARTS.length} component groups installed</b></div><div><span>Simulated battery</span><b>{snap.batteryPct.toFixed(0)}% (simulated)</b></div>        <div><span>Flight envelope</span><b>No distance limit · ceiling 0–{snap.limits.maxAltitudeM} m · max {snap.limits.maxSpeedMS} m/s (simulated)</b></div><div><span>Startup gate</span><b>{phase==='OFF'?'Start motors first':phase==='STARTING'?'Startup running · take-off locked':'Take-off permitted'}</b></div></div>
         <details className="vf-settings"><summary>Flight model settings (simulated, configurable)</summary><div className="vf-motor-grid">
           <label>Max horizontal speed <b>{snap.limits.maxSpeedMS} m/s</b><input type="range" min="4" max="24" step="1" value={snap.limits.maxSpeedMS} onChange={e=>{flight.config.maxSpeedMS=Number(e.target.value);pushSnapshot();}}/></label>
-          <label>Max altitude <b>{snap.limits.maxAltitudeM} m</b><input type="range" min="5" max="120" step="5" value={snap.limits.maxAltitudeM} onChange={e=>{flight.config.maxAltitudeM=Number(e.target.value);pushSnapshot();}}/></label>
+          <label>Max altitude <b>{snap.limits.maxAltitudeM} m</b><input type="range" min="100" max="5000" step="100" value={snap.limits.maxAltitudeM} onChange={e=>{flight.config.maxAltitudeM=Number(e.target.value);pushSnapshot();}}/></label>
           <label>Max climb rate <b>{snap.limits.maxClimbRateMS} m/s</b><input type="range" min="0.5" max="5" step="0.5" value={snap.limits.maxClimbRateMS} onChange={e=>{flight.config.maxClimbRateMS=Number(e.target.value);pushSnapshot();}}/></label>
           <label>Max yaw rate <b>{snap.limits.maxYawRateDegS} °/s</b><input type="range" min="20" max="180" step="10" value={snap.limits.maxYawRateDegS} onChange={e=>{flight.config.maxYawRateDegS=Number(e.target.value);pushSnapshot();}}/></label>
         </div></details>

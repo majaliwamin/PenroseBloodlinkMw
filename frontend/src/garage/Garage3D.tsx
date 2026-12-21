@@ -12,6 +12,8 @@ import type {VisualComponent,VisualEdits} from './visualEdits';
 import './Garage3D.css';
 import type {FrameMetrics} from './frameMetrics';
 import {enterViewportFullscreen} from './viewportFullscreen';
+import {LIGHTING_MODES,LIGHTING_MODE_LABEL,type AviationLightSettings,type LightingMode} from '../world/aviationLights';
+import type {EnvironmentSettings,EnvironmentStats} from '../world/environment';
 
 export interface Garage3DProps extends ModelOptions {
   parts?: Assembly;
@@ -42,7 +44,10 @@ export interface Garage3DProps extends ModelOptions {
   onboardFov?:number;
   onboardAngle?:number;
   fullResolution?:boolean;
-  lighting?:{master:boolean;front:boolean;rear:boolean;left:boolean;right:boolean;strobe:boolean;brightness:number;night:boolean};
+  lighting?:AviationLightSettings;
+  /** Streaming geospatial world for Virtual Flight. Disabled in the engineering studio. */
+  environment?:EnvironmentSettings;
+  onWorldStats?:(stats:EnvironmentStats)=>void;
 }
 
 export function Garage3D(props: Garage3DProps) {
@@ -118,10 +123,14 @@ export function Garage3D(props: Garage3DProps) {
   const [rearLight,setRearLight]=useState(true);
   const [leftLight,setLeftLight]=useState(true);
   const [rightLight,setRightLight]=useState(true);
+  const [beaconLight,setBeaconLight]=useState(true);
   const [strobeLight,setStrobeLight]=useState(true);
+  const [underLight,setUnderLight]=useState(true);
   const [lightBrightness,setLightBrightness]=useState(75);
   const [nightMode,setNightMode]=useState(false);
-  propsRef.current={...props,fullResolution,lighting:{master:lightMaster,front:frontLight,rear:rearLight,left:leftLight,right:rightLight,strobe:strobeLight,brightness:lightBrightness/100,night:nightMode}};
+  const [lightMode,setLightMode]=useState<LightingMode>('auto');
+  const lightingSettings:AviationLightSettings={master:lightMaster,front:frontLight,rear:rearLight,left:leftLight,right:rightLight,beacon:beaconLight,strobe:strobeLight,underMotor:underLight,brightness:lightBrightness/100,mode:lightMode,night:nightMode,beaconHz:1};
+  propsRef.current={...props,fullResolution,lighting:lightingSettings};
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const drag = useRef<{ id: number; sx: number; sy: number; lx: number; ly: number; moved: boolean } | null>(null);
   const pinchDist = useRef<number | null>(null);
@@ -148,7 +157,7 @@ export function Garage3D(props: Garage3DProps) {
   }, [props.simulation]);
 
   // Redraw at once when a view prop changes (mode, explode, camera, drawers, selection, flight pose).
-  const viewKey = JSON.stringify([props.viewMode, props.cutaway, props.explode, props.section ?? -1, props.wireframe, props.isolate, props.hidden, props.parts ? 1 : 0, props.drawers ?? null, props.access??null, props.compartments ?? null, props.flightBound ?? false,props.onboardView,props.onboardFov,props.onboardAngle]);
+  const viewKey = JSON.stringify([props.viewMode, props.cutaway, props.explode, props.section ?? -1, props.wireframe, props.isolate, props.hidden, props.parts ? 1 : 0, props.drawers ?? null, props.access??null, props.compartments ?? null, props.flightBound ?? false,props.onboardView,props.onboardFov,props.onboardAngle,lightMaster,frontLight,rearLight,leftLight,rightLight,beaconLight,strobeLight,underLight,lightBrightness,nightMode,lightMode,props.environment??null]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { redrawRef.current?.(); }, [viewKey, props.camera.yaw, props.camera.pitch, props.camera.zoom, props.selected,props.selectedDetail,props.parts,props.visualEdits,fullResolution]);
 
@@ -243,11 +252,18 @@ export function Garage3D(props: Garage3DProps) {
         <summary><span className="garage-lighting-indicator" aria-hidden="true">●</span> Lighting controls</summary>
         <div className="garage-lighting-actions">
           <label className="garage-light-toggle"><input type="checkbox" checked={lightMaster} onChange={e=>setLightMaster(e.target.checked)}/> Aircraft lights</label>
-          <label className="garage-light-toggle"><input type="checkbox" checked={frontLight} onChange={e=>setFrontLight(e.target.checked)} disabled={!lightMaster}/> Forward navigation</label>
-          <label className="garage-light-toggle"><input type="checkbox" checked={rearLight} onChange={e=>setRearLight(e.target.checked)} disabled={!lightMaster}/> Rear navigation (red)</label>
-          <label className="garage-light-toggle"><input type="checkbox" checked={leftLight} onChange={e=>setLeftLight(e.target.checked)} disabled={!lightMaster}/> Left position (green)</label>
-          <label className="garage-light-toggle"><input type="checkbox" checked={rightLight} onChange={e=>setRightLight(e.target.checked)} disabled={!lightMaster}/> Right position (red)</label>
-          <label className="garage-light-toggle"><input type="checkbox" checked={strobeLight} onChange={e=>setStrobeLight(e.target.checked)} disabled={!lightMaster}/> Anti-collision beacon</label>
+          <label className="garage-light-select">Lighting mode
+            <select aria-label="Lighting mode" value={lightMode} disabled={!lightMaster} onChange={e=>setLightMode(e.target.value as LightingMode)}>
+              {LIGHTING_MODES.map(mode=><option key={mode} value={mode}>{LIGHTING_MODE_LABEL[mode]}</option>)}
+            </select>
+          </label>
+          <label className="garage-light-toggle"><input type="checkbox" checked={frontLight} onChange={e=>setFrontLight(e.target.checked)} disabled={!lightMaster}/> Forward position (white)</label>
+          <label className="garage-light-toggle"><input type="checkbox" checked={rearLight} onChange={e=>setRearLight(e.target.checked)} disabled={!lightMaster}/> Rear position (white)</label>
+          <label className="garage-light-toggle"><input type="checkbox" checked={leftLight} onChange={e=>setLeftLight(e.target.checked)} disabled={!lightMaster}/> Left navigation (red)</label>
+          <label className="garage-light-toggle"><input type="checkbox" checked={rightLight} onChange={e=>setRightLight(e.target.checked)} disabled={!lightMaster}/> Right navigation (green)</label>
+          <label className="garage-light-toggle"><input type="checkbox" checked={beaconLight} onChange={e=>setBeaconLight(e.target.checked)} disabled={!lightMaster}/> Anti-collision beacon (red flash)</label>
+          <label className="garage-light-toggle"><input type="checkbox" checked={strobeLight} onChange={e=>setStrobeLight(e.target.checked)} disabled={!lightMaster}/> Strobe (white double-flash)</label>
+          <label className="garage-light-toggle"><input type="checkbox" checked={underLight} onChange={e=>setUnderLight(e.target.checked)} disabled={!lightMaster}/> Under-motor lights</label>
           <label className="garage-light-range">LED brightness <output>{lightBrightness}%</output>
             <input aria-label="Aircraft LED brightness" type="range" min="10" max="100" step="5" value={lightBrightness} onChange={e=>setLightBrightness(Number(e.target.value))}/>
           </label>
@@ -255,7 +271,7 @@ export function Garage3D(props: Garage3DProps) {
             <button type="button" aria-pressed={!nightMode} onClick={()=>setNightMode(false)}>Day scene</button>
             <button type="button" aria-pressed={nightMode} onClick={()=>setNightMode(true)}>Night scene</button>
           </div>
-          <small>Aircraft LEDs and studio illumination are controlled separately.</small>
+          <small>Lights sit on the arms beside each motor; under-motor lamps face down. Beacon and strobe use separate timed flashes.</small>
         </div>
       </details>
       <div className="garage-body-orientation" aria-label="Aircraft body orientation"><svg width="102" height="75" viewBox="0 0 110 80" role="img" aria-label="Front at top, rear at bottom, payload side left"><path d="M55 17V63M19 40H91" stroke="currentColor" strokeWidth="1.5"/><path d="M55 17l-4 7h8z" fill="#42d589"/><rect x="45" y="32" width="20" height="16" rx="3" fill="none" stroke="currentColor"/><rect x="40" y="34" width="5" height="5" fill="#dba64d"/><rect x="40" y="41" width="5" height="5" fill="#dba64d"/><g fill="currentColor" fontSize="9" textAnchor="middle"><text x="55" y="11">FRONT</text><text x="55" y="75">REAR</text><text x="16" y="35">LEFT</text><text x="92" y="35">RIGHT</text></g></svg><small>Body axes · C1/C2 left</small></div>

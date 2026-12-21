@@ -53,7 +53,8 @@ export interface FlightConfig {
   maxYawRateDegS: number;
   maxTiltDeg: number;
   maxAltitudeM: number;
-  positionLimitM: number;
+  windGustMS: number;
+  unlimitedEndurance: boolean;
   horizontalAccelMS2: number;
   verticalAccelMS2: number;
   attitudeTauSec: number;
@@ -88,8 +89,9 @@ export const DEFAULT_FLIGHT_CONFIG: FlightConfig = {
   emergencyDescentMS: 3.6,
   maxYawRateDegS: 90,
   maxTiltDeg: 16,
-  maxAltitudeM: 60,
-  positionLimitM: 60,
+  maxAltitudeM: 5000,
+  windGustMS: 0,
+  unlimitedEndurance: true,
   horizontalAccelMS2: 3.5,
   verticalAccelMS2: 2.2,
   attitudeTauSec: 0.3,
@@ -115,7 +117,7 @@ export interface MotorState { index: number; name: string; position: string; ang
 export type FlightMode = 'Manual'|'Stabilised'|'Altitude hold'|'Position hold'|'Return to home'|'Autonomous delivery'|'Emergency landing';
 export const FLIGHT_MODES: FlightMode[]=['Manual','Stabilised','Altitude hold','Position hold','Return to home','Autonomous delivery','Emergency landing'];
 export interface FlightSnapshot {
-  mode:FlightMode; armed:boolean; payloadKg:number; windMS:number; windDeg:number; voltage:number; current:number; powerW:number; enduranceMin:number; angularVelocity:number[];
+  mode:FlightMode; armed:boolean; payloadKg:number; windMS:number; windDeg:number; windGustMS:number; unlimitedEndurance:boolean; voltage:number; current:number; powerW:number; enduranceMin:number; angularVelocity:number[];
   history:{t:number;altitude:number;speed:number;battery:number}[];
   phase: FlightPhase;
   phaseLabel: string;
@@ -241,6 +243,7 @@ export class FlightSim {
     const c = this.config;
     return {
       mode:s.mode,armed:s.armed,payloadKg:this.payload1Kg+this.payload2Kg,windMS:this.windMS,windDeg:this.windDeg,
+      windGustMS:this.config.windGustMS,unlimitedEndurance:this.config.unlimitedEndurance,
       voltage:s.voltage,current:s.current,powerW:s.powerW,enduranceMin:s.current>0?BATTERY_AH*s.batteryPct/100/s.current*60:0,
       angularVelocity:[s.pitchRate/RAD,s.yawRate/RAD,s.rollRate/RAD],history:s.history.slice(),
       phase: s.phase, phaseLabel: PHASE_LABEL[s.phase],
@@ -527,7 +530,10 @@ export class FlightSim {
     if(airborne){
       const wrench=rotorWrench(s.motors,mp.cx,mp.cz);
       const up=thrustDirection(p,r,h);
-      const windX=this.windMS*Math.sin(this.windDeg*RAD),windZ=-this.windMS*Math.cos(this.windDeg*RAD);
+      // Wind and gusts drift the aircraft and add a small attitude disturbance.
+      const gust=this.config.windGustMS*(.55+.45*Math.sin(s.simTimeSec*.37)*Math.cos(s.simTimeSec*.13));
+      const effectiveWind=this.windMS+gust;
+      const windX=effectiveWind*Math.sin(this.windDeg*RAD),windZ=-effectiveWind*Math.cos(this.windDeg*RAD);
       s.vx+=(wrench.lift*up.x/mp.mass-.35*(s.vx-windX))*dt;
       s.vz+=(wrench.lift*up.z/mp.mass-.35*(s.vz-windZ))*dt;
       s.climbRateMS+=(wrench.lift*up.y/mp.mass-G-.18*s.climbRateMS)*dt;
@@ -535,6 +541,11 @@ export class FlightSim {
       s.pitchRate+=( (wrench.tx+(mp.iy-mp.iz)*wy*wz)/mp.ix-.35*wx)*dt;
       s.yawRate+=( (wrench.ty+(mp.iz-mp.ix)*wz*wx)/mp.iy-.35*wy)*dt;
       s.rollRate+=( (wrench.tz+(mp.ix-mp.iy)*wx*wy)/mp.iz-.35*wz)*dt;
+      if(this.config.windGustMS>0){
+        const gustForce=gust*.015;
+        s.pitchRate+=gustForce*Math.sin(s.simTimeSec*.61+s.headingDeg*RAD)*dt;
+        s.rollRate+=gustForce*Math.cos(s.simTimeSec*.47+s.xM*.01)*dt;
+      }
       const omega=this.omega.set(s.pitchRate,s.yawRate,s.rollRate),rate=omega.length();
       if(rate>1e-9)this.attitude.multiply(this.deltaAttitude.setFromAxisAngle(omega.multiplyScalar(1/rate),rate*dt)).normalize();
       const euler=this.attitudeEuler.setFromQuaternion(this.attitude,'YXZ');
@@ -562,8 +573,12 @@ export class FlightSim {
     s.current=s.powerW/Math.max(36,s.voltage);
     s.voltage=Math.max(36,openV-.035*s.current);
     s.batteryPct=Math.max(0,s.batteryPct-s.current*dt/(BATTERY_AH*3600)*100);
-    if(s.batteryPct<=0&&airborne&&!emergency)this.emergencyShutdown('Simulated battery depleted');
-    else if(s.batteryPct<10&&flying){this.autoStopOnLand=true;this.beginLanding();this.say('Low simulated battery: controlled landing.');}
+    if(s.batteryPct<=0&&airborne){
+      if(this.config.unlimitedEndurance){
+        s.batteryPct=100;
+        this.say('Simulated battery pack swapped. Unlimited-endurance exploration remains available (simulation only).');
+      } else if(!emergency) this.emergencyShutdown('Simulated battery depleted');
+    } else if(s.batteryPct<10&&flying&&!this.config.unlimitedEndurance){this.autoStopOnLand=true;this.beginLanding();this.say('Low simulated battery: controlled landing.');}
     if(!s.history.length||s.simTimeSec-s.history[s.history.length-1].t>=1){
       s.history.push({t:s.simTimeSec,altitude:s.altitudeM,speed:s.speedMS,battery:s.batteryPct});
       if(s.history.length>300)s.history.shift();
