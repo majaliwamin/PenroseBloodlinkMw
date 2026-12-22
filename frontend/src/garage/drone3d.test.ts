@@ -232,4 +232,32 @@ describe('Service-access and enclosure model',()=>{
   h.setVisualEdits({'esc:station-1':{...visualDefault(),installed:false}});expect(sleeve.visible).toBe(false);expect(c.mesh.visible).toBe(false);
   h.dispose();
  });
+ it('keeps telescopic drawer rails aligned across repeated open-close cycles',()=>{
+  const h=buildDrone();
+  const rails:{mesh:THREE.Mesh;closedPosition:THREE.Vector3;closedScale:THREE.Vector3}[]=[];
+  h.root.traverse(o=>{
+   if(o instanceof THREE.Mesh&&/^carrier-drawer-C[12]-telescopic-rail$/.test(o.name)){
+    rails.push({mesh:o,closedPosition:o.position.clone(),closedScale:o.scale.clone()});
+   }
+  });
+  expect(rails).toHaveLength(4);
+  const close=()=>{h.setDrawers({C1:false,C2:false});for(let i=0;i<180;i++)h.update(.05);};
+  const open=()=>{h.setDrawers({C1:true,C2:true});for(let i=0;i<180;i++)h.update(.05);};
+  const expectClosed=()=>{for(const r of rails){near(r.mesh.position,r.closedPosition);near(r.mesh.scale,r.closedScale);}};
+  close();expectClosed();
+  open();
+  const firstOpen=rails.map(r=>({position:r.mesh.position.clone(),scale:r.mesh.scale.clone()}));
+  for(let i=0;i<rails.length;i++){
+   expect(rails[i].mesh.position.z).toBeGreaterThan(rails[i].closedPosition.z);
+   expect(rails[i].mesh.scale.z).toBeGreaterThan(rails[i].closedScale.z);
+  }
+  close();expectClosed();
+  open();
+  for(let i=0;i<rails.length;i++){
+   near(rails[i].mesh.position,firstOpen[i].position);
+   near(rails[i].mesh.scale,firstOpen[i].scale);
+  }
+  close();expectClosed();h.dispose();
+ });
+
 });
