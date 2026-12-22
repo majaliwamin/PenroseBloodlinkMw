@@ -91,7 +91,8 @@ export const DEFAULT_FLIGHT_CONFIG: FlightConfig = {
   maxTiltDeg: 16,
   maxAltitudeM: 5000,
   windGustMS: 0,
-  unlimitedEndurance: true,
+  // Finite battery behaviour is the default; unlimited pack swaps remain an explicit exploration option.
+  unlimitedEndurance: false,
   horizontalAccelMS2: 3.5,
   verticalAccelMS2: 2.2,
   attitudeTauSec: 0.3,

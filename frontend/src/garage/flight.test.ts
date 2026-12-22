@@ -227,6 +227,8 @@ describe('Shared Garage flight simulator', () => {
     expect(phone).toEqual({ forward: 1, strafe: 0, collective: 0 });
     expect(mapRemoteControl({ pitch_deg: 70, roll_deg: -70, acceleration_z_mps2: 9 })).toEqual({ forward: 1, strafe: -1, collective: 1 });
     expect(mapRemoteControl(null)).toEqual({ forward: 0, strafe: 0, collective: 0 });
+    expect(mapRemoteControl({ pitch_deg: Number.NaN, roll_deg: Number.POSITIVE_INFINITY, acceleration_z_mps2: 'not-a-number' })).toEqual({ forward: 0, strafe: 0, collective: 0 });
+    expect(mapRemoteControl({})).toEqual({ forward: 0, strafe: 0, collective: 0 });
 
     const a = flyingSim();
     const b = flyingSim();
@@ -259,8 +261,25 @@ describe('Shared Garage flight simulator', () => {
     expect(snap.limits.maxAltitudeM).toBe(8);
   });
 
-  it('flies without a distance boundary and keeps unlimited endurance available', () => {
+  it('uses finite battery endurance by default', () => {
+    const sim = new FlightSim();
+    expect(sim.snapshot().unlimitedEndurance).toBe(false);
+    expect(sim.config.unlimitedEndurance).toBe(false);
+  });
+
+  it('requests a controlled landing below the low-battery threshold by default', () => {
     const sim = flyingSim();
+    sim.getState().batteryPct = 9;
+    sim.step(0.1);
+    const state = sim.snapshot();
+    expect(state.phase).toBe('LANDING');
+    expect(state.autoLand).toBe(true);
+    expect(state.message).toContain('Low simulated battery');
+  });
+
+  it('flies without a distance boundary and keeps unlimited endurance available as an explicit option', () => {
+    const sim = flyingSim();
+    sim.config.unlimitedEndurance = true;
     expect(sim.snapshot().limits.maxAltitudeM).toBe(5000);
     expect(sim.snapshot().unlimitedEndurance).toBe(true);
     sim.config.maxSpeedMS = 60;

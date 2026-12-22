@@ -23,7 +23,7 @@ This document separates software features from physical, clinical and aviation v
 
 ## Flight world, weather and aviation lighting (simulation)
 
-- Unlimited simulated movement: no horizontal boundary, configurable altitude ceiling of 5000 m by default, and unlimited endurance enabled by default with a simulated battery pack swap.
+- Unlimited simulated movement: no horizontal boundary and a configurable altitude ceiling of 5000 m by default. Finite battery endurance is the default; unlimited endurance and simulated battery pack swaps remain an explicit exploration option. Neither mode represents validated aircraft range or endurance.
 - Floating-origin streaming world around the aircraft. Deterministic procedural terrain includes hills, mountains, plateaus, valleys, lakes, rivers, ponds, roads, farmland, woodland, settlements and water. Malawi and regional presets are included, with custom latitude/longitude and region type inputs.
 - Six weather presets affect sky, fog, clouds, rain and wind. Wind direction drifts and deterministic gusts affect flight drift and attitude. Daylight defaults to bright 13:00 and can be changed with the time-of-day slider.
 - Aviation lights are evaluated with deterministic timing and mounted on the arms near each motor, with under-motor lamps, a red beacon and a white double-flash strobe. Left navigation is red, right navigation is green, front and rear position lights are white. Lighting controls remain inside the Virtual Flight viewport.
