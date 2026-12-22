@@ -26,21 +26,22 @@ describe('landing contact and synchronized navigation flashes',()=>{
    expect(new THREE.Box3().setFromObject(h.partGroups.landing).min.y).toBeCloseTo(surface+ascent,6);
    h.dispose();
  });
- it('flashes every actual red lamp together then every green lamp together, never both colours',()=>{
+ it('flashes every lamp red together then green together, never two colours',()=>{
    const h=buildDrone();h.root.updateMatrixWorld(true);
    const lamps:THREE.Mesh[]=[];
-   h.root.traverse(o=>{if(o instanceof THREE.Mesh&&/^flight-light-(left|right|beacon)$/.test(o.name))lamps.push(o)});
+   h.root.traverse(o=>{if(o instanceof THREE.Mesh&&/^flight-light-(left|right|front|rear|beacon|strobe|underMotor)$/.test(o.name))lamps.push(o)});
+   expect(lamps.length).toBeGreaterThan(10);
    for(const [i,t] of [0,.25,.499,.5,.75,.999].entries()){
      const state=evaluateAviationLights(t,{...DEFAULT_AVIATION_LIGHT_SETTINGS,night:true,brightness:1},'OFF',true);
      h.setFlightLights({...state,night:true});
-     const active=lamps.filter(m=>(m.material as THREE.MeshStandardMaterial).emissiveIntensity>0);
-     const expected=lamps.filter(m=>i<3?m.name!=='flight-light-right':m.name==='flight-light-right');
-     expect(active).toEqual(expected);
-     for(const m of active){
-       const gain=(m.material as THREE.MeshStandardMaterial).emissiveIntensity;
-       if(m.name!=='flight-light-beacon')expect(gain).toBeCloseTo(8.5);
+     const colour=i<3?0xff2626:0x20ff62;
+     expect(state.greenPhase).toBe(i<3?0:1);
+     for(const m of lamps){
+       const material=m.material as THREE.MeshStandardMaterial;
+       expect(material.emissiveIntensity).toBeGreaterThan(0);
+       expect(material.emissive.getHex()).toBe(colour);
+       expect(material.color.getHex()).toBe(colour);
      }
-     expect(state.beacon).toBe(i<3?1:0);
    }
    h.dispose();
  });

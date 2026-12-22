@@ -50,7 +50,7 @@ describe('Shared 3D concept assembly integrity',()=>{
     expect(p.y).toBeLessThan(0.25);
   }
   for(const m of by('underMotor'))expect(m.children.find(c=>c instanceof THREE.PointLight)).toBeTruthy();
-  const on={left:1,right:1,front:1,rear:1,beacon:0,strobe:0,underMotor:1};
+  const on={left:1,right:1,front:1,rear:1,beacon:0,strobe:0,underMotor:1,greenPhase:0};
   h.setFlightLights({...on,night:false});
   for(const lamp of underLights)expect(lamp.intensity).toBeGreaterThan(0);
   for(const m of by('left')){
@@ -58,10 +58,11 @@ describe('Shared 3D concept assembly integrity',()=>{
    const glow=m.children.find(c=>c instanceof THREE.Sprite) as THREE.Sprite;
    expect(glow.visible).toBe(true);expect(glow.material.opacity).toBeGreaterThan(.7);
   }
-  h.setFlightLights({left:0,right:0,front:0,rear:0,beacon:1,strobe:0,underMotor:0,night:true});
+  h.setFlightLights({left:0,right:0,front:0,rear:0,beacon:1,strobe:0,underMotor:0,greenPhase:1,night:true});
   for(const lamp of underLights)expect(lamp.intensity).toBe(0);
   expect((by('beacon')[0].material as THREE.MeshStandardMaterial).emissiveIntensity).toBeGreaterThan(0);
-  h.setFlightLights({left:0,right:0,front:0,rear:0,beacon:0,strobe:0,underMotor:0});
+  expect((by('beacon')[0].material as THREE.MeshStandardMaterial).emissive.getHex()).toBe(0x20ff62);
+  h.setFlightLights({left:0,right:0,front:0,rear:0,beacon:0,strobe:0,underMotor:0,greenPhase:0});
   for(const lamp of underLights)expect(lamp.intensity).toBe(0);
   for(const l of lamps)expect((l.mesh.material as THREE.MeshStandardMaterial).emissiveIntensity).toBe(0);
   for(const m of [...by('left'),...by('right')])expect(m.children.find(c=>c instanceof THREE.Sprite)?.visible).toBe(false);

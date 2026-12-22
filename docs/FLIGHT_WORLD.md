@@ -69,15 +69,18 @@ certified navigation, terrain, weather or airspace system.
 - The aircraft nose is -X, the rear is +X, the left side is +Z and the right
   side is -Z.
 - Conventions:
-  - Left navigation lights: red, on the three left arms near the motor mounts.
-  - Right navigation lights: green, on the three right arms near the motor
-    mounts.
-  - Front position lights: white, on the two front arms.
-  - Rear position lights: white, on the two rear arms.
-  - Anti-collision beacon: red flash on top of the airframe.
-  - Strobe: white double flash on top of the airframe.
+  - Left navigation lamp hardware: red, on the three left arms near the
+    motor mounts.
+  - Right navigation lamp hardware: green, on the three right arms near
+    the motor mounts.
+  - Front position lamps: on the two front arms.
+  - Rear position lamps: on the two rear arms.
+  - Anti-collision beacon: on top of the airframe.
+  - Strobe: on top of the airframe.
   - Under-motor lights: six downward-facing protected lamps under the motor
     assemblies, each with a downward point light.
+  - In the rendered aircraft all enabled lamps flash red together for
+    half a second, then green together for half a second.
 - Timing is deterministic. The beacon has one short flash per period (1 Hz by
   default, 0.04–0.18 of the cycle). The strobe has two short flashes every 1.5 s
   (0.22–0.27 and 0.32–0.37 of the cycle). Beacon and strobe do not flash at the
