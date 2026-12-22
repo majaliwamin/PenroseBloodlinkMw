@@ -259,8 +259,15 @@ describe('Shared Garage flight simulator', () => {
     expect(snap.limits.maxAltitudeM).toBe(8);
   });
 
-  it('flies without a distance boundary and keeps unlimited endurance available', () => {
+  it('uses finite battery endurance by default', () => {
+    const sim = new FlightSim();
+    expect(sim.snapshot().unlimitedEndurance).toBe(false);
+    expect(sim.config.unlimitedEndurance).toBe(false);
+  });
+
+  it('flies without a distance boundary and keeps unlimited endurance available as an explicit option', () => {
     const sim = flyingSim();
+    sim.config.unlimitedEndurance = true;
     expect(sim.snapshot().limits.maxAltitudeM).toBe(5000);
     expect(sim.snapshot().unlimitedEndurance).toBe(true);
     sim.config.maxSpeedMS = 60;
