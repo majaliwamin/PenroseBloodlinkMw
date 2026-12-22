@@ -78,6 +78,29 @@ describe('Shared 3D concept assembly integrity',()=>{
    expect(motor.position.clone().setY(0).length()).toBeCloseTo(2.72);
   }h.dispose();
  });
+ it('maps each flight motor channel to the matching physical rotor station and signed ESC rotation',()=>{
+  const h=buildDrone();
+  const expectedAngles=[30,90,150,210,270,330];
+  const rpms=[600,1200,1800,2400,3000,3600];
+  const dirs=[1,-1,1,-1,1,-1];
+  const dt=.25;
+  for(let i=0;i<6;i++){
+   const motor=h.detailTarget('motors:station-'+(i+1))!;
+   const esc=h.detailTarget('esc:station-'+(i+1))!;
+   const rotor=h.rotorUnits[i];
+   near(rotor.position,motor.position);
+   expect(rotor.position.x).toBeCloseTo(2.72*Math.cos(expectedAngles[i]*Math.PI/180),5);
+   expect(rotor.position.z).toBeCloseTo(2.72*Math.sin(expectedAngles[i]*Math.PI/180),5);
+   const radial=motor.position.clone().setY(0).normalize();
+   near(new THREE.Vector3(1,0,0).applyQuaternion(esc.quaternion),radial);
+  }
+  h.spinRotors(rpms,dirs,dt);
+  for(let i=0;i<6;i++){
+   const expected=(dirs[i]*rpms[i]/60*Math.PI*2*.055*dt)%(Math.PI*2);
+   expect(h.rotorUnits[i].rotation.y).toBeCloseTo(expected,8);
+  }
+  h.dispose();
+ });
  it('all schematic links terminate at host-owned anchors, including six ESC sets',()=>{
   const h=buildDrone();expect(h.connections.filter(c=>c.id.startsWith('phase-link'))).toHaveLength(18);expect(h.connections.filter(c=>c.id.startsWith('power-link'))).toHaveLength(12);expect(h.connections.filter(c=>c.id.startsWith('command-link'))).toHaveLength(6);
   for(const c of h.connections){expect(c.mesh.visible).toBe(true);expect(c.from.parent).toBeTruthy();expect(c.to.parent).toBeTruthy();const [a,b]=c.mesh.userData.endpoints as number[][];const parent=c.mesh.parent!;near(parent.localToWorld(new THREE.Vector3(...a)),c.from.getWorldPosition(new THREE.Vector3()));near(parent.localToWorld(new THREE.Vector3(...b)),c.to.getWorldPosition(new THREE.Vector3()));expect(c.mesh.geometry.attributes.position.count).toBeGreaterThan(0)}
