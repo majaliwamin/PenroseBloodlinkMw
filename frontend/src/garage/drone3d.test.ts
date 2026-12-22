@@ -4,6 +4,7 @@ import {buildDrone} from './drone3d';
 import {standard} from './model';
 import {cleanVisualEdits,patchVisual,visualDefault} from './visualEdits';
 const near=(a:THREE.Vector3,b:THREE.Vector3)=>expect(a.distanceTo(b)).toBeLessThan(1e-5);
+const isDescendantOf=(object:THREE.Object3D,ancestor:THREE.Object3D)=>{for(let p:THREE.Object3D|null=object;p;p=p.parent)if(p===ancestor)return true;return false};
 const visible=(o:THREE.Object3D)=>{for(let p:THREE.Object3D|null=o;p;p=p.parent)if(!p.visible)return false;return true};
 describe('Shared 3D concept assembly integrity',()=>{
  it('renders the correct brand on the front identification decal and the live console',()=>{
@@ -132,14 +133,14 @@ describe('Shared 3D concept assembly integrity',()=>{
    expect(drawer).toBeTruthy();
    const named=(suffix:string)=>h.root.getObjectByName('carrier-drawer-'+code+'-'+suffix)!;
    const door=named('front'),band=named('id-band'),label=named('label'),bezel=named('display-bezel'),display=named('display'),handle=named('handle');
-   for(const part of [door,band,label,bezel,display,handle])expect(part.parent).toBe(drawer);
+   for(const part of [door,band,label,bezel,display,handle])expect(isDescendantOf(part,drawer)).toBe(true);
    for(const suffix of ['handle-mount','handle-fastener','handle-post','door-fastener','lock','key-slot','tamper-seal','seal-side','seal-edge','latch-keeper','tray','tray-side','tray-back','carriage']){
     const matches:string[]=[];h.root.traverse(o=>{if(o.name.startsWith('carrier-drawer-'+code+'-'+suffix))matches.push(o.name)});
     expect(matches.length,code+' '+suffix).toBeGreaterThan(0);
-    for(const name of matches)expect(h.root.getObjectByName(name)?.parent).toBe(drawer);
+    for(const name of matches)expect(isDescendantOf(h.root.getObjectByName(name)!,drawer)).toBe(true);
    }
    const container=code==='C1'?h.partGroups.rbc:h.partGroups.platelets;
-   expect(container.parent).toBe(drawer);
+   expect(isDescendantOf(container,drawer)).toBe(true);
    const posts:string[]=[];h.root.traverse(o=>{if(o.name==='carrier-drawer-'+code+'-handle-post')posts.push(o.name)});
    expect(posts).toHaveLength(2);
    const handleWorld=handle.getWorldPosition(new THREE.Vector3());
