@@ -11,11 +11,12 @@ certified navigation, terrain, weather or airspace system.
 - The default altitude ceiling is 5000 m and can be changed in the flight model
   settings. Maximum horizontal speed, climb rate and yaw rate remain
   configurable simulation limits.
-- Unlimited endurance is enabled by default. When the simulated battery reaches
-  zero in flight, a simulated pack swap resets it to 100%. Low-battery
-  auto-landing is skipped while this option is on. The pre-start minimum battery
-  check still applies. Turning the option off restores battery depletion and
-  emergency shutdown behaviour.
+- Finite battery endurance is enabled by default. Below 10% simulated charge,
+  the flight model requests a controlled landing; depletion to zero while
+  airborne triggers the simulated emergency-shutdown path. The optional
+  unlimited-endurance exploration setting instead performs a simulated pack
+  swap at zero and skips low-battery auto-landing. This option is for exploring
+  the streamed world, not for estimating real aircraft range or endurance.
 - World coordinates use metres: +X east, +Z south, -Z north, +Y up.
 - The renderer keeps a local origin near the aircraft. When the aircraft moves
   at least 1024 m from the local origin, the origin is rebased to the current
