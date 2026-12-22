@@ -9,7 +9,7 @@ import { flight, FLIGHT_MODES, type FlightMode, type FlightSnapshot } from '../g
 import './VirtualFlight.css';
 import {restoreDesktop,rememberDesktop} from '../lib/mobilePairing';
 import {MobileFlightSession,freshPhone,type PhoneStatus} from '../garage/mobileFlight';
-import {PhysicalController,usePhysicalController} from '../garage/PhysicalController';
+import {PhysicalController,usePhysicalController} from '../garage/PhysicalControllerView';
 import {historyPoints} from '../garage/flightHistory';
 import {cleanVisualEdits,type VisualEdits} from '../garage/visualEdits';
 import {LOCATION_PRESETS,REGION_KIND_LABEL,formatCoordinate,formatDistance,locationById,locationByCoords,type LocationPreset,type RegionKind} from '../world/geo';

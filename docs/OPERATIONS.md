@@ -32,7 +32,7 @@ The timer schedules backup creation; encryption-at-rest and restore automation a
 ## Security boundaries
 
 - Set `BLOODLINK_SECRET` to a unique random value of at least 32 characters and configure explicit `CORS_ORIGINS`.
-- Configure PostgreSQL for shared deployments; startup refuses the known demo signing secret with a PostgreSQL URL.
+- Startup refuses the known demo signing secret in every authenticated mode (local and OIDC), and also refuses a short secret. PostgreSQL deployments must set an explicit `CORS_ORIGINS`.
 - For organization sign-in, set `AUTH_MODE=oidc`, `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, and `OIDC_REDIRECT_URI`. Register the exact configured redirect URI with the provider and keep the client secret outside source control. The provider must support standard OIDC discovery and authorization-code flow. HTTPS is required except for localhost development.
 - For initial setup, temporarily keep `AUTH_MODE=local` on a private/trusted network, configure the complete OIDC provider settings, and use the admin UI to link the administrator's existing account with the provider's stable `sub` claim. Then switch to `AUTH_MODE=oidc` and restart. Rotate demo credentials and avoid exposing local mode publicly. No automatic account creation or email-based account matching occurs. Unlinking also revokes existing sessions for that account. Demo reset is disabled in OIDC mode to prevent losing all account links.
 - OIDC sessions use a short-lived signed state cookie, an HttpOnly application-session cookie, and a separate CSRF token cookie/header for write requests. `AUTH_MODE=oidc` disables password login, bearer-token login, and demo-account discovery. Set `OIDC_COOKIE_SECURE=false` only for localhost development.

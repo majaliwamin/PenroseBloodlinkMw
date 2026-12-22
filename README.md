@@ -27,7 +27,8 @@ cd backend
 python -m venv .venv
 ./.venv/Scripts/python.exe -m pip install -r requirements-dev.txt
 
-# 2. Run the API (serves the built frontend too)
+# 2. Set a unique signing secret and run the API (serves the built frontend too)
+export BLOODLINK_SECRET="replace-with-a-unique-random-value-of-at-least-32-characters"
 ./.venv/Scripts/python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
