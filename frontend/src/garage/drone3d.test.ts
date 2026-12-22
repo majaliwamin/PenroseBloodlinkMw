@@ -128,7 +128,7 @@ describe('Shared 3D concept assembly integrity',()=>{
  it('physically anchors each payload handle, label, display and removable container to its moving drawer',()=>{
   const h=buildDrone();
   for(const code of ['C1','C2'] as const){
-   const drawer=h.root.getObjectByName('drawer'+code)!;
+   const drawer=h.root.getObjectByName(code==='C1'?'Compartment 1 drawer':'Compartment 2 drawer')!;
    expect(drawer).toBeTruthy();
    const named=(suffix:string)=>h.root.getObjectByName('carrier-drawer-'+code+'-'+suffix)!;
    const door=named('front'),band=named('id-band'),label=named('label'),bezel=named('display-bezel'),display=named('display'),handle=named('handle');
