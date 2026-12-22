@@ -874,7 +874,7 @@ export function buildDrone(): DroneHandle {
   // MEDICAL CARGO SYSTEM (PartId 'carrier' + nested rbc, platelets, agitation)
   // =====================================================================
   let carrierMotion:THREE.Group;
-  const slideExtensions:{code:'C1'|'C2';mesh:THREE.Mesh}[]=[];
+  const slideExtensions:{code:'C1'|'C2';mesh:THREE.Mesh;basePosition:THREE.Vector3;baseScale:THREE.Vector3}[]=[];
   const drawerC1 = new THREE.Group(); drawerC1.name = 'Compartment 1 drawer';
   const drawerC2 = new THREE.Group(); drawerC2.name = 'Compartment 2 drawer';
   const displayLabels: Record<'C1' | 'C2', { ctx: CanvasRenderingContext2D | null; tex: THREE.CanvasTexture; value: CompartmentDisplay }> = {
@@ -941,7 +941,7 @@ export function buildDrone(): DroneHandle {
     const buildDrawer = (code: 'C1' | 'C2', drawer: THREE.Group, x: number, accentKey: 'c1Accent' | 'c2Accent') => {
       for(const sign of [-1,1]){
         const rail=add(g,'carrier',rboxGeo(.038,.055,1,.008),steel,x+sign*.41,-.875,.05,undefined,`carrier-drawer-${code}-telescopic-rail`);
-        slideExtensions.push({code,mesh:rail});
+        slideExtensions.push({code,mesh:rail,basePosition:rail.position.clone(),baseScale:rail.scale.clone()});
       }
       const accent = mat(code === 'C1' ? 'carrier' : 'carrier', accentKey);
       // front door panel (outer shell material: removed by the section plane)
@@ -1280,7 +1280,7 @@ export function buildDrone(): DroneHandle {
         }else obj.material=base.material;
       }
     }
-    for(const {code,mesh} of slideExtensions){const travel=drawerSlide[code]*DRAWER_TRAVEL;mesh.position.z+=travel/2;mesh.scale.z*=1+travel;}
+    for(const {code,mesh,basePosition,baseScale} of slideExtensions){const travel=drawerSlide[code]*DRAWER_TRAVEL;mesh.position.copy(basePosition);mesh.position.z+=travel/2;mesh.scale.copy(baseScale);mesh.scale.z*=1+travel;}
     refreshWires();
   };
 
