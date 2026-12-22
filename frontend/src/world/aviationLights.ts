@@ -3,12 +3,14 @@
  *
  * The aircraft nose is local -X, rear is +X, left is +Z and right is -Z.
  * Convention (validated against that forward direction):
- *   left navigation = red, right navigation = green,
+ *   left navigation hardware = red, right navigation hardware = green,
  *   forward and rear position = white,
- *   anti-collision beacon = red flash, strobe = white double flash,
+ *   anti-collision beacon = red, strobe = white,
  *   under-motor lights = downward white illumination.
  *
- * Timing is deterministic. Lights never flash together by accident.
+ * In the rendered aircraft all enabled lamps flash red together for
+ * half a second, then green together for half a second. Timing is
+ * deterministic.
  */
 export type LightingMode = 'auto' | 'flight' | 'ground' | 'inspection' | 'off';
 
@@ -35,6 +37,8 @@ export interface EvaluatedAviationLights {
   beacon: number;
   strobe: number;
   underMotor: number;
+  /** 0 = red flash phase, 1 = green flash phase. */
+  greenPhase: number;
 }
 
 export const AVIATION_LIGHT_COLORS = {
@@ -101,49 +105,44 @@ export function evaluateAviationLights(
   tSec: number,
   settings: AviationLightSettings,
   phase: string,
-  virtualFlight = false,
+  _virtualFlight = false,
 ): EvaluatedAviationLights {
-  const off: EvaluatedAviationLights = { left: 0, right: 0, front: 0, rear: 0, beacon: 0, strobe: 0, underMotor: 0 };
+  const off: EvaluatedAviationLights = { left: 0, right: 0, front: 0, rear: 0, beacon: 0, strobe: 0, underMotor: 0, greenPhase: 0 };
   if (!settings.master || settings.mode === 'off') return off;
   const level = Math.max(0, Math.min(1, Number.isFinite(settings.brightness) ? settings.brightness : 0.75));
   const mode = settings.mode;
   const airborne = phase === 'FLYING' || phase === 'LANDING' || phase === 'EMERGENCY';
   const powered = phase === 'STARTING' || phase === 'READY' || airborne || phase === 'STOPPING';
-  const beaconFlash = beaconLevel(tSec, settings.beaconHz ?? 1);
-  const strobeFlash = strobeLevel(tSec);
-
   let nav = 0;
-  let beacon = 0;
-  let strobe = 0;
   let under = 0;
 
   if (mode === 'auto') {
     if (airborne) {
-      nav = 1; beacon = beaconFlash; strobe = strobeFlash; under = settings.underMotor ? 0.85 : 0;
+      nav = 1; under = settings.underMotor ? 0.85 : 0;
     } else if (powered || settings.night) {
       // Night preview and parked aircraft retain visible navigation lights.
-      nav = settings.night ? 1 : 0.75; beacon = beaconFlash; strobe = 0; under = settings.underMotor ? 0.35 : 0;
+      nav = settings.night ? 1 : 0.75; under = settings.underMotor ? 0.35 : 0;
     }
   } else if (mode === 'flight') {
-    nav = 1; beacon = beaconFlash; strobe = strobeFlash; under = settings.underMotor ? 0.9 : 0;
+    nav = 1; under = settings.underMotor ? 0.9 : 0;
   } else if (mode === 'ground') {
-    nav = 0.85; beacon = beaconFlash; strobe = 0; under = settings.underMotor ? 0.4 : 0;
+    nav = 0.85; under = settings.underMotor ? 0.4 : 0;
   } else if (mode === 'inspection') {
-    nav = 0.9; beacon = 0; strobe = 0; under = settings.underMotor ? 1 : 0;
+    nav = 0.9; under = settings.underMotor ? 1 : 0;
   }
 
-  // Alternate red and green every half second in the virtual aircraft.
+  // All enabled aircraft lamps flash red together, then green together.
   const redFlash=((tSec%1)+1)%1<.5;
+  const beaconActive=mode!=='inspection';
   return {
-    left: settings.left ? nav * level * (redFlash ? 1 : 0) : 0,
-    right: settings.right ? nav * level * (redFlash ? 0 : 1) : 0,
+    left: settings.left ? nav * level : 0,
+    right: settings.right ? nav * level : 0,
     front: settings.front ? nav * level : 0,
     rear: settings.rear ? nav * level : 0,
-    // In virtual flight, the red beacon joins the red bank; the Garage
-    // retains its independent aviation beacon for inspection and training.
-    beacon: settings.beacon ? (virtualFlight ? (mode!=='inspection'&&redFlash ? nav : 0) : beacon) * level : 0,
-    strobe: settings.strobe ? strobe * level : 0,
+    beacon: settings.beacon && beaconActive ? nav * level : 0,
+    strobe: settings.strobe && beaconActive ? nav * level : 0,
     underMotor: settings.underMotor ? under * level : 0,
+    greenPhase: redFlash ? 0 : 1,
   };
 }
 

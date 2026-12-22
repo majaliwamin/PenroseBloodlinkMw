@@ -207,22 +207,27 @@ describe('aviation lighting system', () => {
   it('supports master cutoff, manual toggles, brightness and automatic flight modes', () => {
     const base = DEFAULT_AVIATION_LIGHT_SETTINGS;
     const flight = evaluateAviationLights(0.5, { ...base, beacon: false }, 'FLYING');
-    expect(flight.left).toBe(0);
-    expect(evaluateAviationLights(.25,base,'FLYING').left).toBeGreaterThan(0);
-    expect(evaluateAviationLights(.25,base,'FLYING').right).toBe(0);
+    expect(flight.left).toBeGreaterThan(0);
     expect(flight.right).toBeGreaterThan(0);
     expect(flight.front).toBeGreaterThan(0);
     expect(flight.rear).toBeGreaterThan(0);
     expect(flight.underMotor).toBeGreaterThan(0);
     expect(flight.beacon).toBe(0);
+    expect(flight.greenPhase).toBe(1);
+    const redPhase = evaluateAviationLights(.25, base, 'FLYING');
+    expect(redPhase.left).toBeGreaterThan(0);
+    expect(redPhase.right).toBeGreaterThan(0);
+    expect(redPhase.beacon).toBeGreaterThan(0);
+    expect(redPhase.strobe).toBeGreaterThan(0);
+    expect(redPhase.greenPhase).toBe(0);
 
     const off = evaluateAviationLights(0.08, { ...base, master: false }, 'FLYING');
     expect(Object.values(off).every((v) => v === 0)).toBe(true);
 
     const ground = evaluateAviationLights(0.5, { ...base, mode: 'ground' }, 'OFF');
     expect(ground.right).toBeGreaterThan(0);
-    expect(ground.strobe).toBe(0);
-    expect(ground.beacon).toBe(0);
+    expect(ground.strobe).toBeGreaterThan(0);
+    expect(ground.beacon).toBeGreaterThan(0);
 
     const inspection = evaluateAviationLights(0.5, { ...base, mode: 'inspection' }, 'OFF');
     expect(inspection.underMotor).toBeGreaterThan(ground.underMotor);

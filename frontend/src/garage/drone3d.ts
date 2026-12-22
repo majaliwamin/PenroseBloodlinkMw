@@ -394,7 +394,7 @@ export function buildDrone(): DroneHandle {
   };
 
   // Aviation lights are attached to arm and motor geometry below. Left is +Z (red), right is -Z (green).
-  type FlightLightKind = keyof EvaluatedAviationLights;
+  type FlightLightKind = Exclude<keyof EvaluatedAviationLights, 'greenPhase'>;
   const flightLights: {mesh: THREE.Mesh; light: THREE.PointLight | null; material: THREE.MeshStandardMaterial; kind: FlightLightKind; glow: THREE.Sprite | null}[] = [];
   // A shared soft radial texture makes tiny emissive navigation lamps legible
   // without a bloom pass, extra point lights, or changes to aircraft geometry.
@@ -1392,17 +1392,21 @@ export function buildDrone(): DroneHandle {
       const level=Math.max(0,Math.min(1.25,Number(state[item.kind])||0));
       const night=Boolean(state.night);
       const nav=item.kind==='left'||item.kind==='right';
+      const flashHex=state.greenPhase>=.5?AVIATION_LIGHT_COLORS.right:AVIATION_LIGHT_COLORS.left;
       item.material.emissiveIntensity=level>0?(nav?(night?2.55+level*5.95:2+level*5):(night?1.4+level*3:1.2+level*2)):0;
       if(item.glow){
         item.glow.visible=level>0;
         item.glow.material.opacity=(night?.80:.8)*Math.min(1,level);
+        item.glow.material.color.setHex(flashHex);
       }
       item.material.toneMapped=false;
-      item.material.color.setHex(level>0?AVIATION_LIGHT_COLORS[item.kind]:0x1b1f23);
+      item.material.emissive.setHex(level>0?flashHex:0x1b1f23);
+      item.material.color.setHex(level>0?flashHex:0x1b1f23);
       if(item.light){
         // Emissive lamps stay visible in daylight; avoid six expensive local
         // point-light shader loops for daylight terrain and aircraft surfaces.
         item.light.visible=night;
+        item.light.color.setHex(flashHex);
         item.light.intensity=level>0?pointLightGain(level,night)*(item.kind==='underMotor'?2.4:(item.kind==='left'||item.kind==='right')?(night?10.2:12):3):0;
       }
     }},

@@ -469,7 +469,7 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       }
       if(redBelly&&greenBelly){
         redBelly.getWorldPosition(redPosition);greenBelly.getWorldPosition(greenPosition);
-        pools.update(redPosition,greenPosition,p.flightBound&&visibleChain(redBelly)?evaluated.left:0,p.flightBound&&visibleChain(greenBelly)?evaluated.right:0,lighting.night);
+        pools.update(redPosition,greenPosition,p.flightBound&&visibleChain(redBelly)?evaluated.left:0,p.flightBound&&visibleChain(greenBelly)?evaluated.right:0,lighting.night,evaluated.greenPhase>=.5);
       }
       contact.position.set(handle.root.position.x, (worldActive ? groundY + .02*unitsPerMeter : GROUND_Y + 0.008), handle.root.position.z);
       const spread = 1 + altitudeM * 0.018;
