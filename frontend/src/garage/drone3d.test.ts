@@ -125,6 +125,33 @@ describe('Shared 3D concept assembly integrity',()=>{
   expect(m.visible).toBe(false);expect(m.position.x).toBeCloseTo(pos.x+.2);expect((m.material as THREE.MeshStandardMaterial).color.getHexString()).toBe('ff0000');
   h.setVisualEdits({});near(m.position,pos);expect(m.visible).toBe(true);expect(m.material).toBe(material);h.dispose();
  });
+ it('physically anchors each payload handle, label, display and removable container to its moving drawer',()=>{
+  const h=buildDrone();
+  for(const code of ['C1','C2'] as const){
+   const drawer=h.root.getObjectByName('drawer'+code)!;
+   expect(drawer).toBeTruthy();
+   const named=(suffix:string)=>h.root.getObjectByName('carrier-drawer-'+code+'-'+suffix)!;
+   const door=named('front'),band=named('id-band'),label=named('label'),bezel=named('display-bezel'),display=named('display'),handle=named('handle');
+   for(const part of [door,band,label,bezel,display,handle])expect(part.parent).toBe(drawer);
+   for(const suffix of ['handle-mount','handle-fastener','handle-post','door-fastener','lock','key-slot','tamper-seal','seal-side','seal-edge','latch-keeper','tray','tray-side','tray-back','carriage']){
+    const matches:string[]=[];h.root.traverse(o=>{if(o.name.startsWith('carrier-drawer-'+code+'-'+suffix))matches.push(o.name)});
+    expect(matches.length,code+' '+suffix).toBeGreaterThan(0);
+    for(const name of matches)expect(h.root.getObjectByName(name)?.parent).toBe(drawer);
+   }
+   const container=code==='C1'?h.partGroups.rbc:h.partGroups.platelets;
+   expect(container.parent).toBe(drawer);
+   const posts:string[]=[];h.root.traverse(o=>{if(o.name==='carrier-drawer-'+code+'-handle-post')posts.push(o.name)});
+   expect(posts).toHaveLength(2);
+   const handleWorld=handle.getWorldPosition(new THREE.Vector3());
+   for(const post of h.root.children.length?drawer.children.filter(o=>o.name==='carrier-drawer-'+code+'-handle-post'):[]){
+    expect(post.getWorldPosition(new THREE.Vector3()).distanceTo(handleWorld)).toBeLessThan(.24);
+   }
+  }
+  h.setDrawers({C1:true,C2:false});for(let i=0;i<120;i++)h.update(.05);
+  const c1=h.partGroups.rbc.getWorldPosition(new THREE.Vector3()),c2=h.partGroups.platelets.getWorldPosition(new THREE.Vector3());
+  expect(c1.z-c2.z).toBeGreaterThan(.5);
+  h.dispose();
+ });
  it('isolates cargo independently of carrier and tracks drawer probe travel and sensor edits',()=>{
   const h=buildDrone();h.setVisibility([],'rbc');expect(visible(h.partGroups.rbc)).toBe(true);expect(h.partGroups.carrier.visible).toBe(false);
   h.setVisibility([],null);const c=h.connections.find(x=>x.id==='temperature-probe-link-0')!;const before=c.from.getWorldPosition(new THREE.Vector3());
