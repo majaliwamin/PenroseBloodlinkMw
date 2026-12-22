@@ -14,7 +14,7 @@ import { seedFromCoords } from './geo';
 import { MUST_LOCATION_ID, campusTerrain, campusCoverage, campusRoadDistance } from './mustCampus';
 
 export const CHUNK_SIZE_M = 256;
-export const CHUNK_SEGMENTS = 24;
+export const CHUNK_SEGMENTS = 32;
 export const WATER_LEVEL_M = -1.35;
 // Clear, level takeoff area. Blend into the surrounding procedural landscape.
 export const LAUNCH_CLEARING_M = 24;
@@ -152,7 +152,7 @@ const datumCache = new WeakMap<RegionProfile, number>();
 
 function rawElevation(profile: RegionProfile, x: number, z: number): number {
   const s = profile.seed;
-  const detail = 4.5 * fbm(x / 78, z / 78, s + 23, 3);
+  const detail = 4.5 * fbm(x / 78, z / 78, s + 23, 3) + 1.9 * fbm(x / 27, z / 27, s + 29, 2);
   const rolling = fbm(x / 1050, z / 1050, s + 2, 4);
   switch (profile.kind) {
     case 'mountain': {
@@ -248,6 +248,14 @@ function applyWaterAndRoads(profile: RegionProfile, x: number, z: number, height
     h = h * (1 - carve) + Math.min(h, bed) * carve;
   }
   if (profile.kind === 'wetland') h -= 1.15 * smoothstep(0.42, 0.68, fbm(x / 310, z / 310, s + 91, 3));
+
+  // Keep a dry, gently rolling launch meadow around the takeoff datum.
+  const clearance = Math.hypot(x, z);
+  const pad = smoothstep(0.05, 6, clearance) * (1 - smoothstep(38, 78, clearance));
+  if (pad > 0.001) {
+    const meadow = 0.45 + 0.55 * fbm(x / 19, z / 19, s + 97, 2);
+    h = h * (1 - pad) + Math.max(h, meadow) * pad;
+  }
   return h;
 }
 
@@ -289,16 +297,16 @@ const CROP_PALETTE: readonly [number, number, number][] = [
 
 const BASE_COLORS = {
   water: hexToRgb('#263f3f'),
-  wetland: hexToRgb('#5c6d3e'),
-  beach: hexToRgb('#c4b78f'),
-  grassland: hexToRgb('#78984d'),
-  dryGrass: hexToRgb('#9a9a58'),
-  forest: hexToRgb('#244d27'),
-  woodland: hexToRgb('#456c33'),
-  village: hexToRgb('#9a8b6c'),
-  rock: hexToRgb('#88877d'),
-  highland: hexToRgb('#6f8350'),
-  road: hexToRgb('#5f5b55'),
+  wetland: hexToRgb('#566b3a'),
+  beach: hexToRgb('#c8b88d'),
+  grassland: hexToRgb('#6f9a44'),
+  dryGrass: hexToRgb('#96994f'),
+  forest: hexToRgb('#1f4b26'),
+  woodland: hexToRgb('#3d6a30'),
+  village: hexToRgb('#9a8e6f'),
+  rock: hexToRgb('#8a887e'),
+  highland: hexToRgb('#547f40'),
+  road: hexToRgb('#59554f'),
 } as const;
 
 function blendColor(a: readonly [number, number, number], b: readonly [number, number, number], t: number): [number, number, number] {
@@ -321,8 +329,11 @@ export function sampleTerrain(profile: RegionProfile, x: number, z: number): Ter
   const moisture = fbm(x / 800, z / 800, s + 163, 4);
   const villageField = fbm(x / 460 + 19, z / 460 + 13, s + 101, 4);
   const roadNear = 1 - smoothstep(24, 155, roadDist);
-  const buildingDensity = clamp((villageField - 0.47) * 5, 0, 1) * (0.35 + 0.65 * roadNear) * (water ? 0 : 1);
-  const settlement = clamp((buildingDensity + profile.settlementBias * 0.5 - 0.32) * 2.1, 0, 1);
+  const baseBuilding = clamp((villageField - 0.43) * 5.2, 0, 1) * (0.35 + 0.65 * roadNear) * (water ? 0 : 1);
+  // Scatter a few rural homes around the launch meadow without turning it into bare village ground.
+  const hamlet = (1 - smoothstep(34, 110, Math.hypot(x, z))) * (water ? 0 : 1);
+  const buildingDensity = clamp(baseBuilding + hamlet * 0.55, 0, 1) * (water ? 0 : 1);
+  const settlement = clamp((baseBuilding + profile.settlementBias * 0.5 - 0.32) * 2.1, 0, 1);
 
   // Patchwork field grid oriented per region, kept away from steep mountain tops.
   const angle = 0.24 + (s % 360) / 360 * 0.72;
@@ -345,13 +356,13 @@ export function sampleTerrain(profile: RegionProfile, x: number, z: number): Ter
   const treeDensity = water ? 0 :
     clamp(
       forest * 0.92 * highAltitudeLimit * (1 - field * 0.85) * (1 - settlement * 0.78) * (1 - road) +
-      0.12 * smoothstep(0.35, 0.75, moisture) * (1 - field * 0.6) * (1 - settlement * 0.6) * (1 - road),
+      0.16 * smoothstep(0.3, 0.72, moisture) * (1 - field * 0.6) * (1 - settlement * 0.6) * (1 - road),
       0, 1,
     );
 
   let biome: Biome;
   let color: [number, number, number];
-  const micro = 0.86 + 0.28 * fbm(x / 28, z / 28, s + 211, 2);
+  const micro = 0.8 + 0.4 * fbm(x / 18, z / 18, s + 211, 2);
 
   if (water) {
     biome = 'water';
@@ -384,15 +395,16 @@ export function sampleTerrain(profile: RegionProfile, x: number, z: number): Ter
     color = scaleColor(BASE_COLORS.woodland, micro);
   } else if (profile.kind === 'mountain' || profile.kind === 'highlands' || profile.kind === 'plateau' || profile.kind === 'escarpment') {
     biome = 'highland';
-    color = scaleColor(blendColor(BASE_COLORS.highland, BASE_COLORS.dryGrass, 0.3 * (1 - moisture)), micro);
+    color = scaleColor(blendColor(BASE_COLORS.highland, BASE_COLORS.dryGrass, 0.24 * (1 - moisture)), micro);
   } else {
     biome = 'grassland';
-    color = scaleColor(blendColor(BASE_COLORS.grassland, BASE_COLORS.dryGrass, smoothstep(0.35, 0.72, 1 - moisture)), micro);
+    color = scaleColor(blendColor(BASE_COLORS.grassland, BASE_COLORS.dryGrass, smoothstep(0.4, 0.78, 1 - moisture)), micro);
   }
 
   // Subtle large-scale colour variation avoids a flat uniform surface.
   const macro = 0.93 + 0.14 * fbm(x / 320 + 7, z / 320 + 11, s + 263, 3);
-  color = scaleColor(color, macro);
+  const speckle = 0.93 + 0.14 * valueNoise(x / 7.5, z / 7.5, s + 219);
+  color = scaleColor(color, macro * speckle);
 
   return {
     heightM,

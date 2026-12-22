@@ -6,8 +6,8 @@ from app.main import FingerprintedAssets
 
 def test_fingerprinted_assets_are_compressed_and_cached(tmp_path):
     payload = "const repeated = 'performance';\n" * 1000
-    (tmp_path / "flight-AbCD1234.js").write_text(payload)
-    (tmp_path / "manifest.json").write_text("{}")
+    (tmp_path / "flight-AbCD1234.js").write_bytes(payload.encode("utf-8"))
+    (tmp_path / "manifest.json").write_bytes(b"{}")
     app = FastAPI()
     app.mount("/assets", GZipMiddleware(FingerprintedAssets(directory=tmp_path), minimum_size=1024, compresslevel=4))
     with TestClient(app) as client:

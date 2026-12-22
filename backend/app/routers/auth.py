@@ -36,6 +36,12 @@ def _ip_fingerprint(ip: str) -> str:
     return hmac.new(SECRET_KEY.encode(), ip.encode(), hashlib.sha256).hexdigest()
 
 
+def _account_fingerprint(username: str) -> str:
+    """Throttle failed attempts against one account from many addresses."""
+    material = b"account:" + username.strip().lower().encode()
+    return hmac.new(SECRET_KEY.encode(), material, hashlib.sha256).hexdigest()
+
+
 def _attempt_count(db: Session, fingerprint: str, now: float) -> int:
     row = db.execute(
         text("SELECT window_started, attempts FROM login_attempts WHERE ip_fingerprint = :fp"),
@@ -98,17 +104,19 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     if AUTH_MODE != "local":
         raise HTTPException(status_code=403, detail="Password sign-in is disabled in this mode.")
     ip = request.client.host if request.client else "unknown"
-    fingerprint = _ip_fingerprint(ip)
+    fingerprints = (_ip_fingerprint(ip), _account_fingerprint(body.username))
     now = time.time()
-    if _attempt_count(db, fingerprint, now) >= LOGIN_RATE_LIMIT_ATTEMPTS:
+    if any(_attempt_count(db, fingerprint, now) >= LOGIN_RATE_LIMIT_ATTEMPTS for fingerprint in fingerprints):
         raise HTTPException(status_code=429, detail="Too many failed login attempts. Try again later.")
     u = db.query(User).filter(User.username == body.username.strip().lower()).first()
     if not u or not verify_password(body.password, u.password_hash):
-        _record_failed_login(db, fingerprint, now)
+        for fingerprint in fingerprints:
+            _record_failed_login(db, fingerprint, now)
         raise HTTPException(status_code=401, detail="Invalid username or password.")
     if not u.active:
         raise HTTPException(status_code=403, detail="This account is deactivated. Contact the system administrator.")
-    _clear_failed_logins(db, fingerprint)
+    for fingerprint in fingerprints:
+        _clear_failed_logins(db, fingerprint)
     audit(db, u, "LOGIN", "user", u.id, "User signed in.")
     db.commit()
     return {"token": create_token(u), "user": user_public(u, db)}

@@ -11,7 +11,7 @@ import {flight,PHASE_LABEL} from '../garage/flight';
 import type {CompartmentDisplay} from '../garage/droneModelTypes';
 import {PARTS,clamp,type PartId} from '../garage/model';
 import './Garage.css';
-import {PropulsionStudy} from '../garage/PropulsionStudy';
+import {PropulsionStudy} from '../garage/PropulsionStudyView';
 import {ModernReferences} from '../garage/ModernReferences';
 import {VisualEditor} from '../garage/VisualEditor';
 import type {VisualComponent} from '../garage/visualEdits';
@@ -19,12 +19,12 @@ import {studioGroups,studios,studioFromParams,studioParams,type StudioId} from '
 
 const DynamicsStudio=lazy(()=>import('../garage/DynamicsStudio').then(module=>({default:module.DynamicsStudio})));
 const ContactStudio=lazy(()=>import('../garage/ContactStudio').then(module=>({default:module.ContactStudio})));
-const PrecisionStudio=lazy(()=>import('../garage/Precision.tsx').then(module=>({default:module.PrecisionStudio})));
+const PrecisionStudio=lazy(()=>import('../garage/PrecisionView.tsx').then(module=>({default:module.PrecisionStudio})));
 const AdvancedCadStudio=lazy(()=>import('../garage/AdvancedCad').then(module=>({default:module.AdvancedCadStudio})));
-const ManufacturingStudio=lazy(()=>import('../garage/Manufacturing.tsx').then(module=>({default:module.ManufacturingStudio})));
-const PhysicalPanel=lazy(()=>import('../garage/Physical.tsx').then(module=>({default:module.PhysicalPanel})));
-const Engineering=lazy(()=>import('../garage/Engineering.tsx').then(module=>({default:module.Engineering})));
-const Academy=lazy(()=>import('../garage/Academy.tsx').then(module=>({default:module.Academy})));
+const ManufacturingStudio=lazy(()=>import('../garage/ManufacturingView.tsx').then(module=>({default:module.ManufacturingStudio})));
+const PhysicalPanel=lazy(()=>import('../garage/PhysicalView.tsx').then(module=>({default:module.PhysicalPanel})));
+const Engineering=lazy(()=>import('../garage/EngineeringView.tsx').then(module=>({default:module.Engineering})));
+const Academy=lazy(()=>import('../garage/AcademyView.tsx').then(module=>({default:module.Academy})));
 
 interface FleetAircraft {
   id:string;code:string;name:string;model:string;payload_serial:string;firmware:string;adapter:string;status:string;

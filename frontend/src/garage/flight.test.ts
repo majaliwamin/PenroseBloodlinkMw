@@ -308,12 +308,11 @@ describe('Shared Garage flight simulator', () => {
 });
 
  describe('Timed MUST clinic mission regression',()=>{
-  for(const duration of [5,10,30,180]) it('lands at the mapped pad after '+duration+' simulated seconds despite stick inputs',()=>{
+  for(const duration of [5,10,30,180]) it('lands at the mapped pad after '+duration+' simulated seconds without stick inputs',()=>{
     const sim=startedSim();
     expect(sim.requestMedicalDelivery({x:105,z:10},28,'Training cargo',duration)).toBe(true);
     run(sim,duration/2);
     expect(sim.snapshot().altitudeM).toBeGreaterThan(0);
-    sim.setInputs({forward:1,collective:1,yaw:1});
     run(sim,duration/2);
     const landed=sim.snapshot();
     expect(landed.medicalMission?.stage).toBe('arrived');
@@ -325,5 +324,19 @@ describe('Shared Garage flight simulator', () => {
     expect(sim.snapshot().phase).toBe('OFF');
     expect(sim.snapshot().xM).toBeCloseTo(105,6);
     expect(sim.completeMedicalHandover()).toBe(true);
+  });
+  it('lets manual stick input override and abort the timed autopilot',()=>{
+    const sim=startedSim();
+    expect(sim.requestMedicalDelivery({x:105,z:10},28,'Training cargo',30)).toBe(true);
+    run(sim,10);
+    expect(['climb','transit','landing']).toContain(sim.snapshot().medicalMission?.stage);
+    sim.setInputs({forward:1,collective:1,yaw:1});
+    const manual=sim.snapshot();
+    expect(manual.medicalMission?.stage).toBe('aborted');
+    expect(manual.medicalMission?.reason).toBe('Manual control override');
+    run(sim,1);
+    const flying=sim.snapshot();
+    expect(flying.xM).not.toBeCloseTo(105,2);
+    expect(flying.inputs.forward).toBe(1);
   });
 });

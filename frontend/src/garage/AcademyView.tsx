@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useMemo,useState} from 'react';
-import {AcademyWorkshop} from './AcademyWorkshop';
+import {AcademyWorkshop} from './AcademyWorkshopView';
 import {restoreWorkshop} from './academyWorkshop';
 import type {Assembly} from './model';
 import type {VisualEdits} from './visualEdits';
@@ -9,7 +9,7 @@ import {items,physicalIssues,type Physical} from './physical';
 import {curriculum} from './academyCurriculum';
 import {ASSEMBLY_STEPS,assemblyGroup,COMPONENTS,WIRING,LABS,MATH,emptyEntry,restoreProgress,updateProgress,canComplete,grade,initialFlight,flightStep,neutral,type Controls,type Entry} from './academy';
 import './Academy.css';
-import {AcademyAircraft} from './AcademyAircraft';
+import {AcademyAircraft} from './AcademyAircraftView';
 import {restoreAircraft,passAircraft} from './academyAircraft';
 import {DetailedAcademy} from './DetailedAcademy';
 import {restoreDetailed,recordLesson,recordLab,detailedCounts} from './academyDetailedProgress';

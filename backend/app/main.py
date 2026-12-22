@@ -87,9 +87,10 @@ async def lifespan(_app: FastAPI):
             raise RuntimeError("OIDC issuer URLs must use HTTPS outside localhost.")
         if callback.scheme != "https" and callback.hostname not in {"localhost", "127.0.0.1"}:
             raise RuntimeError("OIDC callback URLs must use HTTPS outside localhost.")
-    if database_url.startswith("postgresql"):
+    if AUTH_MODE not in {"public_demo", "development"}:
         if len(SECRET_KEY) < 32 or SECRET_KEY in known_demo_secrets:
-            raise RuntimeError("Set BLOODLINK_SECRET to a unique random value of at least 32 characters for PostgreSQL deployments.")
+            raise RuntimeError("Set BLOODLINK_SECRET to a unique random value of at least 32 characters for this auth mode.")
+    if database_url.startswith("postgresql"):
         if not os.environ.get("CORS_ORIGINS", "").strip():
             raise RuntimeError("Set CORS_ORIGINS explicitly for PostgreSQL deployments.")
     applied = run_migrations(engine)
@@ -143,6 +144,22 @@ def create_app() -> FastAPI:
             response = await call_next(request)
         elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
         response.headers["x-request-id"] = request_id
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=()"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; "
+            "script-src 'self' https://cdn.jsdelivr.net; "
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; "
+            "font-src 'self' https://fonts.gstatic.com data:; "
+            "img-src 'self' data: blob: https:; "
+            "connect-src 'self'; "
+            "worker-src 'self' blob:; "
+            "object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+        )
+        if request.url.scheme == "https":
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         log.info(
             "http request method=%s path=%s status=%s duration_ms=%s request_id=%s",
             request.method, request.url.path, response.status_code, elapsed_ms, request_id,
@@ -179,12 +196,13 @@ def create_app() -> FastAPI:
 
         @app.get("/{full_path:path}", include_in_schema=False)
         def spa(full_path: str):
-            if full_path.startswith("api"):
+            if full_path == "api" or full_path.startswith("api/"):
                 raise HTTPException(status_code=404, detail="API route not found.")
-            candidate = (FRONTEND_DIST / full_path).resolve()
-            if full_path and candidate.is_file() and str(candidate).startswith(str(FRONTEND_DIST.resolve())):
+            base = FRONTEND_DIST.resolve()
+            candidate = (base / full_path).resolve()
+            if full_path and candidate.is_file() and candidate.is_relative_to(base):
                 return FileResponse(str(candidate))
-            return FileResponse(str(FRONTEND_DIST / "index.html"), headers={"Cache-Control": "no-cache"})
+            return FileResponse(str(base / "index.html"), headers={"Cache-Control": "no-cache"})
 
     return app
 
