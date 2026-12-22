@@ -1504,8 +1504,8 @@ export function buildDrone(): DroneHandle {
         const old=accessSlide[key];accessSlide[key]=Math.abs(target-old)<.001?target:old+(target-old)*k;if(accessSlide[key]!==old)accessChanged=true;
       }
       const d1=accessSlide.C1Lid>.01?1:drawerTarget.C1,d2=accessSlide.C2Lid>.01?1:drawerTarget.C2;
-      const n1 = drawerSlide.C1 + (d1 - drawerSlide.C1) * k;
-      const n2 = drawerSlide.C2 + (d2 - drawerSlide.C2) * k;
+      const n1 = Math.abs(d1 - drawerSlide.C1) < 0.001 ? d1 : drawerSlide.C1 + (d1 - drawerSlide.C1) * k;
+      const n2 = Math.abs(d2 - drawerSlide.C2) < 0.001 ? d2 : drawerSlide.C2 + (d2 - drawerSlide.C2) * k;
       const moving=accessChanged||Math.abs(n1 - drawerSlide.C1) > 1e-4 || Math.abs(n2 - drawerSlide.C2) > 1e-4;
       if (moving) {
         drawerSlide = { C1: n1, C2: n2 };
