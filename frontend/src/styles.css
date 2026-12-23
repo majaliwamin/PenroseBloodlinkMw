@@ -257,16 +257,8 @@ h1, h2, h3, p { margin: 0; }
 .dash-foot .view-link { color: #4f5d8a; }
 
 /* ---------------- Login ---------------- */
-.login-page { min-height: 100vh; display: grid; grid-template-columns: 1.05fr 1fr; background: #eef1f6; }
-.login-brand { background: linear-gradient(160deg, #1e2349 0%, #181c3a 50%, #12152e 100%); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 40px 32px; }
-.login-brand h1 { font-size: 40px; font-weight: 800; margin: 10px 0 4px; }
-.login-brand h1 span { color: #c9d2e8; }
-.login-tag { font-style: italic; color: #c3c8e4; font-size: 16px; }
-.login-sub { color: #aab1d6; font-size: 13.5px; margin-top: 10px; }
-.login-points { list-style: none; margin: 28px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; text-align: left; max-width: 420px; }
-.login-points li { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; color: #d5d9ee; background: rgba(255, 255, 255, 0.06); padding: 10px 12px; border-radius: 10px; }
-.login-points svg { flex: none; margin-top: 1px; color: #9187f3; }
-.login-panel { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 32px 20px; }
+.login-page { min-height: 100vh; display: grid; place-items: center; padding: 32px 20px; background: #eef1f6; }
+.login-panel { width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .login-card { width: 100%; max-width: 400px; background: #fff; border-radius: 16px; box-shadow: var(--shadow-lg); padding: 26px 24px; display: flex; flex-direction: column; gap: 14px; }
 .login-card h2 { font-size: 22px; font-weight: 800; color: var(--ink); }
 .login-hint { font-size: 13px; color: var(--muted); margin-top: -8px; }
@@ -294,8 +286,6 @@ h1, h2, h3, p { margin: 0; }
   .dash-low { grid-template-columns: 1fr; flex: none; }
   .panel-card { min-height: 0; }
   .list-card { min-height: 200px; }
-  .login-page { grid-template-columns: 1fr; }
-  .login-brand { padding: 28px 20px; }
 }
 
 @media (max-width: 760px) {
@@ -324,8 +314,6 @@ h1, h2, h3, p { margin: 0; }
   .map-info-title, .map-info-status { font-size: 12px; }
   .mis-head-row, .mis-row { grid-template-columns: 0.7fr 1.6fr 0.9fr 0.6fr; }
   .dash-foot { flex-direction: column; align-items: flex-start; }
-  .login-brand h1 { font-size: 30px; }
-  .login-brand .login-points { display: none; }
 }
 
 

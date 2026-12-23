@@ -14,6 +14,7 @@ import type {FrameMetrics} from './frameMetrics';
 import {enterViewportFullscreen} from './viewportFullscreen';
 import {LIGHTING_MODES,LIGHTING_MODE_LABEL,type AviationLightSettings,type LightingMode} from '../world/aviationLights';
 import type {EnvironmentSettings,EnvironmentStats} from '../world/environment';
+import type {EnvironmentQuality} from '../world/quality';
 import {FLIGHT_HOME_CAMERA} from './orbitFraming';
 import {daylightFactor} from '../world/weather';
 
@@ -52,6 +53,8 @@ export interface Garage3DProps extends ModelOptions {
   lighting?:AviationLightSettings;
   /** Streaming geospatial world for Virtual Flight. Disabled in the engineering studio. */
   environment?:EnvironmentSettings;
+  environmentQuality?:EnvironmentQuality;
+  onEnvironmentQualityChange?:(quality:EnvironmentQuality)=>void;
   onWorldStats?:(stats:EnvironmentStats)=>void;
 }
 
@@ -163,7 +166,7 @@ export function Garage3D(props: Garage3DProps) {
   }, [props.simulation]);
 
   // Redraw at once when a view prop changes (mode, explode, camera, drawers, selection, flight pose).
-  const viewKey = JSON.stringify([props.viewMode, props.cutaway, props.explode, props.section ?? -1, props.wireframe, props.isolate, props.hidden, props.parts ? 1 : 0, props.drawers ?? null, props.access??null, props.compartments ?? null, props.flightBound ?? false,props.campusOverview,props.onboardView,props.onboardFov,props.onboardAngle,lightMaster,frontLight,rearLight,leftLight,rightLight,beaconLight,strobeLight,underLight,lightBrightness,nightMode,lightMode,props.environment??null]);
+  const viewKey = JSON.stringify([props.viewMode, props.cutaway, props.explode, props.section ?? -1, props.wireframe, props.isolate, props.hidden, props.parts ? 1 : 0, props.drawers ?? null, props.access??null, props.compartments ?? null, props.flightBound ?? false,props.campusOverview,props.onboardView,props.onboardFov,props.onboardAngle,lightMaster,frontLight,rearLight,leftLight,rightLight,beaconLight,strobeLight,underLight,lightBrightness,nightMode,lightMode,props.environment??null,props.environmentQuality??null]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { redrawRef.current?.(); }, [viewKey, props.camera.yaw, props.camera.pitch, props.camera.zoom, props.selected,props.selectedDetail,props.parts,props.visualEdits,fullResolution]);
 
