@@ -1,6 +1,8 @@
 import {describe,it,expect,vi} from 'vitest';
 import * as THREE from 'three';
-import {buildDrone} from './drone3d';
+import {buildDrone,ROTOR_RADIUS} from './drone3d';
+import {FlightSim,MOTOR_LAYOUT} from './flight';
+import {MODEL_YAW} from './flightDynamics';
 import {standard} from './model';
 import {cleanVisualEdits,patchVisual,visualDefault} from './visualEdits';
 const near=(a:THREE.Vector3,b:THREE.Vector3)=>expect(a.distanceTo(b)).toBeLessThan(1e-5);
@@ -260,4 +262,289 @@ describe('Service-access and enclosure model',()=>{
   close();expectClosed();h.dispose();
  });
 
+});
+
+describe('Aircraft structural geometry, payload and propulsion integrity',()=>{
+ const named=(root:THREE.Object3D,name:string)=>{const out:THREE.Object3D[]=[];root.traverse(o=>{if(o.name===name)out.push(o)});return out;};
+ const box=(o:THREE.Object3D)=>new THREE.Box3().setFromObject(o);
+ const mesh=(h:ReturnType<typeof buildDrone>,name:string)=>{const o=h.root.getObjectByName(name);if(!o)throw new Error('Missing mesh '+name);return o;};
+ const closed={avionics:false,battery:false,esc:false,C1Lid:false,C2Lid:false};
+ const settle=(h:ReturnType<typeof buildDrone>,n=180)=>{for(let i=0;i<n;i++)h.update(.05);h.root.updateMatrixWorld(true);};
+
+ it('closes the battery enclosure and seats beacon and strobe mounts on the roof cap',()=>{
+  const h=buildDrone();h.root.updateMatrixWorld(true);
+  const lid=box(mesh(h,'battery-enclosure-lid'));
+  for(const name of ['battery-enclosure-left','battery-enclosure-right','battery-enclosure-back','battery-enclosure-front']){
+   const wall=box(mesh(h,name));
+   expect(wall.max.y).toBeGreaterThan(lid.min.y-.001);
+   expect(wall.max.y).toBeLessThanOrEqual(lid.max.y);
+  }
+  const roofTop=box(mesh(h,'frame-top-cap')).max.y;
+  for(const [mount,lamp] of [['aircraft-beacon-mount','flight-light-beacon'],['aircraft-strobe-mount','flight-light-strobe']] as const){
+   const mountBox=box(mesh(h,mount));
+   expect(mountBox.min.y).toBeLessThanOrEqual(roofTop+.001);
+   expect(mountBox.max.y).toBeGreaterThan(roofTop);
+   const lampY=mesh(h,lamp).getWorldPosition(new THREE.Vector3()).y;
+   expect(lampY).toBeGreaterThan(mountBox.min.y);
+   expect(lampY-mountBox.max.y).toBeLessThan(.05);
+  }
+  const roof0=box(mesh(h,'frame-top-cap')).min.y,beacon0=box(mesh(h,'aircraft-beacon-mount')).min.y,strobe0=box(mesh(h,'aircraft-strobe-mount')).min.y;
+  h.setAccess({...closed,avionics:true});settle(h);
+  const lift=box(mesh(h,'frame-top-cap')).min.y-roof0;
+  expect(lift).toBeCloseTo(.82,2);
+  expect(box(mesh(h,'aircraft-beacon-mount')).min.y-beacon0).toBeCloseTo(lift,2);
+  expect(box(mesh(h,'aircraft-strobe-mount')).min.y-strobe0).toBeCloseTo(lift,2);
+  h.setAccess(closed);settle(h,220);
+  expect(h.isServiceClosed()).toBe(true);
+  expect(box(mesh(h,'aircraft-beacon-mount')).min.y-beacon0).toBeCloseTo(0,4);
+  expect(box(mesh(h,'aircraft-strobe-mount')).min.y-strobe0).toBeCloseTo(0,4);
+  h.dispose();
+ });
+
+ it('seats arm position lamps on the raceway and under-motor lamps on the mounts',()=>{
+  const h=buildDrone();h.root.updateMatrixWorld(true);
+  for(let i=0;i<6;i++){
+   const n=i+1;
+   const lid=box(mesh(h,`arm-${i}-raceway-lid`));
+   const tube=box(mesh(h,`arm-${i}-tube`));
+   const nav=box(mesh(h,`arm-${i}-nav-light-housing`));
+   expect(nav.min.y).toBeLessThanOrEqual(lid.max.y+.001);
+   expect(nav.max.y).toBeGreaterThan(lid.max.y);
+   for(const kind of ['front','rear']){
+    const housing=h.root.getObjectByName(`arm-${i}-${kind}-light-housing`);
+    if(!housing)continue;
+    const b=box(housing);
+    expect(b.min.y).toBeLessThanOrEqual(lid.max.y+.001);
+    expect(b.max.y).toBeGreaterThan(lid.max.y);
+    const arm=h.detailTarget('arms:station-'+n)!;
+    const lamp=named(arm,'flight-light-'+kind)[0];
+    expect(lamp).toBeTruthy();
+    expect(lamp.getWorldPosition(new THREE.Vector3()).y).toBeGreaterThan(lid.max.y);
+   }
+   const motor=h.detailTarget('motors:station-'+n)!;
+   const side=motor.position.z>0.05?'left':'right';
+   const arm=h.detailTarget('arms:station-'+n)!;
+   const sideLamps=named(arm,'flight-light-'+side);
+   expect(sideLamps).toHaveLength(2);
+   const lampY=sideLamps.map(o=>o.getWorldPosition(new THREE.Vector3()).y);
+   expect(Math.max(...lampY)).toBeGreaterThan(lid.max.y);
+   expect(Math.min(...lampY)).toBeLessThan(tube.min.y);
+   const lowerMount=box(mesh(h,`arm-${i}-lower-nav-mount`));
+   expect(lowerMount.min.y).toBeLessThan(tube.min.y);
+   expect(lowerMount.max.y).toBeGreaterThan(tube.min.y);
+   const mount=box(mesh(h,`arm-${i}-motor-mount`));
+   const under=box(mesh(h,`arm-${i}-under-light-housing`));
+   expect(under.max.y).toBeGreaterThanOrEqual(mount.min.y-.002);
+   expect(under.max.y).toBeLessThan(mount.min.y+.02);
+   expect(under.min.y).toBeLessThan(mount.min.y);
+  }
+  const lid0=box(mesh(h,'arm-0-raceway-lid')).min.y,esc0=box(mesh(h,'esc-1-case-floor')).min.y,lower0=box(mesh(h,'arm-0-lower-nav-mount')).min.y,nav0=box(mesh(h,'arm-0-nav-light-housing')).min.y;
+  h.setAccess({...closed,esc:true});settle(h);
+  expect(box(mesh(h,'arm-0-raceway-lid')).min.y-lid0).toBeCloseTo(.27,2);
+  expect(box(mesh(h,'esc-1-case-floor')).min.y-esc0).toBeCloseTo(.27,2);
+  expect(box(mesh(h,'arm-0-lower-nav-mount')).min.y-lower0).toBeCloseTo(0,3);
+  expect(box(mesh(h,'arm-0-nav-light-housing')).min.y-nav0).toBeCloseTo(.27,2);
+  h.setAccess(closed);settle(h,220);expect(h.isServiceClosed()).toBe(true);
+  expect(box(mesh(h,'esc-1-case-floor')).min.y-esc0).toBeCloseTo(0,4);
+  h.dispose();
+ });
+
+ it('places forward obstacle pods on the forward faces, the environmental sensor aft and connects the camera gimbal',()=>{
+  const h=buildDrone();h.root.updateMatrixWorld(true);
+  const normalOf=(o:THREE.Object3D)=>new THREE.Vector3(0,0,1).applyQuaternion(o.getWorldQuaternion(new THREE.Quaternion()));
+  const pods=named(h.root,'sensors-forward-pod');expect(pods).toHaveLength(2);
+  for(const pod of pods){
+   const p=pod.getWorldPosition(new THREE.Vector3());const n=normalOf(pod);
+   expect(p.x).toBeLessThan(-.7);expect(n.x).toBeLessThan(-.5);expect(Math.abs(n.z)).toBeGreaterThan(.5);
+   expect(box(pod).max.z).toBeLessThan(.75);
+  }
+  const lenses=named(h.root,'sensors-forward-lens');expect(lenses).toHaveLength(2);
+  for(const lens of lenses){
+   const p=lens.getWorldPosition(new THREE.Vector3());
+   expect(p.x).toBeLessThan(-.75);expect(Math.abs(p.z)).toBeGreaterThan(.5);expect(normalOf(lens).x).toBeLessThan(-.5);
+  }
+  const env=named(h.root,'sensors-environment')[0];
+  const envPos=env.getWorldPosition(new THREE.Vector3());const envNormal=normalOf(env);
+  expect(envPos.x).toBeGreaterThan(.6);expect(envNormal.x).toBeGreaterThan(.5);
+  const slots=named(h.root,'sensors-environment-slot');expect(slots).toHaveLength(3);
+  for(const slot of slots){const out=slot.getWorldPosition(new THREE.Vector3()).sub(envPos).dot(envNormal);expect(out).toBeGreaterThan(.02);}
+  const floor=box(mesh(h,'frame-lower-service-floor'));
+  const mount=box(mesh(h,'sensors-camera-mount'));
+  expect(mount.min.y).toBeLessThanOrEqual(floor.max.y+.001);
+  expect(mount.max.y).toBeGreaterThan(floor.max.y);
+  const housing=box(mesh(h,'sensors-camera-housing'));
+  expect(housing.min.y).toBeGreaterThan(box(mesh(h,'carrier-top-shell')).max.y);
+  const arms=named(h.root,'sensors-gimbal-arm');expect(arms).toHaveLength(2);
+  for(const arm of arms){const b=box(arm);expect(b.max.z).toBeGreaterThan(housing.min.z);expect(b.min.z).toBeLessThan(housing.max.z);}
+  expect(h.cameraLenses[0].getWorldPosition(new THREE.Vector3()).x).toBeLessThan(-1.1);
+  h.dispose();
+ });
+
+ it('mounts navigation boards on posts clear of the battery enclosure and keeps them fixed when the roof opens',()=>{
+  const h=buildDrone();h.root.updateMatrixWorld(true);
+  const enclosure=new THREE.Box3();
+  for(const name of ['battery-enclosure-left','battery-enclosure-right','battery-enclosure-back','battery-enclosure-front','battery-enclosure-lid']) enclosure.union(box(mesh(h,name)));
+  const plateTop=box(mesh(h,'frame-electronics-plate')).max.y;
+  for(const [board,prefix] of [
+   ['navigation-gnss-receiver','navigation-gnss-receiver-standoff'],
+   ['navigation-telemetry-module','navigation-radio-mount-standoff'],
+   ['navigation-rc-receiver','navigation-rc-receiver-standoff'],
+  ] as const){
+   const boardBox=box(mesh(h,board));
+   expect(enclosure.intersectsBox(boardBox)).toBe(false);
+   const supportBottom=prefix.includes('radio-mount')?box(mesh(h,'navigation-radio-mount')).min.y:boardBox.min.y;
+   if(prefix.includes('radio-mount'))expect(box(mesh(h,'navigation-radio-mount')).max.y).toBeCloseTo(boardBox.min.y,2);
+   const posts:THREE.Object3D[]=[];h.root.traverse(o=>{if(o.name.startsWith(prefix+'-'))posts.push(o)});
+   expect(posts).toHaveLength(4);
+   for(const post of posts){
+    const b=box(post);
+    expect(b.min.y).toBeLessThanOrEqual(plateTop+.002);
+    expect(b.max.y).toBeGreaterThanOrEqual(supportBottom-.002);
+    expect(b.max.y).toBeLessThanOrEqual(boardBox.max.y);
+   }
+  }
+  const before=box(mesh(h,'navigation-gnss-receiver')).min.y;
+  h.setAccess({...closed,avionics:true});settle(h);
+  expect(box(mesh(h,'navigation-gnss-receiver')).min.y-before).toBeCloseTo(0,4);
+  expect(box(mesh(h,'navigation-rc-receiver-standoff-1')).max.y).toBeCloseTo(box(mesh(h,'navigation-rc-receiver')).min.y,2);
+  h.setAccess(closed);settle(h,220);h.dispose();
+ });
+
+ it('supports C1 on its tray, keeps the C2 agitator below the inner floor and clears the ID bands',()=>{
+  const h=buildDrone();h.root.updateMatrixWorld(true);
+  const trayTop=box(mesh(h,'carrier-drawer-C1-tray')).max.y;
+  const pad=box(mesh(h,'rbc-base-pad'));const container=box(mesh(h,'rbc-container'));
+  expect(pad.min.y).toBeLessThanOrEqual(trayTop+.001);
+  expect(pad.max.y).toBeGreaterThanOrEqual(container.min.y-.003);
+  expect(pad.max.y).toBeLessThan(container.max.y);
+  const floor=box(mesh(h,'platelets-inner-floor'));
+  expect(box(mesh(h,'agitation-motor')).max.y).toBeLessThan(floor.min.y);
+  expect(box(mesh(h,'agitation-weight')).max.y).toBeLessThan(floor.min.y);
+  expect(box(mesh(h,'agitation-platform')).max.y).toBeGreaterThanOrEqual(box(mesh(h,'platelets-container')).min.y-.001);
+  for(const code of ['C1','C2']){
+   const band=box(mesh(h,`carrier-drawer-${code}-id-band`));
+   expect(box(mesh(h,`carrier-drawer-${code}-lock`)).min.y).toBeGreaterThan(band.max.y);
+   expect(box(mesh(h,`carrier-drawer-${code}-tamper-seal`)).min.y).toBeGreaterThan(band.max.y);
+   expect(box(mesh(h,`carrier-drawer-${code}-label`)).max.y).toBeLessThanOrEqual(band.max.y);
+  }
+  h.dispose();
+ });
+
+ it('keeps compartment labels readable, high-contrast and independent, with flicker-free decal materials',()=>{
+  type Surface={width:number;height:number;lines:string[];styles:string[];getContext:()=>unknown};
+  const surfaces:Surface[]=[];
+  vi.stubGlobal('document',{createElement:()=>{
+   const lines:string[]=[],styles:string[]=[];
+   const ctx={fillStyle:'',font:'',scale:()=>{},clearRect:()=>{},fillRect:()=>{},beginPath:()=>{},roundRect:()=>{},fill:()=>{},
+    fillText:(text:string)=>{lines.push(text);styles.push(ctx.fillStyle);}};
+   const canvas={width:0,height:0,lines,styles,getContext:()=>ctx};surfaces.push(canvas);return canvas;
+  }});
+  try{
+   const h=buildDrone();
+   const find=(w:number,hh:number,text:string)=>surfaces.find(s=>s.width===w&&s.height===hh&&s.lines.some(l=>l.includes(text)))!;
+   const c1Band=find(1024,184,'C1 · RED CELLS'),c2Band=find(1024,184,'C2 · PLATELETS');
+   expect(c1Band.styles[c1Band.lines.indexOf('C1 · RED CELLS')]).toBe('#ffffff');
+   expect(c2Band.styles[c2Band.lines.indexOf('C2 · PLATELETS')]).toBe('#1a1206');
+   expect(c2Band.lines).toContain('20–24 °C · AGITATED');
+   const c1Label=find(512,168,'C1 · RBC'),c2Label=find(512,168,'C2 · PLT');
+   expect(c1Label.lines).toContain('INSULATED CONTAINER');expect(c2Label.lines).toContain('INSULATED CONTAINER');
+   const displays=surfaces.filter(s=>s.width===640&&s.height===224);
+   expect(displays).toHaveLength(2);
+   const [c1Display,c2Display]=displays;
+   expect(c1Display.lines).toContain('SIM — no sensor');
+   const c2Count=c2Display.lines.length;
+   h.setCompartmentDisplay('C1',{text:'4.2 °C',ok:true});
+   expect(c1Display.lines).toContain('C1 · RBC 2–10 °C');
+   expect(c1Display.lines).toContain('4.2 °C');
+   expect(c1Display.lines).toContain('SIMULATED / DEMO VALUE');
+   expect(c2Display.lines.length).toBe(c2Count);
+   expect(c2Display.lines).not.toContain('4.2 °C');
+   h.setCompartmentDisplay('C2',{text:'22.1 °C',ok:true});
+   expect(c2Display.lines).toContain('C2 · PLT 20–24 °C');
+   expect(c2Display.lines).toContain('22.1 °C');
+   for(const name of ['carrier-drawer-C1-label','carrier-drawer-C2-label','rbc-label','platelets-label']){
+    const mat=mesh(h,name).material as THREE.MeshBasicMaterial;
+    expect(mat.transparent).toBe(true);
+    expect(mat.depthWrite).toBe(false);
+    expect(mat.polygonOffset).toBe(true);
+    expect(mat.alphaTest).toBeGreaterThan(0);
+    expect(mat.map!.colorSpace).toBe(THREE.SRGBColorSpace);
+    expect(mat.map!.anisotropy).toBeGreaterThanOrEqual(8);
+   }
+   const screen=mesh(h,'navigation-display').material as THREE.MeshStandardMaterial;
+   expect(screen.emissiveIntensity).toBeGreaterThanOrEqual(1);
+   expect(screen.map!.anisotropy).toBeGreaterThanOrEqual(8);
+   h.dispose();
+  }finally{vi.unstubAllGlobals();}
+ },20000);
+
+ it('wires each ESC to its own motor and aligns the station hardware',()=>{
+  const yaw=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),MODEL_YAW);
+  near(new THREE.Vector3(-1,0,0).applyQuaternion(yaw),new THREE.Vector3(0,0,-1));
+  near(new THREE.Vector3(0,0,1).applyQuaternion(yaw),new THREE.Vector3(-1,0,0));
+  const h=buildDrone();
+  for(let i=0;i<6;i++){
+   const n=i+1,layout=MOTOR_LAYOUT[i],a=layout.angleDeg*Math.PI/180;
+   const motor=h.detailTarget('motors:station-'+n)!,esc=h.detailTarget('esc:station-'+n)!,prop=h.detailTarget('propellers:station-'+n)!;
+   expect(motor.position.x).toBeCloseTo(ROTOR_RADIUS*Math.cos(a),5);
+   expect(motor.position.z).toBeCloseTo(ROTOR_RADIUS*Math.sin(a),5);
+   expect(esc.position.x).toBeCloseTo(1.62*Math.cos(a),5);
+   expect(esc.position.z).toBeCloseTo(1.62*Math.sin(a),5);
+   expect(esc.rotation.y).toBeCloseTo(-a,5);
+   near(prop.position,motor.position);
+   const blades=[...named(prop,'prop-'+n+'-blade-1'),...named(prop,'prop-'+n+'-blade--1')];
+   expect(blades).toHaveLength(2);
+   for(const blade of blades)expect(Math.sign((blade as THREE.Mesh).scale.z)).toBe(layout.dir>0?1:-1);
+   const shaft=named(motor,'motor-'+n+'-shaft')[0];
+   const shaftPos=shaft.getWorldPosition(new THREE.Vector3());
+   expect(shaftPos.x).toBeCloseTo(motor.position.x,5);
+   expect(shaftPos.z).toBeCloseTo(motor.position.z,5);
+   const hubPos=named(prop,'prop-'+n+'-hub')[0].getWorldPosition(new THREE.Vector3());
+   expect(hubPos.x).toBeCloseTo(motor.position.x,5);
+   expect(hubPos.z).toBeCloseTo(motor.position.z,5);
+   for(const j of [0,1,2]){
+    const link=h.connections.find(c=>c.id==='phase-link-'+n+'-'+j)!;
+    expect(link.from.parent!.name).toBe('esc-'+n+'-board');
+    expect(link.to.parent!.name).toBe('motor-'+n+'-can');
+   }
+   for(const j of [0,1]){
+    const link=h.connections.find(c=>c.id==='power-link-'+n+'-'+j)!;
+    expect(link.from.parent!.name).toBe('battery-pdb');
+    expect(link.to.parent!.name).toBe('esc-'+n+'-board');
+   }
+   const command=h.connections.find(c=>c.id==='command-link-'+n)!;
+   expect(command.from.parent!.name).toBe('controller-fc-board');
+   expect(command.to.parent!.name).toBe('esc-'+n+'-board');
+  }
+  h.dispose();
+ });
+
+ it('spins propellers from the flight controller RPM and direction commands',()=>{
+  const sim=new FlightSim();expect(sim.start()).toBe(true);
+  for(let i=0;i<700;i++)sim.step(.01);
+  const ready=sim.snapshot();expect(ready.phase).toBe('READY');
+  const a=buildDrone(),b=buildDrone();
+  a.spinRotors(ready.motors.map(m=>m.rpm),ready.motors.map(m=>m.dir),.05);
+  b.spinRotors(ready.motors.map((m,i)=>i===0?m.rpm*3:m.rpm),ready.motors.map(m=>m.dir),.05);
+  const rA=a.rotorUnits.map(u=>u.rotation.y),rB=b.rotorUnits.map(u=>u.rotation.y);
+  for(let i=0;i<6;i++){
+   expect(Math.sign(rA[i])).toBe(ready.motors[i].dir);
+   if(i===0)expect(Math.abs(rB[0])).toBeCloseTo(Math.abs(rA[0])*3,5);
+   else expect(rB[i]).toBeCloseTo(rA[i],6);
+  }
+  expect(sim.requestTakeoff()).toBe(true);
+  for(let i=0;i<100;i++)sim.step(.01);
+  sim.setInputs({forward:1});
+  for(let i=0;i<120;i++)sim.step(.01);
+  const cruise=sim.snapshot();
+  expect(new Set(cruise.motors.map(m=>Math.round(m.rpm))).size).toBeGreaterThan(1);
+  expect(cruise.motors.map(m=>m.dir)).toEqual(ready.motors.map(m=>m.dir));
+  a.spinRotors(cruise.motors.map(m=>m.rpm),cruise.motors.map(m=>m.dir),.05);
+  expect(a.rotorUnits.every((u,i)=>Math.sign(u.rotation.y)===cruise.motors[i].dir)).toBe(true);
+  a.spinRotors([0,0,0,0,0,0],[1,-1,1,-1,1,-1],.05);
+  const frozen=a.rotorUnits.map(u=>u.rotation.y);
+  a.spinRotors([0,0,0,0,0,0],[1,-1,1,-1,1,-1],.05);
+  expect(a.rotorUnits.map(u=>u.rotation.y)).toEqual(frozen);
+  a.dispose();b.dispose();
+ },20000);
 });
