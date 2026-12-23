@@ -7,9 +7,13 @@ import { flight } from './flight';
 /**
  * Guardrail for the Natural Environment 2.0 work: the protected aircraft
  * geometry, dimensions, proportions, rotors, cameras and flight envelope must
- * remain byte-for-byte equivalent to the pre-2.0 baseline.
+ * remain byte-for-byte equivalent to the approved baseline.
+ *
+ * PR #84 ("Improve payload drawer handle mounting and attachment checks")
+ * added 16 payload-drawer mounting bosses and fasteners; this signature locks
+ * that approved geometry and prevents any further drift.
  */
-const BASELINE_GEOMETRY_SHA256 = 'c38ad021967acc78d04ea3980e00f7dea53a97b39d917e726674b4fb8dd56f98';
+const BASELINE_GEOMETRY_SHA256 = '6abf497a2271d54f06f414ae30e8cf2b19bb1a0fd7bce894a1e02cb9feb8321b';
 
 function geometrySignature(): { meshCount: number; vertexCount: number; sha256: string } {
   const h = buildDrone();
@@ -38,8 +42,8 @@ function geometrySignature(): { meshCount: number; vertexCount: number; sha256: 
 describe('protected aircraft baseline', () => {
   it('retains exact drone geometry, rotor units, camera lenses and flight limits', () => {
     expect(geometrySignature()).toEqual({
-      meshCount: 1305,
-      vertexCount: 719770,
+      meshCount: 1321,
+      vertexCount: 721178,
       sha256: BASELINE_GEOMETRY_SHA256,
     });
     const s = flight.snapshot();
