@@ -2,7 +2,6 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
 import { errorMessage, apiGet, type AuthOptions } from '../lib/api';
-import { Logo } from '../components/Logo';
 import { Icon } from '../components/Icons';
 
 interface DemoAccount {
@@ -62,17 +61,6 @@ export function LoginPage() {
 
   return (
     <div className="login-page">
-      <div className="login-brand">
-        <Logo size={128} idPrefix="login" />
-        <h1>Penrose <span>BloodlinkMw</span></h1>
-        <p className="login-tag">Intelligent Medical Aerial Logistics</p>
-        <p className="login-sub">MUST Teaching Hospital – Blood Logistics Control Center</p>
-        <ul className="login-points">
-          <li><Icon name="shield" size={16} /> DEMO data only. No real aircraft, temperatures, blood or hospital partnership.</li>
-          <li><Icon name="lock" size={16} /> Real flights and real blood transport are disabled.</li>
-          <li><Icon name="sparkles" size={16} /> AI is advisory only and never releases blood or commands flights.</li>
-        </ul>
-      </div>
       <div className="login-panel">
         <form className="login-card" onSubmit={submit}>
           <h2>Sign in</h2>
@@ -88,7 +76,6 @@ export function LoginPage() {
             <div className="form-error" role="alert">Organization sign-in is not configured. Contact the system administrator.</div>
           )}
           {authOptions?.auth_mode === 'local' && <>
-          <p className="login-hint">Use a DEMO account to explore the control centre.</p>
           <label className="field">
             <span className="field-label">Username</span>
             <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
@@ -121,7 +108,6 @@ export function LoginPage() {
           </div>
           </>}
         </form>
-        <p className="login-foot">Penrose BloodlinkMw v1.0.0 · Engineering foundation with DEMO data</p>
       </div>
     </div>
   );
