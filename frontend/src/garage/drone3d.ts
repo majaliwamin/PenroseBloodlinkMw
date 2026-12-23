@@ -874,7 +874,7 @@ export function buildDrone(): DroneHandle {
   // MEDICAL CARGO SYSTEM (PartId 'carrier' + nested rbc, platelets, agitation)
   // =====================================================================
   let carrierMotion:THREE.Group;
-  const slideExtensions:{code:'C1'|'C2';mesh:THREE.Mesh}[]=[];
+  const slideExtensions:{code:'C1'|'C2';mesh:THREE.Mesh;basePosition:THREE.Vector3;baseScale:THREE.Vector3}[]=[];
   const drawerC1 = new THREE.Group(); drawerC1.name = 'Compartment 1 drawer';
   const drawerC2 = new THREE.Group(); drawerC2.name = 'Compartment 2 drawer';
   const displayLabels: Record<'C1' | 'C2', { ctx: CanvasRenderingContext2D | null; tex: THREE.CanvasTexture; value: CompartmentDisplay }> = {
@@ -941,7 +941,7 @@ export function buildDrone(): DroneHandle {
     const buildDrawer = (code: 'C1' | 'C2', drawer: THREE.Group, x: number, accentKey: 'c1Accent' | 'c2Accent') => {
       for(const sign of [-1,1]){
         const rail=add(g,'carrier',rboxGeo(.038,.055,1,.008),steel,x+sign*.41,-.875,.05,undefined,`carrier-drawer-${code}-telescopic-rail`);
-        slideExtensions.push({code,mesh:rail});
+        slideExtensions.push({code,mesh:rail,basePosition:rail.position.clone(),baseScale:rail.scale.clone()});
       }
       const accent = mat(code === 'C1' ? 'carrier' : 'carrier', accentKey);
       // front door panel (outer shell material: removed by the section plane)
@@ -969,9 +969,24 @@ export function buildDrone(): DroneHandle {
       displayLabels[code] = { ctx: disp.ctx, tex: disp.tex, value: { text: 'SIM — no sensor', ok: false } };
       const dispMesh = add(drawer, 'carrier', new THREE.PlaneGeometry(0.34, 0.12), screenMaterial(disp.tex), x, CARRIER_Y - 0.17, 0.768, undefined, `carrier-drawer-${code}-display`);
       dispMesh.castShadow = false;
-      // pull handle
-      add(drawer, 'carrier', rboxGeo(0.46, 0.065, 0.065, 0.025), alu, x, CARRIER_Y - 0.02, 0.8, undefined, `carrier-drawer-${code}-handle`);
-      for (const s of [-0.19, 0.19]) add(drawer, 'carrier', rboxGeo(0.055, 0.055, 0.09, 0.018), dark, x + s, CARRIER_Y - 0.02, 0.77, undefined, `carrier-drawer-${code}-handle-post`);
+      // Pull handle: each post seats on a broad mounting boss fixed to the door skin.
+      // The bosses overlap the door face and the posts overlap the bosses, avoiding
+      // the detached/floating-handle appearance at normal viewing distance.
+      for (const s of [-0.19, 0.19]) {
+        add(drawer, 'carrier', cylGeo(0.052, 0.052, 0.026, 20).clone().rotateX(Math.PI / 2), dark,
+          x + s, CARRIER_Y - 0.02, 0.746, undefined, `carrier-drawer-${code}-handle-mount`);
+        add(drawer, 'carrier', cylGeo(0.012, 0.012, 0.012, 12).clone().rotateX(Math.PI / 2), steel,
+          x + s, CARRIER_Y - 0.02, 0.762, undefined, `carrier-drawer-${code}-handle-fastener`);
+        add(drawer, 'carrier', rboxGeo(0.055, 0.055, 0.09, 0.018), dark,
+          x + s, CARRIER_Y - 0.02, 0.77, undefined, `carrier-drawer-${code}-handle-post`);
+      }
+      add(drawer, 'carrier', rboxGeo(0.46, 0.065, 0.065, 0.025), alu,
+        x, CARRIER_Y - 0.02, 0.8, undefined, `carrier-drawer-${code}-handle`);
+      // Four recessed door fasteners visibly tie the panel to its sliding frame.
+      for (const sx of [-0.405, 0.405]) for (const sy of [-0.335, 0.335]) {
+        add(drawer, 'carrier', cylGeo(0.018, 0.018, 0.012, 12).clone().rotateX(Math.PI / 2), steel,
+          x + sx, CARRIER_Y + sy, 0.742, undefined, `carrier-drawer-${code}-door-fastener`);
+      }
       // tamper-evident latch and seal
       add(drawer, 'carrier', cylGeo(0.055, 0.055, 0.05, 16).clone().rotateX(Math.PI / 2), steel, x + 0.34, CARRIER_Y + 0.27, 0.75, undefined, `carrier-drawer-${code}-lock`);
       add(drawer, 'carrier', rboxGeo(0.02, 0.06, 0.02, 0.005), mat('carrier', 'polymerDark'), x + 0.34, CARRIER_Y + 0.27, 0.78, undefined, `carrier-drawer-${code}-key-slot`);
@@ -1265,7 +1280,7 @@ export function buildDrone(): DroneHandle {
         }else obj.material=base.material;
       }
     }
-    for(const {code,mesh} of slideExtensions){const travel=drawerSlide[code]*DRAWER_TRAVEL;mesh.position.z+=travel/2;mesh.scale.z*=1+travel;}
+    for(const {code,mesh,basePosition,baseScale} of slideExtensions){const travel=drawerSlide[code]*DRAWER_TRAVEL;mesh.position.copy(basePosition);mesh.position.z+=travel/2;mesh.scale.copy(baseScale);mesh.scale.z*=1+travel;}
     refreshWires();
   };
 
@@ -1489,8 +1504,8 @@ export function buildDrone(): DroneHandle {
         const old=accessSlide[key];accessSlide[key]=Math.abs(target-old)<.001?target:old+(target-old)*k;if(accessSlide[key]!==old)accessChanged=true;
       }
       const d1=accessSlide.C1Lid>.01?1:drawerTarget.C1,d2=accessSlide.C2Lid>.01?1:drawerTarget.C2;
-      const n1 = drawerSlide.C1 + (d1 - drawerSlide.C1) * k;
-      const n2 = drawerSlide.C2 + (d2 - drawerSlide.C2) * k;
+      const n1 = Math.abs(d1 - drawerSlide.C1) < 0.001 ? d1 : drawerSlide.C1 + (d1 - drawerSlide.C1) * k;
+      const n2 = Math.abs(d2 - drawerSlide.C2) < 0.001 ? d2 : drawerSlide.C2 + (d2 - drawerSlide.C2) * k;
       const moving=accessChanged||Math.abs(n1 - drawerSlide.C1) > 1e-4 || Math.abs(n2 - drawerSlide.C2) > 1e-4;
       if (moving) {
         drawerSlide = { C1: n1, C2: n2 };
