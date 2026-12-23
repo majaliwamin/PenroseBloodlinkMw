@@ -10,10 +10,12 @@ import { flight } from './flight';
  * remain byte-for-byte equivalent to the approved baseline.
  *
  * PR #84 ("Improve payload drawer handle mounting and attachment checks")
- * added 16 payload-drawer mounting bosses and fasteners; this signature locks
- * that approved geometry and prevents any further drift.
+ * added 16 payload-drawer mounting bosses and fasteners. PR #85 ("Fix aircraft
+ * structural attachments and visual integrity") adds 19 mounting, support and
+ * housing details and re-seats several components. This signature locks the
+ * combined approved geometry and prevents any further drift.
  */
-const BASELINE_GEOMETRY_SHA256 = '6abf497a2271d54f06f414ae30e8cf2b19bb1a0fd7bce894a1e02cb9feb8321b';
+const BASELINE_GEOMETRY_SHA256 = '542a83cb0d448511223d5f8248e2d0a04b1d92f9cf8f160924c6eeadbb2d9208';
 
 function geometrySignature(): { meshCount: number; vertexCount: number; sha256: string } {
   const h = buildDrone();
@@ -42,8 +44,8 @@ function geometrySignature(): { meshCount: number; vertexCount: number; sha256: 
 describe('protected aircraft baseline', () => {
   it('retains exact drone geometry, rotor units, camera lenses and flight limits', () => {
     expect(geometrySignature()).toEqual({
-      meshCount: 1321,
-      vertexCount: 721178,
+      meshCount: 1340,
+      vertexCount: 723446,
       sha256: BASELINE_GEOMETRY_SHA256,
     });
     const s = flight.snapshot();

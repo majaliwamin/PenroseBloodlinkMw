@@ -28,6 +28,8 @@ const CARRIER_Y = -0.62;
 const CARRIER_TOP = -0.12;
 const CARRIER_BOTTOM = -1.12;
 const DRAWER_TRAVEL = 1.30;
+/** Lifting distance shared by the removable arm covers and their mounted ESC modules. */
+const ARM_COVER_LIFT = 0.27;
 
 interface Preset {
   p: THREE.MeshStandardMaterialParameters;
@@ -87,8 +89,8 @@ const PRESETS: Record<string, Preset> = {
   // Medical cargo
   medicalLiner: { p: { color: 0xeef2f6, roughness: 0.38, metalness: 0.02 }, tint: true },
   insulation: { p: { color: 0xe6d9b4, roughness: 0.92, metalness: 0 } },
-  c1Accent: { p: { color: 0x2f6fe0, roughness: 0.5, metalness: 0.1 } },
-  c2Accent: { p: { color: 0xd98a1f, roughness: 0.5, metalness: 0.1 } },
+  c1Accent: { p: { color: 0x1d52c4, roughness: 0.5, metalness: 0.1 } },
+  c2Accent: { p: { color: 0xe3a33e, roughness: 0.5, metalness: 0.1 } },
   containerShell: { p: { color: 0xf2f5f8, roughness: 0.4, metalness: 0.03 }, tint: true, maint: true, shell:true },
   containerLid: { p: { color: 0xdfe5ec, roughness: 0.45, metalness: 0.05 }, tint: true, maint: true, shell:true },
   agitationUnit: { p: { color: 0x6f5bc4, roughness: 0.5, metalness: 0.2 } },
@@ -233,12 +235,12 @@ export function buildDrone(): DroneHandle {
     return { canvas, ctx, tex };
   };
   const decalMaterial = (tex: THREE.Texture) => {
-    const m = new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    const m = new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false, alphaTest: 0.04 });
     allMats.add(m);
     return m;
   };
   const screenMaterial = (tex: THREE.Texture) => {
-    const m = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.85, roughness: 0.22, metalness: 0.1 });
+    const m = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 1.0, roughness: 0.22, metalness: 0.1, toneMapped: false });
     allMats.add(m);
     return m;
   };
@@ -477,21 +479,25 @@ export function buildDrone(): DroneHandle {
     const navX = ux * 2.58, navZ = uz * 2.58;
     const sideKind: FlightLightKind = uz > 0.05 ? 'left' : 'right';
     add(unit, 'arms', rboxGeo(0.075, 0.022, 0.075, 0.008), metal, navX, 0.428, navZ, undefined, `arm-${i}-nav-light-housing`);
-    addFlightLight(unit, sideKind, navX, 0.451, navZ, 0.038);
-    addFlightLight(unit, sideKind, ux * ROTOR_RADIUS, 0.10, uz * ROTOR_RADIUS, 0.048);
+    const navLamp=addFlightLight(unit, sideKind, navX, 0.451, navZ, 0.038);navLamp.userData.lidMounted=true;
+    // Lower side navigation lamp on a housing that meets the underside of the arm tube.
+    const lowX = ux * 2.58, lowZ = uz * 2.58;
+    add(unit, 'arms', cylGeo(0.06, 0.068, 0.04, 16), metal, lowX, 0.182, lowZ, undefined, `arm-${i}-lower-nav-mount`);
+    addFlightLight(unit, sideKind, lowX, 0.16, lowZ, 0.042);
+    // Forward and rear position lamps sit on top of the covered arm raceway, like the side lamps.
     if (ux < -0.05) {
       const fx = ux * 2.46 - 0.08, fz = uz * 2.46;
-      add(unit, 'arms', rboxGeo(0.055, 0.018, 0.055, 0.006), metal, fx, 0.286, fz, undefined, `arm-${i}-front-light-housing`);
-      addFlightLight(unit, 'front', fx, 0.305, fz, 0.023);
+      add(unit, 'arms', rboxGeo(0.055, 0.018, 0.055, 0.006), metal, fx, 0.428, fz, undefined, `arm-${i}-front-light-housing`);
+      const frontLamp=addFlightLight(unit, 'front', fx, 0.451, fz, 0.023);frontLamp.userData.lidMounted=true;
     } else if (ux > 0.05) {
       const rx = ux * 2.46 + 0.08, rz = uz * 2.46;
-      add(unit, 'arms', rboxGeo(0.055, 0.018, 0.055, 0.006), metal, rx, 0.286, rz, undefined, `arm-${i}-rear-light-housing`);
-      addFlightLight(unit, 'rear', rx, 0.305, rz, 0.023);
+      add(unit, 'arms', rboxGeo(0.055, 0.018, 0.055, 0.006), metal, rx, 0.428, rz, undefined, `arm-${i}-rear-light-housing`);
+      const rearLamp=addFlightLight(unit, 'rear', rx, 0.451, rz, 0.023);rearLamp.userData.lidMounted=true;
     }
-    // Protected downward-facing light under each motor assembly.
+    // Protected downward-facing light seated directly on the underside of the motor mount.
     const mx = ux * ROTOR_RADIUS, mz = uz * ROTOR_RADIUS;
-    add(unit, 'arms', cylGeo(0.068, 0.078, 0.014, 16), metal, mx, 0.185, mz, undefined, `arm-${i}-under-light-housing`);
-    const underLens=addFlightLight(unit, 'underMotor', mx, 0.175, mz, 0.043, 5.5);underLens.geometry=underLens.geometry.clone();underLens.geometry.scale(1,.12,1);
+    add(unit, 'arms', cylGeo(0.068, 0.078, 0.014, 16), metal, mx, 0.2055, mz, undefined, `arm-${i}-under-light-housing`);
+    const underLens=addFlightLight(unit, 'underMotor', mx, 0.194, mz, 0.043, 5.5);underLens.geometry=underLens.geometry.clone();underLens.geometry.scale(1,.12,1);
     // Rebase geometry onto the individual arm pivot so station edits do not orbit the aircraft centre.
     for(const child of unit.children) child.position.sub(unit.userData.base);
   }
@@ -503,7 +509,7 @@ export function buildDrone(): DroneHandle {
     const unit = new THREE.Group();
     unit.name = `ESC ${i + 1}`;
     unit.rotation.y=-a;
-    unit.userData.base = new THREE.Vector3(ux * 1.62, 0.335, uz * 1.62);
+    unit.userData.base = new THREE.Vector3(ux * 1.62, 0.451, uz * 1.62);
     unit.userData.explode = new THREE.Vector3(ux, 0, uz).multiplyScalar(SUB_EXPLODE.esc.radial).add(new THREE.Vector3(0, SUB_EXPLODE.esc.y, 0));
     partGroups.esc.add(unit);
     escUnits.push(unit);
@@ -515,13 +521,13 @@ export function buildDrone(): DroneHandle {
     // ESC casing uses real separate side, end, floor and heat-transfer cover pieces.
     const ec=mat('esc','serviceCover'),metal=mat('esc','frameMetal');
     add(unit,'esc',rboxGeo(.66,.035,.36,.01),metal,0,-.05,0,undefined,`esc-${i+1}-case-floor`);
-    for(const z of [-.175,.175])add(unit,'esc',rboxGeo(.66,.21,.035,.01),ec,0,.085,z,undefined,`esc-${i+1}-case-side`);
+    for(const z of [-.175,.175])add(unit,'esc',rboxGeo(.66,.225,.035,.01),ec,0,.0775,z,undefined,`esc-${i+1}-case-side`);
     for(const x of [-.315,.315]){
-      add(unit,'esc',rboxGeo(.035,.21,.36,.01),ec,x,.085,0,undefined,`esc-${i+1}-case-end`);
+      add(unit,'esc',rboxGeo(.035,.225,.36,.01),ec,x,.0775,0,undefined,`esc-${i+1}-case-end`);
       add(unit,'esc',rboxGeo(.09,.10,.25,.018),mat('esc','rubber'),Math.sign(x)*.35,.055,0,undefined,`esc-${i+1}-cable-gland`);
     }
     add(unit,'esc',rboxGeo(.34,.055,.20,.008),mat('esc','aluDark'),.04,.162,0,undefined,`esc-${i+1}-thermal-interface`);
-    add(unit,'esc',rboxGeo(.66,.04,.36,.012),ec,0,.21,0,undefined,`esc-${i+1}-case-lid`);
+    add(unit,'esc',rboxGeo(.66,.045,.36,.012),ec,0,.2075,0,undefined,`esc-${i+1}-case-lid`);
     for(let f=0;f<6;f++)add(unit,'esc',rboxGeo(.53,.03,.022,.006),mat('esc','heatsink'),0,.235,-.13+f*.052,undefined,`esc-${i+1}-external-fin-${f}`);
     for(const o of unit.children){o.position.x*=.52;o.position.z*=.40;o.position.y*=.47;o.scale.set(.52,.47,.40);}
     void a;
@@ -580,14 +586,14 @@ export function buildDrone(): DroneHandle {
     add(unit, 'propellers', cylGeo(PROPULSION.motor.diameterMm*ROTOR_RADIUS/ROTOR_REFERENCE.defaultRadiusMm/2, PROPULSION.motor.diameterMm*ROTOR_RADIUS/ROTOR_REFERENCE.defaultRadiusMm/2, 0.115, 32), mat('propellers', 'motorBell'), 0, 0.568, 0, undefined, `prop-${i + 1}-bell`);
     for (let s = 0; s < 8; s += 1) {
       const sa = s * Math.PI / 4;
-      add(unit, 'propellers', cylGeo(0.015, 0.015, 0.025, 8).clone().rotateZ(Math.PI / 2), mat('propellers', 'chip'), 0.140 * Math.cos(sa), 0.568, 0.140 * Math.sin(sa), { y: -sa }, `prop-${i + 1}-bell-hole-${s}`);
+      add(unit, 'propellers', cylGeo(0.012, 0.012, 0.025, 8).clone().rotateZ(Math.PI / 2), mat('propellers', 'chip'), 0.130 * Math.cos(sa), 0.568, 0.130 * Math.sin(sa), { y: -sa }, `prop-${i + 1}-bell-hole-${s}`);
     }
     add(unit, 'propellers', cylGeo(0.125, 0.145, 0.12, 20), mat('propellers', 'propHub'), 0, 0.665, 0, undefined, `prop-${i + 1}-hub`);
     add(unit, 'propellers', cylGeo(0.075, 0.125, 0.055, 20), mat('propellers', 'propHub'), 0, 0.75, 0, undefined, `prop-${i + 1}-spinner`);
     for (const side of [-1, 1]) {
       add(unit, 'propellers', rboxGeo(0.14, 0.043, 0.115, 0.014), mat('propellers', 'propHub'), side * 0.165, 0.697, 0, undefined, `prop-${i + 1}-grip-${side}`);
       const blade = add(unit, 'propellers', bladeGeo, bladeMat, side * bladeRoot, 0.672, 0, { y: side === 1 ? 0 : Math.PI }, `prop-${i + 1}-blade-${side}`);
-      for(const dx of [.135,.193])add(unit,'propellers',cylGeo(.018,.018,.018,12),mat('propellers','steel'),side*dx,.726,0,undefined,`prop-${i+1}-grip-fastener-${side}-${dx}`);
+      for(const dx of [.135,.193])add(unit,'propellers',cylGeo(.018,.018,.026,12),mat('propellers','steel'),side*dx,.714,0,undefined,`prop-${i+1}-grip-fastener-${side}-${dx}`);
       blade.castShadow = true;
       if(i%2===1)blade.scale.z=-1;
     }
@@ -608,11 +614,12 @@ export function buildDrone(): DroneHandle {
     const g = partGroups.battery;
     const enclosure = mat('battery', 'batteryEnclosure');
     add(g, 'battery', rboxGeo(0.88, 0.04, 1.12, 0.02), enclosure, 0.42, 0.425, 0, undefined, 'battery-enclosure-tray');
-    add(g, 'battery', rboxGeo(0.04, 0.4, 1.12, 0.015), enclosure, -0.02, 0.63, 0, undefined, 'battery-enclosure-left');
-    add(g, 'battery', rboxGeo(0.04, 0.4, 1.12, 0.015), enclosure, 0.86, 0.63, 0, undefined, 'battery-enclosure-right');
-    add(g, 'battery', rboxGeo(0.88, 0.4, 0.04, 0.015), enclosure, 0.42, 0.63, -0.56, undefined, 'battery-enclosure-back');
+    // Side, back and front walls reach into the underside of the lid so the enclosure is closed.
+    add(g, 'battery', rboxGeo(0.04, 0.528, 1.12, 0.015), enclosure, -0.02, 0.694, 0, undefined, 'battery-enclosure-left');
+    add(g, 'battery', rboxGeo(0.04, 0.528, 1.12, 0.015), enclosure, 0.86, 0.694, 0, undefined, 'battery-enclosure-right');
+    add(g, 'battery', rboxGeo(0.88, 0.528, 0.04, 0.015), enclosure, 0.42, 0.694, -0.56, undefined, 'battery-enclosure-back');
     add(g, 'battery', rboxGeo(0.88, 0.09, 0.04, 0.015), enclosure, 0.42, 0.47, 0.56, undefined, 'battery-enclosure-front-lip');
-    add(g,'battery',rboxGeo(.88,.36,.045,.012),enclosure,.42,.65,.56,undefined,'battery-enclosure-front');
+    add(g,'battery',rboxGeo(.88,.488,.045,.012),enclosure,.42,.714,.56,undefined,'battery-enclosure-front');
     add(g,'battery',rboxGeo(.92,.045,1.16,.012),mat('battery','serviceCover'),.42,.97,0,undefined,'battery-enclosure-lid');
     // Abstract wrapped 12S module; the supplier pack has not been fitted to this enclosure.
     add(g, 'battery', rboxGeo(0.78, 0.36, 1.02, 0.05), mat('battery', 'batteryPack'), 0.42, 0.635, 0, undefined, 'battery-pack');
@@ -711,36 +718,46 @@ export function buildDrone(): DroneHandle {
     for (let b = 0; b < 3; b += 1) add(consoleMount, 'navigation', cylGeo(0.024, 0.024, 0.02, 10), mat('navigation', 'polymerDark'), -0.08 + b * 0.08, .061, .16, undefined, `navigation-button-${b + 1}`);
     add(consoleMount, 'navigation', cylGeo(0.02, 0.02, 0.014, 8), mat('navigation', 'ledGreen'), 0.36, .06, .16, undefined, 'navigation-status-led');
     // GNSS patch antenna on a mast
-    add(g, 'navigation', cylGeo(0.055, 0.075, 0.3, 16), mat('navigation', 'aluDark'), 0, 1.03, -0.2, undefined, 'navigation-gnss-mast');
+    add(g, 'navigation', cylGeo(0.055, 0.075, 0.31, 16), mat('navigation', 'aluDark'), 0, 1.035, -0.2, undefined, 'navigation-gnss-mast');
     add(g, 'navigation', cylGeo(0.1, 0.1, 0.05, 18), mat('navigation', 'steel'), 0, 0.9, -0.2, undefined, 'navigation-gnss-collar');
     add(g, 'navigation', cylGeo(0.162, 0.167, 0.084, 40), mat('navigation', 'polymer'), 0, 1.225, -0.2, undefined, 'navigation-gnss-antenna');
     add(g, 'navigation', cylGeo(0.145, 0.145, 0.015, 40), mat('navigation', 'compositeTrim'), 0, 1.2745, -0.2, undefined, 'navigation-gnss-patch');
-    // GNSS receiver board inside with coax to the mast
-    add(g, 'navigation', rboxGeo(0.36, 0.04, 0.3, 0.02), mat('navigation', 'pcbGreen'), -0.05, 0.86, -0.56, undefined, 'navigation-gnss-receiver');
-    add(g, 'navigation', rboxGeo(0.16, 0.03, 0.12, 0.012), mat('navigation', 'silverCan'), -0.1, 0.895, -0.58, undefined, 'navigation-gnss-shield');
-    add(g, 'navigation', cylGeo(0.022, 0.022, 0.03, 10), mat('navigation', 'gold'), 0.08, 0.895, -0.52, undefined, 'navigation-gnss-ufl');
-    // telemetry radio module and whip antenna
-    add(g, 'navigation', rboxGeo(0.38, 0.11, 0.26, 0.02), mat('navigation', 'aluDark'), -0.6, 0.86, -0.52, undefined, 'navigation-telemetry-module');
-    add(g, 'navigation', rboxGeo(0.3, 0.02, 0.18, 0.01), mat('navigation', 'compositeTrim'), -0.6, 0.92, -0.52, undefined, 'navigation-telemetry-label');
-    add(g, 'navigation', rboxGeo(0.26, 0.02, 0.2, 0.01), mat('navigation', 'polymerDark'), -0.28, 0.89, -0.56, undefined, 'navigation-radio-mount');
+    // Receiver and radio boards sit inside the rear avionics bay on posts fixed to the electronics plate.
+    const navStandoff = (x: number, z: number, top: number, name: string) => {
+      const bottom = 0.415; // embedded in the electronics plate (top 0.4175)
+      add(g, 'navigation', cylGeo(0.03, 0.03, top - bottom, 10), mat('navigation', 'steel'), x, (top + bottom) / 2, z, undefined, name);
+    };
+    add(g, 'navigation', rboxGeo(0.36, 0.04, 0.3, 0.02), mat('navigation', 'pcbGreen'), 0.22, 0.62, -0.58, undefined, 'navigation-gnss-receiver');
+    add(g, 'navigation', rboxGeo(0.16, 0.03, 0.12, 0.012), mat('navigation', 'silverCan'), 0.17, 0.655, -0.6, undefined, 'navigation-gnss-shield');
+    add(g, 'navigation', cylGeo(0.022, 0.022, 0.03, 10), mat('navigation', 'gold'), 0.35, 0.655, -0.54, undefined, 'navigation-gnss-ufl');
+    let navPost = 0;
+    for (const dx of [-0.13, 0.13]) for (const dz of [-0.11, 0.11]) {
+      navStandoff(0.22 + dx, -0.58 + dz, 0.603, `navigation-gnss-receiver-standoff-${++navPost}`);
+    }
+    // telemetry radio module on its bracket and posts
+    add(g, 'navigation', rboxGeo(0.38, 0.11, 0.26, 0.02), mat('navigation', 'aluDark'), -0.24, 0.62, -0.58, undefined, 'navigation-telemetry-module');
+    add(g, 'navigation', rboxGeo(0.3, 0.02, 0.18, 0.01), mat('navigation', 'compositeTrim'), -0.24, 0.68, -0.58, undefined, 'navigation-telemetry-label');
+    add(g, 'navigation', rboxGeo(0.26, 0.02, 0.2, 0.01), mat('navigation', 'polymerDark'), -0.24, 0.555, -0.58, undefined, 'navigation-radio-mount');
+    navPost = 0;
+    for (const dx of [-0.1, 0.1]) for (const dz of [-0.07, 0.07]) {
+      navStandoff(-0.24 + dx, -0.58 + dz, 0.548, `navigation-radio-mount-standoff-${++navPost}`);
+    }
     add(g, 'navigation', cylGeo(0.055, 0.07, 0.12, 14), mat('navigation', 'brass'), -0.84, 0.95, -0.5, undefined, 'navigation-telemetry-base');
     add(g, 'navigation', cylGeo(0.03, 0.03, 0.1, 10), mat('navigation', 'brass'), -0.84, 1.05, -0.5, undefined, 'navigation-telemetry-coil');
     add(g, 'navigation', cylGeo(0.018, 0.03, 0.72, 10), mat('navigation', 'polymerDark'), -0.84, 1.44, -0.5, { z: 0.06 }, 'navigation-telemetry-whip');
-    // RC receiver with diversity whiskers
-    add(g, 'navigation', rboxGeo(0.24, 0.04, 0.16, 0.014), mat('navigation', 'pcbGreen'), 0.2, 0.86, 0.56, undefined, 'navigation-rc-receiver');
-    add(g, 'navigation', rboxGeo(0.08, 0.025, 0.06, 0.01), mat('navigation', 'silverCan'), 0.2, 0.89, 0.56, undefined, 'navigation-rc-chip');
+    // RC receiver with diversity whiskers, mounted on posts in the front bay
+    add(g, 'navigation', rboxGeo(0.24, 0.04, 0.16, 0.014), mat('navigation', 'pcbGreen'), -0.36, 0.62, 0.56, undefined, 'navigation-rc-receiver');
+    add(g, 'navigation', rboxGeo(0.08, 0.025, 0.06, 0.01), mat('navigation', 'silverCan'), -0.36, 0.65, 0.56, undefined, 'navigation-rc-chip');
+    navPost = 0;
+    for (const dx of [-0.08, 0.08]) for (const dz of [-0.06, 0.06]) {
+      navStandoff(-0.36 + dx, 0.56 + dz, 0.603, `navigation-rc-receiver-standoff-${++navPost}`);
+    }
     // compass / magnetometer on its own short mast
     add(g, 'navigation', cylGeo(0.022, 0.03, 0.14, 10), mat('navigation', 'polymerDark'), 0.76, 0.95, -0.42, undefined, 'navigation-compass-mast');
     add(g, 'navigation', rboxGeo(0.16, 0.03, 0.16, 0.012), mat('navigation', 'pcbGreen'), 0.76, 1.035, -0.42, undefined, 'navigation-compass');
     add(g, 'navigation', rboxGeo(0.06, 0.02, 0.06, 0.008), mat('navigation', 'chip'), 0.76, 1.057, -0.42, undefined, 'navigation-compass-chip');
   }
 
-  // The radio/receiver PCBs and their shields belong inside the avionics bay.
-  for(const o of partGroups.navigation.children){
-    if(/navigation-(gnss-receiver|gnss-shield|gnss-ufl|telemetry-module|telemetry-label|radio-mount|rc-receiver|rc-chip)$/.test(o.name)){
-      o.position.x*=.72;o.position.z*=.73;o.position.y-=.20;
-    }
-  }
   // Seal the external compass package and antenna cable feed in a removable radome.
   const radome=mat('navigation','sealedHousing');
   add(partGroups.navigation,'navigation',rboxGeo(.23,.025,.23,.012),radome,.76,1.125,-.42,undefined,'navigation-compass-radome');
@@ -760,10 +777,14 @@ export function buildDrone(): DroneHandle {
     const pod = mat('sensors', 'sensorPod');
     const lens = mat('sensors', 'lens');
     const lensGeo = cylGeo(0.04, 0.04, 0.035, 16).clone().rotateX(Math.PI / 2);
-    for (const sx of [-0.5, 0.5]) {
-      add(g, 'sensors', rboxGeo(0.26, 0.13, 0.075, 0.028), pod, sx, 0.59, BODY_A * BODY_Z + 0.045, undefined, 'sensors-forward-pod');
-      add(g, 'sensors', cylGeo(0.052, 0.052, 0.03, 16).clone().rotateX(Math.PI / 2), mat('sensors', 'aluDark'), sx, 0.59, BODY_A * BODY_Z + 0.085, undefined, 'sensors-forward-ring');
-      add(g, 'sensors', lensGeo, lens, sx, 0.59, BODY_A * BODY_Z + 0.1, undefined, 'sensors-forward-lens');
+    // Forward obstacle pods mount on the two forward angled hull faces, clear of the payload doors.
+    for (const faceTheta of [315, 225]) {
+      const face = faceGeometry(faceTheta * DEG);
+      const at = (distance: number): [number, number] => [face.center.x + face.normal.x * distance, face.center.z + face.normal.z * distance];
+      const [px, pz] = at(0.045), [rx, rz] = at(0.085), [lx, lz] = at(0.1);
+      add(g, 'sensors', rboxGeo(0.26, 0.13, 0.075, 0.028), pod, px, 0.59, pz, { y: face.yaw }, 'sensors-forward-pod');
+      add(g, 'sensors', cylGeo(0.052, 0.052, 0.03, 16).clone().rotateX(Math.PI / 2), mat('sensors', 'aluDark'), rx, 0.59, rz, { y: face.yaw }, 'sensors-forward-ring');
+      add(g, 'sensors', lensGeo, lens, lx, 0.59, lz, { y: face.yaw }, 'sensors-forward-lens');
     }
     for (const sx of [-0.55, 0.55]) {
       add(g, 'sensors', rboxGeo(0.24, 0.06, 0.18, 0.02), pod, sx, CARRIER_BOTTOM - 0.035, 0.3, undefined, 'sensors-down-pod');
@@ -772,16 +793,17 @@ export function buildDrone(): DroneHandle {
         add(g, 'sensors', cylGeo(0.026, 0.026, 0.02, 14), lens, sx, CARRIER_BOTTOM - 0.088, 0.3 + dz, undefined, 'sensors-down-lens');
       }
     }
-    // camera gimbal under the nose
-    add(g, 'sensors', rboxGeo(0.49, 0.12, 0.16, 0.03), mat('sensors', 'frameMetal'), 0, 0.06, 0.84, undefined, 'sensors-camera-mount');
-    add(g,'sensors',cylGeo(.10,.10,.045,28),mat('sensors','aluDark'),0,.007,.89,undefined,'sensors-gimbal-yaw-bearing');
-    for (const sx of [-0.21, 0.21]) {
-      add(g, 'sensors', rboxGeo(0.05, 0.28, 0.08, 0.02), mat('sensors', 'aluDark'), sx, -0.04, 0.9, undefined, 'sensors-gimbal-arm');
-      add(g, 'sensors', cylGeo(0.055, 0.055, 0.05, 14).clone().rotateZ(Math.PI / 2), mat('sensors', 'frameMetal'), sx, -0.04, 0.9, undefined, 'sensors-gimbal-motor');
+    // camera gimbal under the nose; the mount pedestal seats on the belly floor,
+    // the arms grip the camera housing and the raised gimbal clears the carrier roof.
+    add(g, 'sensors', rboxGeo(0.49, 0.24, 0.16, 0.03), mat('sensors', 'frameMetal'), 0, 0, 0.84, undefined, 'sensors-camera-mount');
+    add(g,'sensors',cylGeo(.10,.10,.045,28),mat('sensors','aluDark'),0,.087,.89,undefined,'sensors-gimbal-yaw-bearing');
+    for (const sx of [-0.17, 0.17]) {
+      add(g, 'sensors', rboxGeo(0.05, 0.28, 0.08, 0.02), mat('sensors', 'aluDark'), sx, 0.04, 0.9, undefined, 'sensors-gimbal-arm');
+      add(g, 'sensors', cylGeo(0.055, 0.055, 0.05, 14).clone().rotateZ(Math.PI / 2), mat('sensors', 'frameMetal'), sx, 0.04, 0.9, undefined, 'sensors-gimbal-motor');
     }
-    add(g, 'sensors', rboxGeo(0.3, 0.26, 0.28, 0.05), pod, 0, -0.04, 0.92, undefined, 'sensors-camera-housing');
-    add(g, 'sensors', cylGeo(0.085, 0.1, 0.13, 22).clone().rotateX(Math.PI / 2), mat('sensors', 'polymerDark'), 0, -0.04, 1.09, undefined, 'sensors-camera-lens-barrel');
-    add(g, 'sensors', cylGeo(0.066, 0.066, 0.03, 22).clone().rotateX(Math.PI / 2), lens, 0, -0.04, 1.16, undefined, 'sensors-camera-lens');
+    add(g, 'sensors', rboxGeo(0.3, 0.26, 0.28, 0.05), pod, 0, 0.04, 0.92, undefined, 'sensors-camera-housing');
+    add(g, 'sensors', cylGeo(0.085, 0.1, 0.13, 22).clone().rotateX(Math.PI / 2), mat('sensors', 'polymerDark'), 0, 0.04, 1.09, undefined, 'sensors-camera-lens-barrel');
+    add(g, 'sensors', cylGeo(0.066, 0.066, 0.03, 22).clone().rotateX(Math.PI / 2), lens, 0, 0.04, 1.16, undefined, 'sensors-camera-lens');
     // The drawers face local +Z (left); the nose is local -X.
     const noseRotation=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),-Math.PI/2);
     for(const o of g.children.filter(o=>/^sensors-(camera|gimbal)/.test(o.name))){
@@ -794,14 +816,17 @@ export function buildDrone(): DroneHandle {
     // Two dedicated alternating navigation lamps beneath the central carrier.
     const bellyRed=addFlightLight(g,'left',0,CARRIER_BOTTOM-.004,.42,.052);bellyRed.geometry=bellyRed.geometry.clone();bellyRed.geometry.scale(1,.10,1);bellyRed.userData.bellyLight='left';
     const bellyGreen=addFlightLight(g,'right',0,CARRIER_BOTTOM-.004,-.42,.052);bellyGreen.geometry=bellyGreen.geometry.clone();bellyGreen.geometry.scale(1,.10,1);bellyGreen.userData.bellyLight='right';
-    // Anti-collision beacon (red) and strobe (white double-flash) on the upper airframe.
-    add(g,'sensors',cylGeo(.045,.055,.028,14),mat('sensors','frameMetal'),.34,1.035,0,undefined,'aircraft-beacon-mount');
+    // Anti-collision beacon (red) and strobe (white double-flash) seat on the roof cap.
+    add(g,'sensors',cylGeo(.045,.055,.148,14),mat('sensors','frameMetal'),.34,.9755,0,undefined,'aircraft-beacon-mount');
     addFlightLight(g,'beacon',.34,1.063,0,.030);
-    add(g,'sensors',rboxGeo(.075,.025,.065,.008),mat('sensors','frameMetal'),-.34,1.035,.02,undefined,'aircraft-strobe-mount');
+    add(g,'sensors',rboxGeo(.075,.145,.065,.008),mat('sensors','frameMetal'),-.34,.975,.02,undefined,'aircraft-strobe-mount');
     addFlightLight(g,'strobe',-.34,1.057,.02,.025);
-    // rear environmental sensor with intake slots
-    add(g, 'sensors', rboxGeo(0.22, 0.16, 0.06, 0.025), mat('sensors', 'polymer'), 0.45, 0.52, -BODY_A * BODY_Z - 0.06, undefined, 'sensors-environment');
-    for (let s = 0; s < 3; s += 1) add(g, 'sensors', rboxGeo(0.14, 0.016, 0.02, 0.005), pod, 0.45, 0.49 + s * 0.03, -BODY_A * BODY_Z - 0.09, undefined, 'sensors-environment-slot');
+    // Rear environmental sensor with intake slots on the rear-right angled hull face.
+    const envFace = faceGeometry(135 * DEG);
+    const envAt = (distance: number): [number, number] => [envFace.center.x + envFace.normal.x * distance, envFace.center.z + envFace.normal.z * distance];
+    const [ex, ez] = envAt(0.06), [esx, esz] = envAt(0.09);
+    add(g, 'sensors', rboxGeo(0.22, 0.16, 0.06, 0.025), mat('sensors', 'polymer'), ex, 0.52, ez, { y: envFace.yaw }, 'sensors-environment');
+    for (let s = 0; s < 3; s += 1) add(g, 'sensors', rboxGeo(0.14, 0.016, 0.02, 0.005), pod, esx, 0.49 + s * 0.03, esz, { y: envFace.yaw }, 'sensors-environment-slot');
   }
 
   // =====================================================================
@@ -950,11 +975,12 @@ export function buildDrone(): DroneHandle {
       add(drawer, 'carrier', rboxGeo(0.64, 0.115, 0.025, 0.02), accent, x, CARRIER_Y + 0.21, 0.75, undefined, `carrier-drawer-${code}-id-band`);
       const label = canvasTexture(1024, 184, (ctx) => {
         ctx.clearRect(0, 0, 1024, 184);
-        ctx.fillStyle = '#ffffff';
+        // White text on the dark blue C1 band, near-black text on the light orange C2 band.
+        ctx.fillStyle = code === 'C1' ? '#ffffff' : '#1a1206';
         ctx.font = '900 116px Arial, sans-serif';
         ctx.fillText(code === 'C1' ? 'C1 · RED CELLS' : 'C2 · PLATELETS', 32, 116, 960);
         ctx.font = '700 48px system-ui, sans-serif';
-        ctx.fillStyle = '#e3ebf5';
+        ctx.fillStyle = code === 'C1' ? '#e3ebf5' : '#2a1c08';
         ctx.fillText(code === 'C1' ? '2–10 °C · INSULATED' : '20–24 °C · AGITATED', 36, 168);
       });
       const bandMesh = add(drawer, 'carrier', new THREE.PlaneGeometry(0.6, 0.105), decalMaterial(label.tex), x, CARRIER_Y + 0.21, 0.765, undefined, `carrier-drawer-${code}-label`);
@@ -988,9 +1014,10 @@ export function buildDrone(): DroneHandle {
           x + sx, CARRIER_Y + sy, 0.742, undefined, `carrier-drawer-${code}-door-fastener`);
       }
       // tamper-evident latch and seal
-      add(drawer, 'carrier', cylGeo(0.055, 0.055, 0.05, 16).clone().rotateX(Math.PI / 2), steel, x + 0.34, CARRIER_Y + 0.27, 0.75, undefined, `carrier-drawer-${code}-lock`);
-      add(drawer, 'carrier', rboxGeo(0.02, 0.06, 0.02, 0.005), mat('carrier', 'polymerDark'), x + 0.34, CARRIER_Y + 0.27, 0.78, undefined, `carrier-drawer-${code}-key-slot`);
-      add(drawer, 'carrier', rboxGeo(0.085, 0.13, 0.022, 0.008), mat('carrier', 'red'), x + 0.23, CARRIER_Y + 0.27, 0.75, undefined, `carrier-drawer-${code}-tamper-seal`);
+      // Lock and seal sit above the compartment ID band, not through it.
+      add(drawer, 'carrier', cylGeo(0.055, 0.055, 0.05, 16).clone().rotateX(Math.PI / 2), steel, x + 0.34, CARRIER_Y + 0.33, 0.75, undefined, `carrier-drawer-${code}-lock`);
+      add(drawer, 'carrier', rboxGeo(0.02, 0.06, 0.02, 0.005), mat('carrier', 'polymerDark'), x + 0.34, CARRIER_Y + 0.33, 0.78, undefined, `carrier-drawer-${code}-key-slot`);
+      add(drawer, 'carrier', rboxGeo(0.085, 0.115, 0.022, 0.008), mat('carrier', 'red'), x + 0.23, CARRIER_Y + 0.33, 0.75, undefined, `carrier-drawer-${code}-tamper-seal`);
       // Compression gasket and two latch keepers, not fictitious hinges on a sliding drawer.
       for(const sx of [-.43,.43])add(drawer,'carrier',rboxGeo(.035,.73,.04,.008),mat('carrier','seal'),x+sx,CARRIER_Y,.655,undefined,`carrier-drawer-${code}-seal-side`);
       for(const sy of [-.35,.35])add(drawer,'carrier',rboxGeo(.86,.035,.04,.008),mat('carrier','seal'),x,CARRIER_Y+sy,.655,undefined,`carrier-drawer-${code}-seal-edge`);
@@ -1031,13 +1058,15 @@ export function buildDrone(): DroneHandle {
     const c1 = partGroups.rbc;
     drawerC1.add(c1);
     hollowContainer(c1,'rbc',-.48,-.66);
+    // Concealed base pad supports the C1 container on the drawer tray.
+    add(c1, 'rbc', rboxGeo(0.72, 0.034, 0.86, 0.012), mat('rbc', 'insulation'), -0.48, -0.915, -0.03, undefined, 'rbc-base-pad');
     add(c1, 'rbc', rboxGeo(0.8, 0.07, 0.96, 0.03), mat('rbc', 'containerLid'), -0.48, -0.385, -0.03, undefined, 'rbc-lid');
     add(c1, 'rbc', rboxGeo(0.3, 0.05, 0.05, 0.02), mat('rbc', 'polymerDark'), -0.48, -0.34, -0.28, undefined, 'rbc-lid-handle');
     for (const s of [-0.2, 0.2]) add(c1, 'rbc', rboxGeo(0.09, 0.085, 0.03, 0.012), mat('rbc', 'aluDark'), -0.48 + s, -0.4, 0.435, undefined, 'rbc-lid-latch');
     add(c1, 'rbc', rboxGeo(0.7, 0.06, 0.86, 0.02), mat('rbc', 'c1Accent'), -0.48, -0.77, -0.03, undefined, 'rbc-cold-pack');
     const c1label = canvasTexture(512, 168, (ctx) => {
       ctx.clearRect(0, 0, 512, 168);
-      ctx.fillStyle = '#2f6fe0'; ctx.fillRect(0, 0, 512, 168);
+      ctx.fillStyle = '#1d52c4'; ctx.fillRect(0, 0, 512, 168);
       ctx.fillStyle = '#ffffff'; ctx.font = '800 68px system-ui, sans-serif'; ctx.fillText('C1 · RBC', 28, 80);
       ctx.font = '600 36px system-ui, sans-serif'; ctx.fillText('INSULATED CONTAINER', 28, 136);
     });
@@ -1050,8 +1079,9 @@ export function buildDrone(): DroneHandle {
     drawerC2.add(c2);
     drawerC2.add(ag);
     add(ag, 'agitation', rboxGeo(0.72, 0.06, 0.88, 0.025), mat('agitation', 'agitationUnit'), 0.48, -0.922, -0.03, undefined, 'agitation-platform');
-    add(ag, 'agitation', cylGeo(0.07, 0.07, 0.08, 16), mat('agitation', 'frameMetal'), 0.2, -0.9, -0.36, undefined, 'agitation-motor');
-    add(ag, 'agitation', cylGeo(0.055, 0.055, 0.05, 14), mat('agitation', 'steel'), 0.2, -0.86, -0.36, { z: Math.PI / 2 }, 'agitation-weight');
+    // Motor and eccentric weight stay below the C2 inner floor, inside the base insulation.
+    add(ag, 'agitation', cylGeo(0.07, 0.07, 0.06, 16), mat('agitation', 'frameMetal'), 0.2, -0.915, -0.36, undefined, 'agitation-motor');
+    add(ag, 'agitation', cylGeo(0.035, 0.035, 0.04, 14), mat('agitation', 'steel'), 0.2, -0.905, -0.36, { z: Math.PI / 2 }, 'agitation-weight');
     hollowContainer(c2,'platelets',.48,-.68);
     add(c2, 'platelets', rboxGeo(0.8, 0.07, 0.96, 0.03), mat('platelets', 'containerLid'), 0.48, -0.405, -0.03, undefined, 'platelets-lid');
     add(c2, 'platelets', rboxGeo(0.3, 0.05, 0.05, 0.02), mat('platelets', 'polymerDark'), 0.48, -0.36, -0.28, undefined, 'platelets-lid-handle');
@@ -1059,8 +1089,8 @@ export function buildDrone(): DroneHandle {
     add(c2, 'platelets', rboxGeo(0.7, 0.025, 0.86, 0.012), mat('platelets', 'c2Accent'), 0.48, -0.87, -0.03, undefined, 'platelets-agitator-pad');
     const c2label = canvasTexture(512, 168, (ctx) => {
       ctx.clearRect(0, 0, 512, 168);
-      ctx.fillStyle = '#d98a1f'; ctx.fillRect(0, 0, 512, 168);
-      ctx.fillStyle = '#20160a'; ctx.font = '800 64px system-ui, sans-serif'; ctx.fillText('C2 · PLT', 28, 80);
+      ctx.fillStyle = '#e3a33e'; ctx.fillRect(0, 0, 512, 168);
+      ctx.fillStyle = '#1a1206'; ctx.font = '800 64px system-ui, sans-serif'; ctx.fillText('C2 · PLT', 28, 80);
       ctx.font = '600 36px system-ui, sans-serif'; ctx.fillText('INSULATED CONTAINER', 28, 136);
     });
     const c2labelMesh = add(c2, 'platelets', new THREE.PlaneGeometry(0.4, 0.13), decalMaterial(c2label.tex), 0.48, -0.62, 0.433, undefined, 'platelets-label');
@@ -1138,7 +1168,7 @@ export function buildDrone(): DroneHandle {
     const host=findMesh('navigation-rc-receiver');
     const x=side*.08;
     const tail=port('navigation-rc-receiver','rc-antenna-feed-'+side,x,.03,.075);
-    const tip=add(host,'navigation',sphereGeo(.025),mat('navigation','rubber'),x+side*.14,.15,.13,undefined,'rc-antenna-insulated-tip-'+side);
+    const tip=add(host,'navigation',sphereGeo(.025),mat('navigation','rubber'),x+side*.14,.16,.04,undefined,'rc-antenna-insulated-tip-'+side);
     link('rc-antenna-element-'+side,tail,tip,'wireBlack',.011);
   }
   const channel=findMesh('carrier-cable-channel');
@@ -1150,10 +1180,12 @@ export function buildDrone(): DroneHandle {
   }
   connectHosts('sensor-channel-link','carrier-cable-channel',[0,0,-.02],'controller-fc-board',[-.12,.035,.29],'wireGrey');
   connectHosts('camera-data-power-loom','controller-fc-board',[-.26,.03,.20],'sensors-camera-housing',[0,.11,-.10],'wireGrey',.020);
-  connectHosts('environment-sensor-loom','controller-fc-board',[-.19,.03,-.25],'sensors-environment',[0,0,.021],'wireGrey',.012);
+  connectHosts('environment-sensor-loom','controller-fc-board',[-.19,.03,-.25],'sensors-environment',[0,0,-.021],'wireGrey',.012);
   const sensorPods=partGroups.sensors.children.filter(o=>o.name==='sensors-forward-pod'||o.name==='sensors-down-pod');
   sensorPods.forEach((pod,i)=>{
-    const feed=add(pod,'sensors',rboxGeo(.065,.045,.04,.009),mat('sensors','rubber'),0,0,pod.name==='sensors-forward-pod'?-.035:0,undefined,'sensor-bulkhead-plug-'+i);
+    const feed=pod.name==='sensors-forward-pod'
+      ? add(pod,'sensors',rboxGeo(.065,.045,.04,.009),mat('sensors','rubber'),0,0,-.035,undefined,'sensor-bulkhead-plug-'+i)
+      : add(pod,'sensors',rboxGeo(.065,.032,.045,.009),mat('sensors','rubber'),0,.018,0,undefined,'sensor-bulkhead-plug-'+i);
     const upstream=port('controller-fc-board','controller-sensor-bus-'+i,-.21+i*.12,.035,-.26);
     link('sensor-pod-loom-'+i,upstream,feed,'wireGrey',.014);
   });
@@ -1167,7 +1199,7 @@ export function buildDrone(): DroneHandle {
     serviceGroups.push({id:part+':module-'+id,part,group,label,motion,lift});return group;
   };
   module(partGroups.frame,'frame','roof','Avionics roof and weather skirt',o=>/^frame-top-(cap|chamfer)$|^frame-roof-fastener-/.test(o.name),'avionics',.82);
-  const roofEquipment=module(partGroups.navigation,'navigation','roof-equipment','Roof-mounted display and antennas',o=>!/^navigation-(gnss-receiver|gnss-shield|gnss-ufl|telemetry-module|telemetry-label|radio-mount|rc-receiver|rc-chip)$/.test(o.name),'avionics',.82);
+  const roofEquipment=module(partGroups.navigation,'navigation','roof-equipment','Roof-mounted display and antennas',o=>!/^navigation-(gnss-receiver|gnss-shield|gnss-ufl|telemetry-module|telemetry-label|radio-mount|rc-receiver|rc-chip)(-standoff-\d+)?$/.test(o.name),'avionics',.82);
   module(roofEquipment,'navigation','gnss-mast','GNSS antenna and mast',o=>/^navigation-gnss-(mast|collar|antenna|patch)$/.test(o.name));
   module(roofEquipment,'navigation','compass','Compass and sealed radome',o=>/^navigation-compass/.test(o.name));
   module(roofEquipment,'navigation','whip','Telemetry antenna and bulkhead',o=>/^navigation-telemetry-(base|coil|whip)$/.test(o.name));
@@ -1185,9 +1217,10 @@ export function buildDrone(): DroneHandle {
   imu.position.sub(mainboard.position);mainboard.add(imu);
   module(partGroups.rbc,'rbc','lid','C1 insulated removable lid',o=>/^rbc-lid(?!-gasket)/.test(o.name),'C1Lid',.46);
   module(partGroups.platelets,'platelets','lid','C2 insulated removable lid',o=>/^platelets-lid(?!-gasket)/.test(o.name),'C2Lid',.46);
+  module(partGroups.sensors,'sensors','beacon-strobe','Beacon and strobe roof mounts',o=>/^(aircraft-(beacon|strobe)-mount|flight-light-(beacon|strobe))$/.test(o.name),'avionics',.82);
   for(let i=0;i<6;i++){
     module(escUnits[i],'esc','cover-'+(i+1),'ESC '+(i+1)+' heatsink cover',o=>/case-lid|external-fin/.test(o.name),'esc',.35);
-    module(armUnits[i],'arms','raceway-'+(i+1),'Arm '+(i+1)+' wiring raceway lid',o=>/raceway-lid/.test(o.name),'esc',.27);
+    module(armUnits[i],'arms','raceway-'+(i+1),'Arm '+(i+1)+' wiring raceway lid',o=>/raceway-lid/.test(o.name)||o.userData.lidMounted===true||/-(nav|front|rear)-light-housing$/.test(o.name),'esc',ARM_COVER_LIFT);
   }
   // The drawers share the carrier pose but are not hidden by its group.
   for(const drawer of [drawerC1,drawerC2]) drawer.traverse(o=>{if(o.userData.part==='carrier')tagged.get('carrier')!.add(o)});
@@ -1248,7 +1281,7 @@ export function buildDrone(): DroneHandle {
       if(radialId&&Number(radialId[2]??radialId[4])>=1&&Number(radialId[2]??radialId[4])<=6){
         const {ux,uz}=station(Number(radialId[2]??radialId[4])-1);
         const kind=radialId[1]??radialId[3],lane=kind==='phase'?(Number(c.id.split('-').at(-1))-1)*.031:kind==='power'?(c.id.endsWith('-0')?-.039:.039):kind==='signal'?-.013:.013;
-        const guide=(r:number)=>new THREE.Vector3(ux*r-uz*lane,.365,uz*r+ux*lane);
+        const guide=(r:number)=>new THREE.Vector3(ux*r-uz*lane,.434,uz*r+ux*lane);
         if(kind!=='phase')route=[a,guide(.78),guide(1.25),b];
         else route=[a,guide(1.99),guide(2.43),b];
       }
@@ -1336,6 +1369,8 @@ export function buildDrone(): DroneHandle {
             const base = subBase[unit.uuid];
             const ex = unit.userData.explode as THREE.Vector3;
             unit.position.copy(base).addScaledVector(ex, e);
+            // ESC modules sit on the removable arm covers and lift with them.
+            if (p.id === 'esc') unit.position.y += accessSlide.esc * ARM_COVER_LIFT;
             unit.rotation.y=subRotation.get(unit.uuid)??0;unit.scale.setScalar(1);
           }
         }
