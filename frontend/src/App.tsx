@@ -1,8 +1,7 @@
 import { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { AuthProvider, useAuth } from './lib/auth';
+import { AuthProvider } from './lib/auth';
 import { AppLayout } from './components/Layout';
-import { LoginPage } from './pages/Login';
 import { DashboardPage } from './pages/Dashboard';
 
 const BloodInventoryPage = lazy(() => import('./pages/BloodInventory').then((m) => ({ default: m.BloodInventoryPage })));
@@ -30,37 +29,15 @@ function RouteFallback() {
   );
 }
 
-function RequireAuth() {
-  const { user, loading, publicDemo, developmentMode } = useAuth();
-  if (loading) {
-    return (
-      <div className="boot">
-        <div className="spinner" />
-        <span>Loading Penrose BloodlinkMw?</span>
-      </div>
-    );
-  }
-  if (!user && publicDemo) return <div className="boot" role="alert">Public DEMO unavailable. Please reload.</div>;
-  if (!user && developmentMode) return <div className="boot" role="alert">Development workspace unavailable. Please restart the development server.</div>;
-  if (!user) return <Navigate to="/login" replace />;
-  return <AppLayout />;
-}
-
-function LoginRoute() {
-  const { loading, publicDemo, developmentMode } = useAuth();
-  if (loading) return <div className="boot"><div className="spinner" /><span>Loading Penrose BloodlinkMw?</span></div>;
-  return publicDemo || developmentMode ? <Navigate to="/" replace /> : <LoginPage />;
-}
-
 export function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
         <Suspense fallback={<RouteFallback />}>
           <Routes>
-            <Route path="/login" element={<LoginRoute />} />
+            <Route path="/login" element={<Navigate to="/" replace />} />
             <Route path="/mobile-connect" element={<MobileConnectPage />} />
-            <Route element={<RequireAuth />}>
+            <Route element={<AppLayout />}>
               <Route path="/" element={<DashboardPage />} />
               <Route path="/inventory" element={<BloodInventoryPage />} />
               <Route path="/requests" element={<DeliveryRequestsPage />} />

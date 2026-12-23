@@ -89,6 +89,15 @@ export function AppLayout() {
     try { return window.localStorage.getItem('bloodlink-theme') === 'dark' ? 'dark' : 'light'; }
     catch { return 'light'; }
   });
+  const activeUser = user ?? {
+    id: 0,
+    username: 'guest',
+    display_name: 'Guest',
+    role: 'admin',
+    role_label: 'Dashboard Access',
+    hospital_name: '',
+    initials: 'G',
+  };
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -214,7 +223,7 @@ export function AppLayout() {
             <button className="icon-btn hamburger" onClick={() => { if (flightFocus || window.matchMedia('(max-width: 760px)').matches) setDrawer(v=>!v); else setSidebarCollapsed(v => !v); }} aria-label={drawer ? 'Close menu' : flightFocus || compactSidebar ? 'Expand navigation' : 'Collapse navigation'} aria-expanded={flightFocus ? drawer : drawer || !compactSidebar} title="Toggle navigation"><Icon name="menu" size={20} /></button>
             <div>
               {!isDashboard && activeNav && <div className="page-context">{activeNav.label}</div>}
-              <h1 className="page-title">{isDashboard ? `Welcome, ${user.display_name}` : meta.title}</h1>
+              <h1 className="page-title">{isDashboard ? `Welcome, ${activeUser.display_name}` : meta.title}</h1>
               <div className="page-sub">{isDashboard ? 'MUST Teaching Hospital – Blood Logistics Control Center' : meta.sub}</div>
             </div>
           </div>
@@ -262,19 +271,19 @@ export function AppLayout() {
             </div>
             <div className="pop-wrap">
               <button className="profile-btn" onClick={() => { setProfileOpen((v) => !v); setBellOpen(false); }} aria-label="Account menu">
-                <span className="avatar">{user.initials}</span>
+                <span className="avatar">{activeUser.initials}</span>
                 <Icon name="chevronDown" size={15} />
               </button>
               {profileOpen && (
                 <div className="popover profile-pop">
-                  <div className="prof-name">{user.display_name}</div>
-                  <div className="prof-role">{user.role_label}</div>
-                  {user.hospital_name && <div className="prof-hosp">{user.hospital_name}</div>}
+                  <div className="prof-name">{activeUser.display_name}</div>
+                  <div className="prof-role">{activeUser.role_label}</div>
+                  {activeUser.hospital_name && <div className="prof-hosp">{activeUser.hospital_name}</div>}
                   <div className="prof-sep" />
                   <button className="prof-item" onClick={() => { setProfileOpen(false); navigate('/administration'); }}>
                     <Icon name="gear" size={16} /> Administration
                   </button>
-                  {!publicDemo && !developmentMode && <button className="prof-item danger" onClick={() => { logout(); navigate('/login'); }}>
+                  {user && !publicDemo && !developmentMode && <button className="prof-item danger" onClick={() => { logout(); navigate('/'); }}>
                     <Icon name="logout" size={16} /> Sign out
                   </button>}
                 </div>
