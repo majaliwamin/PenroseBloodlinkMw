@@ -294,10 +294,15 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       const c = p.camera;
       const aspect = width / height;
       const s=sim.getState();
-      const env=p.flightBound?p.environment:undefined;
+      const env=p.flightBound&&p.environment?{...p.environment,quality:p.environmentQuality??p.environment.quality}:undefined;
       const worldActive=Boolean(env?.enabled);
       let originX=s.xM,originZ=s.zM;
-      if(worldActive&&env){const frame=world.update(env,s.xM,s.zM,s.simTimeSec);originX=frame.originX;originZ=frame.originZ;}else world.deactivate();
+      if(worldActive&&env){
+        const frame=world.update(env,s.xM,s.zM,s.simTimeSec);originX=frame.originX;originZ=frame.originZ;
+        // Read-only flight telemetry drives visual grass downwash; no physics feedback.
+        let rpmSum=0;for(const motor of s.motors)rpmSum+=Math.abs(motor.rpm);
+        world.setRotorDownwash(s.xM,s.zM,s.altitudeM,clamp(rpmSum/(6*7000),0,1));
+      }else world.deactivate();
       const pose=flightPresentation(s.xM,s.zM,s.altitudeM);
       const ax=worldActive?(s.xM-originX)*unitsPerMeter:pose.x;
       const az=worldActive?(s.zM-originZ)*unitsPerMeter:pose.z;
@@ -602,7 +607,7 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       const s=sim.getState();
       const props=propsRef.current;
       const worldDriven=Boolean(props.flightBound&&props.environment?.enabled);
-      const visualState=[s.phase,s.armed,s.altitudeM,s.xM,s.zM,s.headingDeg,s.pitchDeg,s.rollDeg,s.batteryPct.toFixed(0),sim.navLights,sim.beaconEnabled,sim.flashHz,(s.simTimeSec*sim.flashHz)%1<.25&&s.armed&&sim.beaconEnabled,JSON.stringify(props.lighting??null),props.environment?`${props.environment.weatherId}|${props.environment.timeHours}|${props.environment.lat}|${props.environment.lng}|${props.environment.kind}`:''].join('|');
+      const visualState=[s.phase,s.armed,s.altitudeM,s.xM,s.zM,s.headingDeg,s.pitchDeg,s.rollDeg,s.batteryPct.toFixed(0),sim.navLights,sim.beaconEnabled,sim.flashHz,(s.simTimeSec*sim.flashHz)%1<.25&&s.armed&&sim.beaconEnabled,JSON.stringify(props.lighting??null),props.environment?`${props.environment.weatherId}|${props.environment.timeHours}|${props.environment.lat}|${props.environment.lng}|${props.environment.kind}|${props.environmentQuality??props.environment.quality??''}`:''].join('|');
       if(!dirty&&!serviceAnimating&&!s.motors.some(m=>m.rpm>0)&&visualState===lastVisualState&&!worldDriven&&!props.lighting?.night){if(previousActive){quality.reset();setMetrics(meter.idle());}previousActive=false;return;}
       const spinning=s.motors.some(m=>m.rpm>0);
       const parkedWorld=worldDriven&&!spinning&&s.phase==='OFF'&&!dirty&&!serviceAnimating&&!world.hasPendingChunks();

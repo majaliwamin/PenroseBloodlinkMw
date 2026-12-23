@@ -19,6 +19,10 @@ import { campusCoverage,campusPadLift } from './mustCampus';
 import type { GroundLights } from './groundLights';
 import { campusChunkMesh } from './mustCampusMeshes';
 import { ORIGIN_REBASE_M, localToGeo, type GeoPoint, type RegionKind } from './geo';
+import { qualityProfile, resolveEnvironmentQuality, type EnvironmentQuality, type EnvironmentQualityProfile, type ResolvedEnvironmentQuality } from './quality';
+import { createGroundTextures, type GroundTextures } from './groundTextures';
+import { GrassField } from './grass';
+import { campusVegetationChunk, createVegetationMaterials, regionalVegetationChunk, type VegetationChunk, type VegetationMaterials } from './vegetation';
 
 export const WORLD_CHUNK_RADIUS = 3;
 export const WORLD_LOD_FAR_DENSITY = 0.38;
@@ -32,6 +36,8 @@ export interface EnvironmentSettings {
   kind: RegionKind;
   weatherId: WeatherPresetId;
   timeHours: number;
+  /** Environment-only visual quality; never changes flight physics or landing surfaces. */
+  quality?: EnvironmentQuality;
 }
 
 export interface EnvironmentStats {
@@ -40,6 +46,8 @@ export interface EnvironmentStats {
   chunksBuilt: number;
   chunksDisposed: number;
   trees: number;
+  grassTufts: number;
+  quality: ResolvedEnvironmentQuality;
   buildings: number;
   lastChunkMs: number;
   originX: number;
@@ -66,6 +74,8 @@ interface ChunkRecord {
   trees: number;
   buildings: number;
   campusMesh?: THREE.Mesh;
+  vegetation?: VegetationChunk;
+  grass?: THREE.Mesh;
 }
 
 interface CloudField {
@@ -119,8 +129,12 @@ export class WorldEnvironment {
   private lastStatsAt = 0;
   private statsCallback: ((stats: EnvironmentStats) => void) | null = null;
 
-  private readonly terrainTexture: THREE.DataTexture;
   private readonly terrainMaterial: THREE.MeshStandardMaterial;
+  private groundTextures: GroundTextures;
+  private readonly vegetationMaterials: VegetationMaterials;
+  private readonly grassField: GrassField;
+  private quality: EnvironmentQualityProfile;
+  private resolvedQuality: ResolvedEnvironmentQuality;
 
   private readonly sky: THREE.Mesh;
   private readonly groundLights?: GroundLights;
@@ -149,8 +163,9 @@ export class WorldEnvironment {
   private readonly rainGeometry: THREE.BufferGeometry;
   private readonly rainMaterial: THREE.PointsMaterial;
   private readonly rainMeta: { x: number; y: number; z: number; speed: number }[] = [];
-  private readonly rainCount = 1200;
+  private readonly rainCount = 1800;
 
+  private readonly drone = { xM: 0, zM: 0, altitudeM: 0, strength: 0 };
   private readonly tempColor = new THREE.Color();
 
 
@@ -179,23 +194,23 @@ export class WorldEnvironment {
     this.group.visible = false;
     scene.add(this.group);
 
-    // Shared geometry (instanced meshes keep local coordinates within one chunk).
-
-    const detailSize=64;
-    const detailBytes=new Uint8Array(detailSize*detailSize*4);
-    for(let z=0;z<detailSize;z++)for(let x=0;x<detailSize;x++){
-      const i=(z*detailSize+x)*4;
-      const tint=Math.round(208+47*(.55*hash(x,z,89)+.45*hash(Math.floor(x/4),Math.floor(z/4),101)));
-      detailBytes[i]=detailBytes[i+1]=detailBytes[i+2]=tint;detailBytes[i+3]=255;
-    }
-    this.terrainTexture=new THREE.DataTexture(detailBytes,detailSize,detailSize,THREE.RGBAFormat);
-    this.terrainTexture.wrapS=this.terrainTexture.wrapT=THREE.RepeatWrapping;
-    this.terrainTexture.magFilter=THREE.LinearFilter;
-    this.terrainTexture.minFilter=THREE.LinearMipmapLinearFilter;
-    this.terrainTexture.generateMipmaps=true;
-    this.terrainTexture.anisotropy=4;
-    this.terrainTexture.needsUpdate=true;
-    this.terrainMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, map:this.terrainTexture, roughness: 0.96, metalness: 0 });
+    this.resolvedQuality = resolveEnvironmentQuality('Auto', {
+      coarsePointer: typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches,
+      smallViewport: typeof window !== 'undefined' && window.innerWidth < 820,
+    });
+    this.quality = qualityProfile(this.resolvedQuality);
+    this.groundTextures = createGroundTextures(this.quality.terrainTextureSize, this.quality.textureAnisotropy);
+    this.vegetationMaterials = createVegetationMaterials();
+    this.grassField = new GrassField();
+    this.terrainMaterial = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      map: this.groundTextures.map,
+      normalMap: this.groundTextures.normalMap,
+      roughnessMap: this.groundTextures.roughnessMap,
+      normalScale: new THREE.Vector2(0.72, 0.72),
+      roughness: 0.96,
+      metalness: 0,
+    });
 
     groundLights?.attach(this.terrainMaterial);
     // Daylight sky dome with a warm sun disc and horizon haze.
@@ -234,10 +249,15 @@ export class WorldEnvironment {
           float h = clamp(dir.y, 0.0, 1.0);
           float blend = pow(1.0 - h, 2.4);
           vec3 col = mix(topColor, horizonColor, blend);
+          float sunHeight = normalize(sunDirection).y;
+          float twilight = (1.0 - smoothstep(0.0, 0.32, abs(sunHeight))) * (1.0 - night);
+          vec3 hazeColor = mix(horizonColor, sunColor, twilight * 0.42);
+          col += hazeColor * pow(1.0 - h, 7.0) * 0.14;
           float sunDot = max(dot(dir, normalize(sunDirection)), 0.0);
           float disc = pow(sunDot, 900.0);
           float halo = pow(sunDot, 28.0) * 0.22;
-          col += sunColor * (disc * 1.6 + halo)*(1.0-night);
+          float aureole = pow(sunDot, 6.0) * (0.05 + twilight * 0.10);
+          col += sunColor * (disc * 1.6 + halo + aureole)*(1.0-night);
           if(night>0.0 && dir.y>0.0){
             vec2 uv=vec2(atan(dir.z,dir.x)/6.283185,asin(dir.y)/3.14159)*vec2(480.0,240.0);
             vec2 cell=floor(uv), offset=vec2(starHash(cell+9.0),starHash(cell+25.0))*.6+.2;
@@ -325,7 +345,7 @@ export class WorldEnvironment {
     this.cloudGroup.name = 'Clouds';
     this.cloudGroup.visible = false;
     this.scene.add(this.cloudGroup);
-    const count = 46;
+    const count = 64;
     for (let i = 0; i < count; i += 1) {
       const material = new THREE.SpriteMaterial({
         map: this.cloudTexture, transparent: true, depthWrite: false, fog: false, opacity: 0,
@@ -347,6 +367,14 @@ export class WorldEnvironment {
 
   setStatsCallback(callback: ((stats: EnvironmentStats) => void) | null): void {
     this.statsCallback = callback;
+  }
+
+  /** Read-only flight telemetry for visual-only grass downwash; never affects physics. */
+  setRotorDownwash(xM: number, zM: number, altitudeM: number, strength: number): void {
+    this.drone.xM = xM;
+    this.drone.zM = zM;
+    this.drone.altitudeM = altitudeM;
+    this.drone.strength = strength;
   }
 
   hasPendingChunks(): boolean { return this.queue.length>0; }
@@ -392,6 +420,22 @@ export class WorldEnvironment {
     this.group.visible = true;
     this.sky.visible = true;
 
+    const resolved = resolveEnvironmentQuality(settings.quality, {
+      coarsePointer: typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches,
+      smallViewport: typeof window !== 'undefined' && window.innerWidth < 820,
+    });
+    if (resolved !== this.resolvedQuality) {
+      this.resolvedQuality = resolved;
+      this.quality = qualityProfile(resolved);
+      this.groundTextures.dispose();
+      this.groundTextures = createGroundTextures(this.quality.terrainTextureSize, this.quality.textureAnisotropy);
+      this.terrainMaterial.map = this.groundTextures.map;
+      this.terrainMaterial.normalMap = this.groundTextures.normalMap;
+      this.terrainMaterial.roughnessMap = this.groundTextures.roughnessMap;
+      this.terrainMaterial.needsUpdate = true;
+      this.clearChunks();
+    }
+
     const key = this.profileKeyFor(settings);
     if (key !== this.profileKey) {
       this.profileKey = key;
@@ -416,14 +460,17 @@ export class WorldEnvironment {
       this.chunkCenter = center;
       const wanted = new Set<string>();
       this.queue = [];
-      for (let dz = -WORLD_CHUNK_RADIUS; dz <= WORLD_CHUNK_RADIUS; dz += 1) {
-        for (let dx = -WORLD_CHUNK_RADIUS; dx <= WORLD_CHUNK_RADIUS; dx += 1) {
-          if (Math.hypot(dx, dz) > WORLD_CHUNK_RADIUS + 0.25) continue;
+      const radius = this.quality.chunkRadius;
+      for (let dz = -radius; dz <= radius; dz += 1) {
+        for (let dx = -radius; dx <= radius; dx += 1) {
+          if (Math.hypot(dx, dz) > radius + 0.25) continue;
           const cx = pCx + dx, cz = pCz + dz;
           const chunkKey = `${cx},${cz}`;
           wanted.add(chunkKey);
           if (!this.chunks.has(chunkKey)) {
-            const distance = Math.hypot((cx + 0.5) * CHUNK_SIZE_M - xM, (cz + 0.5) * CHUNK_SIZE_M - zM);
+            const nearX = Math.max(cx * CHUNK_SIZE_M, Math.min(xM, (cx + 1) * CHUNK_SIZE_M));
+            const nearZ = Math.max(cz * CHUNK_SIZE_M, Math.min(zM, (cz + 1) * CHUNK_SIZE_M));
+            const distance = Math.hypot(nearX - xM, nearZ - zM);
             this.queue.push({ cx, cz, distance });
           }
         }
@@ -444,7 +491,7 @@ export class WorldEnvironment {
       const item = this.queue.shift()!;
       const chunkKey = `${item.cx},${item.cz}`;
       if (this.chunks.has(chunkKey)) continue;
-      const record = this.buildChunk(item.cx, item.cz, Math.hypot(item.cx - pCx, item.cz - pCz));
+      const record = this.buildChunk(item.cx, item.cz, item.distance);
       this.chunks.set(chunkKey, record);
       this.chunksBuilt += 1;
       builtThisFrame += 1;
@@ -496,6 +543,11 @@ export class WorldEnvironment {
 
     this.updateClouds(weather, palette, xM, zM, originX, originZ, simTimeSec);
     this.updateRain(weather, xM, zM, originX, originZ, simTimeSec);
+    this.grassField.update(
+      weather, simTimeSec,
+      this.drone.xM, this.drone.zM, this.drone.altitudeM, this.drone.strength,
+      daylightFactor(settings.timeHours),
+    );
 
     const groundM = this.groundHeightM(xM, zM);
     const now = performance.now();
@@ -507,6 +559,8 @@ export class WorldEnvironment {
         chunksBuilt: this.chunksBuilt,
         chunksDisposed: this.chunksDisposed,
         trees: this.countTrees(),
+        grassTufts: this.countGrassTufts(),
+        quality: this.resolvedQuality,
         buildings: this.countBuildings(),
         lastChunkMs: Math.round(this.lastChunkMs * 10) / 10,
         originX,
@@ -536,6 +590,12 @@ export class WorldEnvironment {
     return total;
   }
 
+  private countGrassTufts(): number {
+    let total = 0;
+    for (const record of this.chunks.values()) total += record.grass?.geometry.instanceCount ?? 0;
+    return total;
+  }
+
   private countBuildings(): number {
     let total = 0;
     for (const record of this.chunks.values()) total += record.buildings;
@@ -552,7 +612,7 @@ export class WorldEnvironment {
     simTimeSec: number,
   ): void {
     const cover = Math.max(0, Math.min(1, weather.cloudCover));
-    const visibleCount = Math.ceil(cover * this.clouds.length * 1.1);
+    const visibleCount = Math.min(this.quality.cloudCount, Math.ceil(cover * this.clouds.length * 1.1));
     this.cloudGroup.visible = visibleCount > 0;
     const windRad = weather.effectiveWindDirDeg * Math.PI / 180;
     const windX = Math.sin(windRad) * weather.effectiveWindMS;
@@ -608,7 +668,7 @@ export class WorldEnvironment {
     const windX = Math.sin(windRad) * weather.effectiveWindMS * 0.35;
     const windZ = -Math.cos(windRad) * weather.effectiveWindMS * 0.35;
     const amount = Math.max(0, Math.min(1, weather.rain));
-    const shown = Math.floor(this.rainCount * Math.min(1, 0.35 + amount * 0.65));
+    const shown = Math.min(this.quality.rainCount, Math.floor(this.rainCount * Math.min(1, 0.35 + amount * 0.65)));
     for (let i = 0; i < this.rainCount; i += 1) {
       const meta = this.rainMeta[i];
       if (i >= shown) {
@@ -628,7 +688,7 @@ export class WorldEnvironment {
     this.rainMaterial.opacity = 0.35 + amount * 0.35;
   }
 
-  private buildChunk(cx: number, cz: number, _lodDistance: number): ChunkRecord {
+  private buildChunk(cx: number, cz: number, distanceM: number): ChunkRecord {
     const started = performance.now();
     const profile = this.profile!;
     const startX = cx * CHUNK_SIZE_M;
@@ -697,20 +757,34 @@ export class WorldEnvironment {
       group.add(water);
     }
 
-    // No procedural trees or houses: retain mapped campus geometry only.
     group.position.set(startX - this.origin.x, 0, startZ - this.origin.z);
     this.group.add(group);
+    const campus = profile.campus ? campusChunkMesh(profile, startX, startZ) : null;
+    if (campus?.mesh) {
+      this.groundLights?.attach(campus.mesh.material as THREE.MeshStandardMaterial);
+      group.add(campus.mesh);
+    }
+    const vegetation = profile.campus
+      ? campusVegetationChunk(profile, startX, startZ, this.quality, this.vegetationMaterials)
+      : regionalVegetationChunk(profile, startX, startZ, this.quality, this.vegetationMaterials);
+    if (vegetation.bark) group.add(vegetation.bark);
+    if (vegetation.foliage) group.add(vegetation.foliage);
+    const grass = this.grassField.buildChunk(
+      profile, startX, startZ, this.quality,
+      distanceM <= this.quality.grassRangeM,
+    );
+    if (grass) group.add(grass);
     this.lastChunkMs = performance.now() - started;
-    const campus=profile.campus?campusChunkMesh(profile,startX,startZ):null;
-    if(campus?.mesh){this.groundLights?.attach(campus.mesh.material as THREE.MeshStandardMaterial);group.add(campus.mesh);}
     return {
-      campusMesh:campus?.mesh??undefined,
+      campusMesh: campus?.mesh ?? undefined,
+      vegetation,
+      grass: grass ?? undefined,
       key: `${cx},${cz}`,
       cx,
       cz,
       group,
       terrain,
-      trees: 0,
+      trees: vegetation.trees,
       buildings: campus?.buildings ?? 0,
     };
   }
@@ -718,7 +792,9 @@ export class WorldEnvironment {
   private disposeChunk(record: ChunkRecord): void {
     this.group.remove(record.group);
     record.terrain.geometry.dispose();
-    if(record.campusMesh){record.campusMesh.geometry.dispose();(record.campusMesh.material as THREE.Material).dispose();}
+    if (record.campusMesh) { record.campusMesh.geometry.dispose(); (record.campusMesh.material as THREE.Material).dispose(); }
+    record.vegetation?.dispose();
+    record.grass?.geometry.dispose();
     record.group.clear();
   }
 
@@ -743,7 +819,10 @@ export class WorldEnvironment {
     this.waterGeometry.dispose();
     this.waterMaterial.dispose();
     this.terrainMaterial.dispose();
-    this.terrainTexture.dispose();
+    this.groundTextures.dispose();
+    this.vegetationMaterials.bark.dispose();
+    this.vegetationMaterials.foliage.dispose();
+    this.grassField.dispose();
     this.cloudTexture.dispose();
     for (const sprite of this.clouds) {
       (sprite.material as THREE.SpriteMaterial).dispose();

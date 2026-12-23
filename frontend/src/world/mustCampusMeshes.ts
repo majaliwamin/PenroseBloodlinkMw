@@ -16,7 +16,10 @@ export function campusChunkMesh(profile:RegionProfile,startX:number,startZ:numbe
   // Width and paving are estimates when source tags do not specify them.
   for(const road of CAMPUS_ROADS){
     if(road.maxX<startX-10||road.minX>endX+10||road.maxZ<startZ-10||road.minZ>endZ+10)continue;
-    const shade=/path|footway|track|steps/.test(road.kind)||/dirt|earth|gravel|unpaved/.test(road.surface)?'#af9473':'#676b69';
+    const unpaved=/path|footway|track|steps/.test(road.kind)||/dirt|earth|gravel|unpaved/.test(road.surface);
+    const shade=unpaved?'#af9473':'#676b69';
+    const shoulder=unpaved?'#9b8469':'#87877d';
+    const paved=!unpaved&&road.width>=3.6;
     for(let i=1;i<road.points.length;i++){
       const a=road.points[i-1],b=road.points[i],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
       if(len<.01)continue;
@@ -24,8 +27,21 @@ export function campusChunkMesh(profile:RegionProfile,startX:number,startZ:numbe
       for(let j=0;j<segments;j++){
         const t=j/segments,u=(j+1)/segments,x=a[0]+dx*t,z=a[1]+dz*t,xx=a[0]+dx*u,zz=a[1]+dz*u;
         if(!owns((x+xx)/2,(z+zz)/2))continue;
-        const drape=(x:number,z:number):P=>[x,ground(x,z)+.2,z];
+        const drape=(x:number,z:number,lift=.2):P=>[x,ground(x,z)+lift,z];
+        // Visual-only shoulder wear and paving detail; alignment and elevation stay fixed.
+        quad(drape(x+nx*1.08,z+nz*1.08,.19),drape(xx+nx*1.08,zz+nz*1.08,.19),drape(xx+nx,zz+nz,.195),drape(x+nx,z+nz,.195),shoulder);
+        quad(drape(x-nx,z-nz,.195),drape(xx-nx,zz-nz,.195),drape(xx-nx*1.08,zz-nz*1.08,.19),drape(x-nx*1.08,z-nz*1.08,.19),shoulder);
         quad(drape(x+nx,z+nz),drape(xx+nx,zz+nz),drape(xx-nx,zz-nz),drape(x-nx,z-nz),shade);
+        if(paved){
+          const edge=Math.min(.2,.24/road.width);
+          quad(drape(x+nx*.92,z+nz*.92,.213),drape(xx+nx*.92,zz+nz*.92,.213),drape(xx+nx*(.92-edge),zz+nz*(.92-edge),.213),drape(x+nx*(.92-edge),z+nz*(.92-edge),.213),'#c8c6b8');
+          quad(drape(x-nx*(.92-edge),z-nz*(.92-edge),.213),drape(xx-nx*(.92-edge),zz-nz*(.92-edge),.213),drape(xx-nx*.92,zz-nz*.92,.213),drape(x-nx*.92,z-nz*.92,.213),'#c8c6b8');
+          // Dashed centreline on wider campus roads.
+          if(road.width>=5.2&&j%3!==2){
+            const w=.09;
+            quad(drape(x+nx*w/road.width,z+nz*w/road.width,.214),drape(xx+nx*w/road.width,zz+nz*w/road.width,.214),drape(xx-nx*w/road.width,zz-nz*w/road.width,.214),drape(x-nx*w/road.width,z-nz*w/road.width,.214),'#dfdac6');
+          }
+        }
       }
     }
   }
@@ -103,52 +119,8 @@ export function campusChunkMesh(profile:RegionProfile,startX:number,startZ:numbe
     }
     buildings++;
   }
-  // Reference-inspired broadleaf landscaping, not surveyed tree locations.
-  // All geometry is batched into the chunk: no per-leaf draw calls.
-  for(let z=Math.max(-110,Math.ceil(startZ/15)*15);z<Math.min(endZ,125);z+=15){
-    for(let x=Math.max(-75,Math.ceil(startX/15)*15);x<Math.min(endX,180);x+=15){
-      if(!owns(x,z)||!campusClearOfStructures(x,z,4)||segmentDistance(x,z,[0,0],[MUST_ARRIVAL.x,MUST_ARRIVAL.z])<10)continue;
-      const seed=Math.abs(Math.sin(x*17.13+z*3.57)*43758.54)%1;
-      if(seed>.42)continue;
-      let state=(Math.floor(seed*2147483647)+1)>>>0;
-      const rand=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;};
-      const y=ground(x,z),h=4.2+rand()*3.8,r=1.35+rand()*1.05;
-      const bark=['#594632','#72563d','#80664a','#493c30'];
-      const greens=['#294c25','#365d2c','#47743a','#567f3c','#658d43','#3d6731'];
-      const tube=(a:P,b:P,ra:number,rb:number,n=8)=>{
-        const axis=new THREE.Vector3(b[0]-a[0],b[1]-a[1],b[2]-a[2]).normalize();
-        const u=new THREE.Vector3().crossVectors(axis,Math.abs(axis.y)>.9?new THREE.Vector3(1,0,0):new THREE.Vector3(0,1,0)).normalize();
-        const v=new THREE.Vector3().crossVectors(axis,u);
-        const at=(p:P,rad:number,t:number):P=>[p[0]+rad*(u.x*Math.cos(t)+v.x*Math.sin(t)),p[1]+rad*(u.y*Math.cos(t)+v.y*Math.sin(t)),p[2]+rad*(u.z*Math.cos(t)+v.z*Math.sin(t))];
-        for(let i=0;i<n;i++){const t=i*2*Math.PI/n,q=(i+1)*2*Math.PI/n;quad(at(a,ra,t),at(a,ra,q),at(b,rb,q),at(b,rb,t),bark[i%bark.length]);}
-      };
-      const trunk:P=[x,y+h*.55,z];
-      tube([x,y-.08,z],[x+.09,y+h*.24,z-.06],.19,.13,10);
-      tube([x+.09,y+h*.24,z-.06],trunk,.13,.075,10);
-      const crown=(c:P,rx:number,ry:number,rz:number)=>{
-        const rings:P[][]=[];
-        for(let j=0;j<=6;j++){
-          const phi=Math.PI*j/6,row:P[]=[];
-          for(let i=0;i<10;i++){const t=i*Math.PI/5,k=.82+rand()*.36;row.push([c[0]+Math.sin(phi)*Math.cos(t)*rx*k,c[1]+Math.cos(phi)*ry*k,c[2]+Math.sin(phi)*Math.sin(t)*rz*k]);}
-          rings.push(row);
-        }
-        for(let j=0;j<6;j++)for(let i=0;i<10;i++){const q=(i+1)%10;quad(rings[j][i],rings[j+1][i],rings[j+1][q],rings[j][q],greens[Math.min(5,Math.floor(rand()*4)+(j<3?2:0))]);}
-      };
-      const phase=rand()*Math.PI*2;
-      for(let b=0;b<7;b++){
-        const t=phase+b*2*Math.PI/7+(rand()-.5)*.45,reach=r*(.52+rand()*.38);
-        const fork:P=[x+Math.cos(t)*reach*.48,y+h*(.57+rand()*.12),z+Math.sin(t)*reach*.48];
-        const tip:P=[x+Math.cos(t)*reach,y+h*(.69+rand()*.12),z+Math.sin(t)*reach];
-        tube(trunk,fork,.075,.04,6);tube(fork,tip,.04,.015,5);
-        crown(tip,r*.48,h*.19,r*.48);
-        for(let k=0;k<3;k++){
-          const a=t+(k-1)*.85,leaf:P=[tip[0]+Math.cos(a)*r*.34,tip[1]+(rand()-.35)*h*.17,tip[2]+Math.sin(a)*r*.34];
-          tube(tip,leaf,.018,.006,4);crown(leaf,r*(.24+rand()*.12),h*.105,r*.31);
-        }
-      }
-      crown([x,y+h*.86,z],r*.63,h*.18,r*.59);
-    }
-  }
+  // Broadleaf landscaping is generated separately by vegetation.ts so tree
+  // density and crown detail follow the environment quality profile.
   // Simulated training pads, distinct from the real map: rings and cross markings.
   for(const pad of [{x:0,z:0},MUST_ARRIVAL]){
     if(!owns(pad.x,pad.z))continue;
@@ -157,6 +129,9 @@ export function campusChunkMesh(profile:RegionProfile,startX:number,startZ:numbe
     for(let i=0;i<48;i++){const a=i*Math.PI/24,b=(i+1)*Math.PI/24;
       tri(center,radial(MUST_PAD_RADIUS,a),radial(MUST_PAD_RADIUS,b),'#364b50');
       quad(radial(4.8,a,MUST_PAD_RING_LIFT_M),radial(5.25,a,MUST_PAD_RING_LIFT_M),radial(5.25,b,MUST_PAD_RING_LIFT_M),radial(4.8,b,MUST_PAD_RING_LIFT_M),'#f2e6b8');
+      // Weathered concrete expansion joints and inner apron band (visual only).
+      quad(radial(3.55,a,MUST_PAD_RING_LIFT_M),radial(3.62,a,MUST_PAD_RING_LIFT_M),radial(3.62,b,MUST_PAD_RING_LIFT_M),radial(3.55,b,MUST_PAD_RING_LIFT_M),'#40575b');
+      if(i%6===0)quad(radial(3.6,a,MUST_PAD_RING_LIFT_M),radial(4.75,a,MUST_PAD_RING_LIFT_M),radial(4.75,a+.014,MUST_PAD_RING_LIFT_M),radial(3.6,a+.014,MUST_PAD_RING_LIFT_M),'#41585c');
     }
     const mark=(x:number,z:number):P=>[pad.x+x,ground(pad.x+x,pad.z+z)+MUST_PAD_MARK_LIFT_M,pad.z+z];
     for(const [x1,z1,x2,z2] of [[-1.7,-2,-1.1,2],[1.1,-2,1.7,2],[-1.1,-.3,1.1,.3]])quad(mark(x1,z1),mark(x2,z1),mark(x2,z2),mark(x1,z2),'#fff9e9');
