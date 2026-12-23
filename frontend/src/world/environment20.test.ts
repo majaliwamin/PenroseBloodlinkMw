@@ -119,7 +119,10 @@ describe('advanced vegetation and hybrid grass', () => {
   it('builds regional trees only on suitable land cover and generates wind/downwash grass', () => {
     const profile = createRegionProfile({ id: 'highland', lat: -15.7861, lng: 35.0058, kind: 'highlands' });
     const mats = createVegetationMaterials();
-    const veg = regionalVegetationChunk(profile, 0, -2048, ENVIRONMENT_QUALITY_PROFILES.High, mats);
+    const unsuitable = regionalVegetationChunk(profile, 0, -2048, ENVIRONMENT_QUALITY_PROFILES.High, mats);
+    expect(unsuitable.trees).toBe(0);
+    unsuitable.dispose();
+    const veg = regionalVegetationChunk(profile, 0, -1024, ENVIRONMENT_QUALITY_PROFILES.High, mats);
     expect(veg.trees).toBeGreaterThan(0);
     expect(veg.foliage?.geometry.getAttribute('color')).toBeTruthy();
     veg.dispose(); mats.bark.dispose(); mats.foliage.dispose();

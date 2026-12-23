@@ -592,7 +592,10 @@ export class WorldEnvironment {
 
   private countGrassTufts(): number {
     let total = 0;
-    for (const record of this.chunks.values()) total += record.grass?.geometry.instanceCount ?? 0;
+    for (const record of this.chunks.values()) {
+      const geometry = record.grass?.geometry;
+      if (geometry instanceof THREE.InstancedBufferGeometry) total += geometry.instanceCount;
+    }
     return total;
   }
 
