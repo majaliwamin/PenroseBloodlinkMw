@@ -352,12 +352,12 @@ export function buildDrone(): DroneHandle {
     const decal = canvasTexture(2048, 640, (ctx) => {
       ctx.scale(2,2);
       ctx.fillStyle = '#ffffff'; ctx.fillRect(0,0,1024,320);
-      ctx.fillStyle = '#142333'; ctx.font = '900 132px Arial, sans-serif';
-      ctx.fillText('PENROSE', 28, 132, 968);
-      ctx.font = '900 112px Arial, sans-serif';
-      ctx.fillText('BloodlinkMw', 28, 246, 968);
-      ctx.font = '700 46px Arial, sans-serif';
-      ctx.fillText('MEDICAL LOGISTICS UAV · SIM', 28, 305, 968);
+      ctx.fillStyle = '#142333'; ctx.font = '900 124px Arial, sans-serif';
+      ctx.fillText('PENROSE', 28, 122, 968);
+      ctx.font = '900 104px Arial, sans-serif';
+      ctx.fillText('BloodlinkMw', 28, 230, 968);
+      ctx.font = '700 58px Arial, sans-serif';
+      ctx.fillText('MEDICAL LOGISTICS UAV · SIM', 28, 306, 968);
     });
     const decalMesh = add(g, 'frame', new THREE.PlaneGeometry(0.62, 0.195), decalMaterial(decal.tex), 0, 0.665, BODY_A * BODY_Z + 0.052, undefined, 'frame-decal');
     decalMesh.castShadow = false;
@@ -977,11 +977,11 @@ export function buildDrone(): DroneHandle {
         ctx.clearRect(0, 0, 1024, 184);
         // White text on the dark blue C1 band, near-black text on the light orange C2 band.
         ctx.fillStyle = code === 'C1' ? '#ffffff' : '#1a1206';
-        ctx.font = '900 116px Arial, sans-serif';
-        ctx.fillText(code === 'C1' ? 'C1 · RED CELLS' : 'C2 · PLATELETS', 32, 116, 960);
-        ctx.font = '700 48px system-ui, sans-serif';
+        ctx.font = '900 112px Arial, sans-serif';
+        ctx.fillText(code === 'C1' ? 'C1 · RED CELLS' : 'C2 · PLATELETS', 32, 108, 960);
+        ctx.font = '700 64px system-ui, sans-serif';
         ctx.fillStyle = code === 'C1' ? '#e3ebf5' : '#2a1c08';
-        ctx.fillText(code === 'C1' ? '2–10 °C · INSULATED' : '20–24 °C · AGITATED', 36, 168);
+        ctx.fillText(code === 'C1' ? '2–10 °C · INSULATED' : '20–24 °C · AGITATED', 36, 170, 956);
       });
       const bandMesh = add(drawer, 'carrier', new THREE.PlaneGeometry(0.6, 0.105), decalMaterial(label.tex), x, CARRIER_Y + 0.21, 0.765, undefined, `carrier-drawer-${code}-label`);
       bandMesh.castShadow = false;
