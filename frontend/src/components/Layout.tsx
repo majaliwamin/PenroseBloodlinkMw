@@ -90,11 +90,13 @@ export function AppLayout() {
     catch { return 'light'; }
   });
   const activeUser = user ?? {
-    id: 0,
+    id: 'guest',
     username: 'guest',
     display_name: 'Guest',
+    title: 'Dashboard Access',
     role: 'admin',
     role_label: 'Dashboard Access',
+    hospital_id: null,
     hospital_name: '',
     initials: 'G',
   };
@@ -143,12 +145,11 @@ export function AppLayout() {
     return () => document.removeEventListener('mousedown', onClick);
   }, []);
 
-  if (!user) return null;
   const isDashboard = location.pathname === '/';
   const flightFocus = location.pathname === '/virtual-flight';
   const compactSidebar = sidebarCollapsed && !flightFocus;
   const meta = PAGE_META[location.pathname] ?? { title: 'Penrose BloodlinkMw', sub: 'Intelligent Medical Aerial Logistics' };
-  const visibleNav = NAV_ITEMS.filter((n) => hasRole(user, n.roles));
+  const visibleNav = NAV_ITEMS.filter((n) => hasRole(activeUser, n.roles));
   const navGroups = [
     { title: 'Overview', items: visibleNav.filter(n => n.to === '/') },
     { title: 'Blood operations', items: visibleNav.filter(n => ['/inventory', '/requests', '/hospitals'].includes(n.to)) },
