@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMPUS_BUILDINGS, CAMPUS_ROADS, MUST_CLINIC, MUST_ARRIVAL, MUST_PAD_RADIUS,MUST_PAD_LIFT_M,MUST_PAD_RING_LIFT_M,MUST_PAD_MARK_LIFT_M, campusClearOfStructures, segmentDistance } from './mustCampus';
+import { CAMPUS_BUILDINGS, CAMPUS_ROADS, MUST_CLINIC, MUST_ARRIVAL, MUST_PAD_HALF_X, MUST_PAD_HALF_Z, MUST_PAD_BORDER_M, MUST_PAD_LIFT_M,MUST_PAD_RING_LIFT_M,MUST_PAD_MARK_LIFT_M, campusClearOfStructures, segmentDistance } from './mustCampus';
 import { CHUNK_SIZE_M, terrainHeightAt, type RegionProfile } from './terrain';
 
 type P = [number,number,number];
@@ -121,20 +121,54 @@ export function campusChunkMesh(profile:RegionProfile,startX:number,startZ:numbe
   }
   // Broadleaf landscaping is generated separately by vegetation.ts so tree
   // density and crown detail follow the environment quality profile.
-  // Simulated training pads, distinct from the real map: rings and cross markings.
+  // MUST landing zone: campus plaza pad from the supplied campus design, batched into
+  // this existing chunk mesh. Center and deck elevations stay compatible with flight/landing.
   for(const pad of [{x:0,z:0},MUST_ARRIVAL]){
     if(!owns(pad.x,pad.z))continue;
-    const center:P=[pad.x,ground(pad.x,pad.z)+MUST_PAD_LIFT_M,pad.z];
-    const radial=(r:number,a:number,lift=MUST_PAD_LIFT_M):P=>{const x=pad.x+r*Math.cos(a),z=pad.z+r*Math.sin(a);return [x,ground(x,z)+lift,z];};
-    for(let i=0;i<48;i++){const a=i*Math.PI/24,b=(i+1)*Math.PI/24;
-      tri(center,radial(MUST_PAD_RADIUS,a),radial(MUST_PAD_RADIUS,b),'#364b50');
-      quad(radial(4.8,a,MUST_PAD_RING_LIFT_M),radial(5.25,a,MUST_PAD_RING_LIFT_M),radial(5.25,b,MUST_PAD_RING_LIFT_M),radial(4.8,b,MUST_PAD_RING_LIFT_M),'#f2e6b8');
-      // Weathered concrete expansion joints and inner apron band (visual only).
-      quad(radial(3.55,a,MUST_PAD_RING_LIFT_M),radial(3.62,a,MUST_PAD_RING_LIFT_M),radial(3.62,b,MUST_PAD_RING_LIFT_M),radial(3.55,b,MUST_PAD_RING_LIFT_M),'#40575b');
-      if(i%6===0)quad(radial(3.6,a,MUST_PAD_RING_LIFT_M),radial(4.75,a,MUST_PAD_RING_LIFT_M),radial(4.75,a+.014,MUST_PAD_RING_LIFT_M),radial(3.6,a+.014,MUST_PAD_RING_LIFT_M),'#41585c');
+    const hx=MUST_PAD_HALF_X,hz=MUST_PAD_HALF_Z,b=MUST_PAD_BORDER_M,kerb=.7;
+    const p=(x:number,z:number,lift=MUST_PAD_LIFT_M):P=>[pad.x+x,ground(pad.x+x,pad.z+z)+lift,pad.z+z];
+    const fill=(x1:number,z1:number,x2:number,z2:number,lift:number,shade:string)=>quad(p(x1,z1,lift),p(x2,z1,lift),p(x2,z2,lift),p(x1,z2,lift),shade);
+    // Small grey concrete plaza tiles (palette from the supplied campus plaza).
+    const tile=['#bbb8b2','#c2bfb9','#b5b2ad','#c6c2bb'];
+    const tx=8,tz=6,ix0=-hx+b,ix1=hx-b,iz0=-hz+b,iz1=hz-b;
+    for(let ix=0;ix<tx;ix++)for(let iz=0;iz<tz;iz++){
+      const x0=ix0+ix*(ix1-ix0)/tx,x1=ix0+(ix+1)*(ix1-ix0)/tx;
+      const z0=iz0+iz*(iz1-iz0)/tz,z1=iz0+(iz+1)*(iz1-iz0)/tz;
+      fill(x0,z0,x1,z1,MUST_PAD_LIFT_M,tile[(ix*3+iz*5)%4]);
     }
+    // Brick panel borders and grey kerb cap around the plaza.
+    const brick=['#8f5a52','#a4594f','#96514a','#ad6a5e'];
+    const brickStrip=(x1:number,z1:number,x2:number,z2:number,segments:number,offset:number)=>{
+      for(let i=0;i<segments;i++){
+        const t0=i/segments,t1=(i+1)/segments;
+        fill(x1+(x2-x1)*t0,z1+(z2-z1)*t0,x1+(x2-x1)*t1,z1+(z2-z1)*t1,MUST_PAD_RING_LIFT_M,brick[(i+offset)%4]);
+      }
+    };
+    fill(-hx,-hz,hx,-hz+kerb,MUST_PAD_RING_LIFT_M,'#8e8a84');
+    fill(-hx,hz-kerb,hx,hz,MUST_PAD_RING_LIFT_M,'#8e8a84');
+    fill(-hx,-hz,-hx+kerb,hz,MUST_PAD_RING_LIFT_M,'#8e8a84');
+    fill(hx-kerb,-hz,hx,hz,MUST_PAD_RING_LIFT_M,'#8e8a84');
+    brickStrip(ix0,-hz+kerb,ix1,-hz+b,8,0);
+    brickStrip(ix0,hz-b,ix1,hz-kerb,8,2);
+    brickStrip(-hx+kerb,iz0,-hx+b,iz1,6,1);
+    brickStrip(hx-b,iz0,hx-kerb,iz1,6,3);
+    // Corner paver panels.
+    for(const [cx,cz] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
+      const x0=cx<0?-hx:hx-b,z0=cz<0?-hz:hz-b;
+      fill(x0,z0,x0+b,z0+b,MUST_PAD_RING_LIFT_M,'#706e6c');
+      fill(x0+.2,z0+.2,x0+b-.2,z0+b-.2,MUST_PAD_RING_LIFT_M,'#d9d5ce');
+    }
+    // Low white kerb walls around the plaza.
+    const kerbH=.25;
+    const wall=(x1:number,z1:number,x2:number,z2:number,shade='#eee9e2')=>{
+      quad([pad.x+x1,ground(pad.x+x1,pad.z+z1)+MUST_PAD_LIFT_M,pad.z+z1],[pad.x+x2,ground(pad.x+x2,pad.z+z2)+MUST_PAD_LIFT_M,pad.z+z2],[pad.x+x2,ground(pad.x+x2,pad.z+z2)+MUST_PAD_LIFT_M+kerbH,pad.z+z2],[pad.x+x1,ground(pad.x+x1,pad.z+z1)+MUST_PAD_LIFT_M+kerbH,pad.z+z1],shade);
+      quad([pad.x+x1,ground(pad.x+x1,pad.z+z1)+MUST_PAD_LIFT_M+kerbH,pad.z+z1],[pad.x+x2,ground(pad.x+x2,pad.z+z2)+MUST_PAD_LIFT_M+kerbH,pad.z+z2],[pad.x+x2,ground(pad.x+x2,pad.z+z2)+MUST_PAD_RING_LIFT_M,pad.z+z2],[pad.x+x1,ground(pad.x+x1,pad.z+z1)+MUST_PAD_RING_LIFT_M,pad.z+z1],'#f4efe8');
+    };
+    wall(-hx,-hz,hx,-hz); wall(hx,-hz,hx,hz); wall(hx,hz,-hx,hz); wall(-hx,hz,-hx,-hz);
+    // Central H landing mark and approach edge lines.
     const mark=(x:number,z:number):P=>[pad.x+x,ground(pad.x+x,pad.z+z)+MUST_PAD_MARK_LIFT_M,pad.z+z];
-    for(const [x1,z1,x2,z2] of [[-1.7,-2,-1.1,2],[1.1,-2,1.7,2],[-1.1,-.3,1.1,.3]])quad(mark(x1,z1),mark(x2,z1),mark(x2,z2),mark(x1,z2),'#fff9e9');
+    for(const [x1,z1,x2,z2] of [[-1.7,-2.2,-1.1,2.2],[1.1,-2.2,1.7,2.2],[-1.1,-.35,1.1,.35]]) quad(mark(x1,z1),mark(x2,z1),mark(x2,z2),mark(x1,z2),'#f5f1e6');
+    for(const s of [-1,1]) quad(mark(-2.8,s*2.8),mark(2.8,s*2.8),mark(2.8,s*2.95),mark(-2.8,s*2.95),'#d9d2bf');
   }
   if(!vertices.length)return {mesh:null,buildings};
   const geometry=new THREE.BufferGeometry();

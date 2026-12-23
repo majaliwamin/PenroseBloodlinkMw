@@ -4,7 +4,7 @@ import {buildDrone} from './drone3d';
 import {landedRootY,flightPresentation} from './flightPresentation';
 import {evaluateAviationLights,DEFAULT_AVIATION_LIGHT_SETTINGS} from '../world/aviationLights';
 
-import {campusPadLift,MUST_ARRIVAL,MUST_PAD_LIFT_M,MUST_PAD_MARK_LIFT_M} from '../world/mustCampus';
+import {campusPadLift,isOnCampusPad,MUST_ARRIVAL,MUST_PAD_HALF_X,MUST_PAD_HALF_Z,MUST_PAD_LIFT_M,MUST_PAD_RING_LIFT_M,MUST_PAD_MARK_LIFT_M} from '../world/mustCampus';
 
 describe('landing contact and synchronized navigation flashes',()=>{
  it('uses the raised launch and arrival pad surface instead of the terrain',()=>{
@@ -12,6 +12,16 @@ describe('landing contact and synchronized navigation flashes',()=>{
    expect(campusPadLift(MUST_ARRIVAL.x,MUST_ARRIVAL.z)).toBe(MUST_PAD_LIFT_M);
    expect(campusPadLift(0,0,true)).toBe(MUST_PAD_MARK_LIFT_M);
    expect(campusPadLift(-20,0)).toBe(0);
+ });
+ it('replaces the circular pad with the rectangular campus plaza over the existing centres',()=>{
+   for(const pad of [{x:0,z:0},MUST_ARRIVAL]){
+     expect(isOnCampusPad(pad.x+MUST_PAD_HALF_X,pad.z+MUST_PAD_HALF_Z,pad)).toBe(true);
+     expect(campusPadLift(pad.x+MUST_PAD_HALF_X,pad.z+MUST_PAD_HALF_Z)).toBe(MUST_PAD_LIFT_M);
+     expect(campusPadLift(pad.x+MUST_PAD_HALF_X+.1,pad.z)).toBe(0);
+     expect(campusPadLift(pad.x,pad.z+MUST_PAD_HALF_Z+.1)).toBe(0);
+     expect(campusPadLift(pad.x+MUST_PAD_HALF_X-.2,pad.z,true)).toBe(MUST_PAD_RING_LIFT_M);
+     expect(campusPadLift(pad.x+1.4,pad.z,true)).toBe(MUST_PAD_MARK_LIFT_M);
+   }
  });
  it('seats the actual landing geometry on the floor at zero AGL and retains height on ascent',()=>{
    const h=buildDrone(); h.root.updateMatrixWorld(true);

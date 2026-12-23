@@ -10,18 +10,29 @@ export const MUST_LOCATION_ID = 'must-clinic';
 export const MUST_CAMPUS = data;
 export const MUST_CLINIC = data.clinic;
 export const MUST_ARRIVAL = data.arrival;
-export const MUST_PAD_RADIUS = 6;
+// Campus plaza landing zone (replaces circular pad). Same centers/elevations; rectangular footprint.
+export const MUST_PAD_HALF_X = 8;
+export const MUST_PAD_HALF_Z = 6;
+export const MUST_PAD_BORDER_M = 1.1;
+/** Bounding radius used by vegetation/grass clearances around the rectangular plaza. */
+export const MUST_PAD_RADIUS = Math.ceil(Math.hypot(MUST_PAD_HALF_X, MUST_PAD_HALF_Z));
 export const MUST_PAD_LIFT_M=.018;
 export const MUST_PAD_RING_LIFT_M=.028;
 export const MUST_PAD_MARK_LIFT_M=.032;
+export function isOnCampusPad(x:number,z:number,pad={x:0,z:0}):boolean{
+  const dx=x-pad.x,dz=z-pad.z;
+  return Math.abs(dx)<=MUST_PAD_HALF_X && Math.abs(dz)<=MUST_PAD_HALF_Z;
+}
 /** Shared with the pad mesh: physical deck and visual paint are separate. */
 export function campusPadLift(x:number,z:number,includePaint=false):number {
   for(const pad of [{x:0,z:0},MUST_ARRIVAL]){
-    const dx=x-pad.x,dz=z-pad.z,r=Math.hypot(dx,dz);
-    if(r>MUST_PAD_RADIUS)continue;
+    if(!isOnCampusPad(x,z,pad))continue;
     if(!includePaint)return MUST_PAD_LIFT_M;
-    if((Math.abs(dx)>=1.1&&Math.abs(dx)<=1.7&&Math.abs(dz)<=2)||(Math.abs(dx)<=1.1&&Math.abs(dz)<=.3))return MUST_PAD_MARK_LIFT_M;
-    if(r>=4.8&&r<=5.25)return MUST_PAD_RING_LIFT_M;
+    const dx=x-pad.x,dz=z-pad.z;
+    // Central H/landing mark.
+    if((Math.abs(dx)>=1.1&&Math.abs(dx)<=1.7&&Math.abs(dz)<=2.2)||(Math.abs(dx)<=1.1&&Math.abs(dz)<=.35))return MUST_PAD_MARK_LIFT_M;
+    // Brick-and-kerb border frame.
+    if(Math.abs(dx)>MUST_PAD_HALF_X-MUST_PAD_BORDER_M||Math.abs(dz)>MUST_PAD_HALF_Z-MUST_PAD_BORDER_M)return MUST_PAD_RING_LIFT_M;
     return MUST_PAD_LIFT_M;
   }
   return 0;
