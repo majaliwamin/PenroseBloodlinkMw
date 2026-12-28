@@ -1,16 +1,18 @@
 import * as THREE from 'three';
 import { CAMPUS_BUILDINGS, CAMPUS_ROADS, MUST_CLINIC, MUST_ARRIVAL, MUST_PAD_HALF_X, MUST_PAD_HALF_Z, MUST_PAD_BORDER_M, MUST_PAD_LIFT_M,MUST_PAD_RING_LIFT_M,MUST_PAD_MARK_LIFT_M, campusClearOfStructures, segmentDistance } from './mustCampus';
-import { CHUNK_SIZE_M, terrainHeightAt, type RegionProfile } from './terrain';
+import { CHUNK_SIZE_M, createVisualHeightSampler, type RegionProfile } from './terrain';
 
+import {pavingTexture,UNTEXTURED_UV} from './pavingTexture';
 type P = [number,number,number];
 /** A single batched vertex-coloured mesh for all map objects owned by a terrain chunk. */
-export function campusChunkMesh(profile:RegionProfile,startX:number,startZ:number,size=CHUNK_SIZE_M):{mesh:THREE.Mesh|null;buildings:number}{
+export function campusChunkMesh(profile:RegionProfile,startX:number,startZ:number,size=CHUNK_SIZE_M,onReady?:()=>void):{mesh:THREE.Mesh|null;buildings:number}{
   const endX=startX+size,endZ=startZ+size;
   const owns=(x:number,z:number)=>x>=startX&&x<endX&&z>=startZ&&z<endZ;
-  const ground=(x:number,z:number)=>terrainHeightAt(profile,x,z);
-  const vertices:number[]=[],colors:number[]=[];
+  const ground=createVisualHeightSampler(profile);
+  const vertices:number[]=[],colors:number[]=[],uvs:number[]=[];
+  let pavedSurface=true;
   const color=new THREE.Color();
-  const tri=(a:P,b:P,c:P,shade:string)=>{color.set(shade);for(const p of [a,b,c]){vertices.push(p[0]-startX,p[1],p[2]-startZ);colors.push(color.r,color.g,color.b);}};
+  const tri=(a:P,b:P,c:P,shade:string)=>{color.set(shade);for(const p of [a,b,c]){vertices.push(p[0]-startX,p[1],p[2]-startZ);colors.push(color.r,color.g,color.b);uvs.push(...(pavedSurface?[p[0]/2,p[2]/2]:UNTEXTURED_UV));}};
   const quad=(a:P,b:P,c:P,d:P,shade:string)=>{tri(a,b,c,shade);tri(a,c,d,shade);};
   // Split each mapped road segment into short ribbons conforming to the terrain.
   // Width and paving are estimates when source tags do not specify them.
@@ -45,6 +47,7 @@ export function campusChunkMesh(profile:RegionProfile,startX:number,startZ:numbe
       }
     }
   }
+  pavedSurface=false;
   let buildings=0;
   for(const b of CAMPUS_BUILDINGS){
     const cx=(b.minX+b.maxX)/2,cz=(b.minZ+b.maxZ)/2;
@@ -128,14 +131,17 @@ export function campusChunkMesh(profile:RegionProfile,startX:number,startZ:numbe
     const hx=MUST_PAD_HALF_X,hz=MUST_PAD_HALF_Z,b=MUST_PAD_BORDER_M,kerb=.7;
     const p=(x:number,z:number,lift=MUST_PAD_LIFT_M):P=>[pad.x+x,ground(pad.x+x,pad.z+z)+lift,pad.z+z];
     const fill=(x1:number,z1:number,x2:number,z2:number,lift:number,shade:string)=>quad(p(x1,z1,lift),p(x2,z1,lift),p(x2,z2,lift),p(x1,z2,lift),shade);
-    // Small grey concrete plaza tiles (palette from the supplied campus plaza).
-    const tile=['#bbb8b2','#c2bfb9','#b5b2ad','#c6c2bb'];
+    // A continuous weathered concrete slab, with photographic pore/grit detail.
+    // Very subtle slab colour variation replaces the high-contrast checkerboard.
+    const tile=['#bdbbb7','#bebcb8','#bcbab6','#bdbbb7'];
+    pavedSurface=true;
     const tx=8,tz=6,ix0=-hx+b,ix1=hx-b,iz0=-hz+b,iz1=hz-b;
     for(let ix=0;ix<tx;ix++)for(let iz=0;iz<tz;iz++){
       const x0=ix0+ix*(ix1-ix0)/tx,x1=ix0+(ix+1)*(ix1-ix0)/tx;
       const z0=iz0+iz*(iz1-iz0)/tz,z1=iz0+(iz+1)*(iz1-iz0)/tz;
       fill(x0,z0,x1,z1,MUST_PAD_LIFT_M,tile[(ix*3+iz*5)%4]);
     }
+    pavedSurface=false;
     // Brick panel borders and grey kerb cap around the plaza.
     const brick=['#8f5a52','#a4594f','#96514a','#ad6a5e'];
     const brickStrip=(x1:number,z1:number,x2:number,z2:number,segments:number,offset:number)=>{
@@ -172,16 +178,18 @@ export function campusChunkMesh(profile:RegionProfile,startX:number,startZ:numbe
   }
   if(!vertices.length)return {mesh:null,buildings};
   const geometry=new THREE.BufferGeometry();
-  geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geometry.computeVertexNormals();geometry.computeBoundingSphere();
-  const material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.92,side:THREE.DoubleSide});
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));geometry.computeVertexNormals();geometry.computeBoundingSphere();
+  const map=pavingTexture(onReady);
+  const material=new THREE.MeshStandardMaterial({vertexColors:true,map,roughness:.92,side:THREE.DoubleSide});
+  material.addEventListener('dispose',()=>map.dispose());
   const mesh=new THREE.Mesh(geometry,material);mesh.name='Mapped MUST campus and virtual pads';
   return {mesh,buildings};
 }
 
 /** One mapped campus, all roads, buildings and training pads, committed before first display. */
-export function completeCampusMesh(profile:RegionProfile){
+export function completeCampusMesh(profile:RegionProfile,onReady?:()=>void){
   const minX=Math.floor(Math.min(0,...CAMPUS_BUILDINGS.map(b=>b.minX),...CAMPUS_ROADS.map(r=>r.minX))/CHUNK_SIZE_M)*CHUNK_SIZE_M;
   const minZ=Math.floor(Math.min(0,...CAMPUS_BUILDINGS.map(b=>b.minZ),...CAMPUS_ROADS.map(r=>r.minZ))/CHUNK_SIZE_M)*CHUNK_SIZE_M;
   const size=Math.ceil(Math.max(...CAMPUS_BUILDINGS.map(b=>b.maxX-minX),...CAMPUS_BUILDINGS.map(b=>b.maxZ-minZ),...CAMPUS_ROADS.map(r=>r.maxX-minX),...CAMPUS_ROADS.map(r=>r.maxZ-minZ),MUST_ARRIVAL.x-minX+20,MUST_ARRIVAL.z-minZ+20)/CHUNK_SIZE_M)*CHUNK_SIZE_M;
-  const result=campusChunkMesh(profile,minX,minZ,size);if(result.mesh)result.mesh.position.set(minX,0,minZ);return result;
+  const result=campusChunkMesh(profile,minX,minZ,size,onReady);if(result.mesh)result.mesh.position.set(minX,0,minZ);return result;
 }

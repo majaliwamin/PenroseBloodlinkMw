@@ -1,7 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import * as THREE from 'three';
 import {buildContinuousTerrain,terrainAxis,groundCenter} from './continuousTerrain';
-import {createRegionProfile,terrainHeightAt} from './terrain';
+import {createRegionProfile,terrainHeightAt,createVisualHeightSampler,visualTerrainSample,sampleTerrain} from './terrain';
 import {locationById} from './geo';
 import {MUST_LOCATION_ID,CAMPUS_BUILDINGS} from './mustCampus';
 import {completeCampusMesh} from './mustCampusMeshes';
@@ -25,10 +25,21 @@ describe('continuous terrain raster surface',()=>{
   expect(groundCenter(10,20)).toEqual({x:0,z:0});
   expect(groundCenter(80,20)).toEqual({x:128,z:0});geometry.dispose();
  },20000);
+ it('keeps fast visual elevation and colour aligned with the original terrain samples',()=>{
+   const sample=createVisualHeightSampler(profile);
+   for(const [x,z] of [[0,0],[105,10],[-13.9,80.2],[333,215],[-490,310],[720,300]]){
+     expect(sample(x,z)).toBeCloseTo(terrainHeightAt(profile,x,z),8);
+     const fast=visualTerrainSample(profile,x,z),original=sampleTerrain(profile,x,z);
+     expect(fast.heightM).toBeCloseTo(original.heightM,8);
+     fast.color.forEach((v,i)=>expect(v).toBeCloseTo(original.color[i],8));
+   }
+ });
  it('loads all mapped buildings at once, retaining source footprints and land-use polygons',()=>{
   const map=completeCampusMesh(profile);
   expect(map.buildings).toBe(CAMPUS_BUILDINGS.length);
   expect(map.mesh).not.toBeNull();expect(map.mesh!.material).toBeInstanceOf(THREE.MeshStandardMaterial);
+  expect((map.mesh!.material as THREE.MeshStandardMaterial).map).toBeTruthy();
+  expect(map.mesh!.geometry.getAttribute('uv').count).toBe(map.mesh!.geometry.getAttribute('position').count);
   const pitch=data.find(p=>p.kind==='pitch')!;
   const x=pitch.points.reduce((a,v)=>a+v[0],0)/pitch.points.length,z=pitch.points.reduce((a,v)=>a+v[1],0)/pitch.points.length;
   expect(campusLanduse(x,z)).toBe('pitch');

@@ -72,7 +72,7 @@ export function mountSoftwareRenderer(canvas:HTMLCanvasElement,propsRef:{current
   if(lines.join('|')!==lastDisplay){lastDisplay=lines.join('|');handle.setDisplayLines(lines);}
   handle.root.position.set(0,0,0);handle.root.rotation.set(0,0,0);handle.root.updateMatrixWorld(true);
   gear.setFromObject(handle.partGroups.landing);const pose=flightPresentation(s.xM,s.zM,s.altitudeM);
-  const surface=p.flightBound?world.update(p.environment,s.xM,s.zM,now,p.onWorldStats):world.update(undefined,0,0,now);
+  const surface=p.flightBound?world.update(p.environment,s.xM,s.zM,now,p.onWorldStats,s.altitudeM):world.update(undefined,0,0,now);
   if(p.flightBound){handle.root.rotation.set(s.pitchDeg*DEG,-s.headingDeg*DEG,s.rollDeg*DEG,'YXZ');handle.root.quaternion.multiply(yaw);
    handle.root.position.set(pose.x,gear.isEmpty()?pose.y:landedRootY(surface??GROUND_Y,pose.y,gear.min.y),pose.z);}
   handle.root.updateMatrixWorld(true);
