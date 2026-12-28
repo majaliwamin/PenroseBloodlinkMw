@@ -2,14 +2,15 @@
 import * as THREE from 'three';
 import {SoftwareRaster} from './softwareRaster';
 import {buildDrone} from './drone3d';
-import {closedAccess,GROUND_Y} from './droneModelTypes';
+import {closedAccess,GROUND_Y,ROTOR_RADIUS} from './droneModelTypes';
 import {flight,PHASE_LABEL} from './flight';
-import {MODEL_YAW} from './flightDynamics';
+import {MODEL_YAW,ARM_M} from './flightDynamics';
 import {flightPresentation,landedRootY} from './flightPresentation';
 import {orbitDistance,ORBIT_FOV} from './orbitFraming';
 import {clamp,type PartId} from './model';
 import {FrameMeter,type FrameMetrics} from './frameMetrics';
 import {DEFAULT_AVIATION_LIGHT_SETTINGS,evaluateAviationLights} from '../world/aviationLights';
+import {SoftwareWorld} from './softwareWorld';
 import type {Garage3DProps} from './Garage3D';
 
 const DEG=Math.PI/180;
@@ -29,6 +30,7 @@ export function mountSoftwareRenderer(canvas:HTMLCanvasElement,propsRef:{current
  const center=new THREE.Vector3(),bounds=new THREE.Box3(),gear=new THREE.Box3(),yaw=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),MODEL_YAW);
  const projected=new THREE.Vector3();
  let dirty=true,raf=0,last=0,first=true,lastDisplay='',lastVisual='',moving=false,disposed=false,failed=false,interval=100;
+ const world=new SoftwareWorld(ROTOR_RADIUS/ARM_M,()=>{dirty=true;});scene.add(world.group);
  let width=1,height=1;
  let applied:unknown[]=[];const displays:Partial<Record<'C1'|'C2',string>>={};
  const project=(x:number,y:number,z:number)=>{projected.set(x,y,z).project(camera);return {x:(projected.x+1)*width/2,y:(1-projected.y)*height/2,z:projected.z};};
@@ -70,8 +72,9 @@ export function mountSoftwareRenderer(canvas:HTMLCanvasElement,propsRef:{current
   if(lines.join('|')!==lastDisplay){lastDisplay=lines.join('|');handle.setDisplayLines(lines);}
   handle.root.position.set(0,0,0);handle.root.rotation.set(0,0,0);handle.root.updateMatrixWorld(true);
   gear.setFromObject(handle.partGroups.landing);const pose=flightPresentation(s.xM,s.zM,s.altitudeM);
+  const surface=p.flightBound?world.update(p.environment,s.xM,s.zM,now,p.onWorldStats):world.update(undefined,0,0,now);
   if(p.flightBound){handle.root.rotation.set(s.pitchDeg*DEG,-s.headingDeg*DEG,s.rollDeg*DEG,'YXZ');handle.root.quaternion.multiply(yaw);
-   handle.root.position.set(pose.x,gear.isEmpty()?pose.y:landedRootY(GROUND_Y,pose.y,gear.min.y),pose.z);}
+   handle.root.position.set(pose.x,gear.isEmpty()?pose.y:landedRootY(surface??GROUND_Y,pose.y,gear.min.y),pose.z);}
   handle.root.updateMatrixWorld(true);
   bounds.setFromObject(handle.root);bounds.getCenter(center);
   if(!p.flightBound)center.set(0,-.08,0);
@@ -80,8 +83,10 @@ export function mountSoftwareRenderer(canvas:HTMLCanvasElement,propsRef:{current
   const c=p.camera,dist=orbitDistance(corners,camera.aspect,c.yaw,c.pitch,c.zoom);
   camera.position.set(center.x+Math.cos(c.pitch)*Math.sin(c.yaw)*dist,center.y+Math.sin(c.pitch)*dist,center.z+Math.cos(c.pitch)*Math.cos(c.yaw)*dist);
   camera.up.set(0,1,0);camera.lookAt(center);camera.updateMatrixWorld(true);
-  grid(Boolean(lighting.night),p.flightBound?pose.x:0,p.flightBound?pose.z:0);
-  const frame=ctx.getImageData(0,0,width,height);raster.draw(handle.root,camera,frame,Boolean(lighting.night));ctx.putImageData(frame,0,0);
+  if(world.group.visible){
+   const grad=ctx.createLinearGradient(0,0,0,height);grad.addColorStop(0,lighting.night?'#071326':'#7faed8');grad.addColorStop(.55,lighting.night?'#172c45':'#c3d7e4');grad.addColorStop(1,lighting.night?'#293125':'#84925d');ctx.fillStyle=grad;ctx.fillRect(0,0,width,height);
+  }else grid(Boolean(lighting.night),p.flightBound?pose.x:0,p.flightBound?pose.z:0);
+  const frame=ctx.getImageData(0,0,width,height);scene.updateMatrixWorld(true);raster.draw(scene,camera,frame,Boolean(lighting.night));ctx.putImageData(frame,0,0);
   const metric=meter.draw(performance.now());if(metric)setMetrics(metric);
   if(first){first=false;setLoading(false);}
  };
@@ -95,5 +100,5 @@ export function mountSoftwareRenderer(canvas:HTMLCanvasElement,propsRef:{current
   catch(error){console.error('Software 3D preview failed',error);failed=true;setFailed(true);setLoading(false);}
  };
  raf=requestAnimationFrame(loop);
- return()=>{disposed=true;cancelAnimationFrame(raf);observer.disconnect();canvas.removeEventListener('wheel',wheel);pickRef.current=null;redrawRef.current=null;handle.dispose();};
+ return()=>{disposed=true;cancelAnimationFrame(raf);observer.disconnect();canvas.removeEventListener('wheel',wheel);pickRef.current=null;redrawRef.current=null;world.dispose();handle.dispose();};
 }

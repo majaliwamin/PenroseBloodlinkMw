@@ -13,3 +13,8 @@ courtyards. Its canvas is a perspective illustration, not surveyed dimensions. T
 simulator retains the OSM footprints and DEM and uses these cues for facade and roof
 finishes. The previously displayed photo billboard is removed; the official photograph
 remains accessible in the reference panel. No claim of survey-grade reconstruction.
+
+### Continuous terrain and material update (2026-12-28)
+- Ground photographic detail: [Poly Haven Sparse Grass](https://polyhaven.com/a/sparse_grass), CC0. Locally bundled resized and luminance-adjusted diffuse texture, repeated in world coordinates; not an aerial photograph of MUST.
+- Sports pitches, residential and industrial polygons extracted from the same OSM bounding-box API on 2026-12-28, adapted to local metres in mustCampusLanduse.json (© OpenStreetMap contributors, ODbL). Vegetation species/locations and colour outside mapped land use are visual estimates.
+- All campus roads, buildings and terrain are loaded as continuous geometry. Elevation source and training/survey limitations above remain unchanged.

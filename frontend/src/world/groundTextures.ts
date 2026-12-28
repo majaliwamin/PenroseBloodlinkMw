@@ -1,8 +1,8 @@
 /**
- * Original procedural PBR ground textures for the Bloodlink natural environment.
+ * Photographic albedo and procedural PBR ground textures for the Bloodlink natural environment.
  *
- * Generated from deterministic tileable noise into typed arrays (no canvas, no
- * third-party or copyrighted photography). Albedo, tangent-space normal and
+ * Deterministic procedural fallback plus locally bundled CC0 photographic albedo.
+ * Albedo, tangent-space normal and
  * roughness are shared by every streamed terrain chunk. The colour map is
  * multiplied with the existing region vertex colours, so geographic land-cover
  * tints remain unchanged.
@@ -53,7 +53,7 @@ function clamp01(v: number): number { return v < 0 ? 0 : v > 1 ? 1 : v; }
  * @param size Power-of-two texture edge (64, 128, 256 or 512).
  * @param anisotropy Hardware anisotropic filtering requested by quality profile.
  */
-export function createGroundTextures(size: number, anisotropy = 4): GroundTextures {
+export function createGroundTextures(size: number, anisotropy = 4, onReady?:()=>void): GroundTextures {
   const edge = Math.max(32, Math.min(1024, size));
   const height = new Float32Array(edge * edge);
   const moisture = new Float32Array(edge * edge);
@@ -128,8 +128,25 @@ export function createGroundTextures(size: number, anisotropy = 4): GroundTextur
     tex.anisotropy = anisotropy;
     tex.needsUpdate = true;
   }
+  let disposed=false;
+  // Atomically replace the entire material image once decoded; never replace
+  // individual ground tiles. The procedural fallback covers the whole mesh.
+  if(typeof Image!=='undefined'&&typeof document!=='undefined'){
+    const photo=new Image();
+    photo.onload=()=>{
+      if(disposed)return;
+      try{
+        const canvas=document.createElement('canvas');canvas.width=edge;canvas.height=edge;
+        const ctx=canvas.getContext('2d');if(!ctx)return;
+        ctx.drawImage(photo,0,0,edge,edge);
+        albedo.set(ctx.getImageData(0,0,edge,edge).data);
+        map.needsUpdate=true;onReady?.();
+      }catch{/* Keep the complete procedural texture if decoding is unavailable. */}
+    };
+    photo.src='/terrain/sparse-grass-detail.jpg';
+  }
   return {
     size: edge, map, normalMap, roughnessMap,
-    dispose() { map.dispose(); normalMap.dispose(); roughnessMap.dispose(); },
+    dispose() { disposed=true;map.dispose(); normalMap.dispose(); roughnessMap.dispose(); },
   };
 }

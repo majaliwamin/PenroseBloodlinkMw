@@ -1,3 +1,4 @@
+import {campusLanduse} from './campusLanduse';
 /**
  * Deterministic procedural terrain for the unlimited Bloodlink world.
  *
@@ -401,6 +402,18 @@ export function sampleTerrain(profile: RegionProfile, x: number, z: number): Ter
     color = scaleColor(blendColor(BASE_COLORS.grassland, BASE_COLORS.dryGrass, smoothstep(0.4, 0.78, 1 - moisture)), micro);
   }
 
+  // Map-derived land-use colours with irregular lateritic soil and grass.
+  // Surface appearance only; neither elevation nor aircraft physics is changed.
+  if(mapped){
+    const land=campusLanduse(x,z);
+    const cover=fbm(x/35+11,z/35-17,s+337,3);
+    const grass: [number,number,number]=[.40,.50,.23];
+    const soil: [number,number,number]=[.59,.40,.29];
+    const wear=smoothstep(.34,.67,cover);
+    color=scaleColor(blendColor(grass,soil,wear*(land==='residential'?.86:.48)),micro);
+    if(land==='pitch')color=scaleColor(blendColor([.39,.51,.24],[.62,.49,.32],wear*.65),micro);
+    if(land==='industrial')color=scaleColor(blendColor([.52,.51,.45],soil,wear*.5),micro);
+  }
   // Subtle large-scale colour variation avoids a flat uniform surface.
   const macro = 0.93 + 0.14 * fbm(x / 320 + 7, z / 320 + 11, s + 263, 3);
   const speckle = 0.93 + 0.14 * valueNoise(x / 7.5, z / 7.5, s + 219);

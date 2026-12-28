@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three';
 import {
-  CHUNK_SEGMENTS, CHUNK_SIZE_M, WATER_LEVEL_M, createRegionProfile, terrainHeightAt, sampleTerrain,
+  CHUNK_SIZE_M, WATER_LEVEL_M, createRegionProfile, terrainHeightAt,
   type RegionProfile,
 } from './terrain';
 import {
@@ -17,7 +17,8 @@ import {
 } from './weather';
 import { campusCoverage,campusPadLift } from './mustCampus';
 import type { GroundLights } from './groundLights';
-import { campusChunkMesh } from './mustCampusMeshes';
+import { completeCampusMesh } from './mustCampusMeshes';
+import {buildContinuousTerrain,groundCenter,continuousWaterGeometry} from './continuousTerrain';
 import { ORIGIN_REBASE_M, localToGeo, type GeoPoint, type RegionKind } from './geo';
 import { qualityProfile, resolveEnvironmentQuality, type EnvironmentQuality, type EnvironmentQualityProfile, type ResolvedEnvironmentQuality } from './quality';
 import { createGroundTextures, type GroundTextures } from './groundTextures';
@@ -70,10 +71,8 @@ interface ChunkRecord {
   cx: number;
   cz: number;
   group: THREE.Group;
-  terrain: THREE.Mesh;
   trees: number;
   buildings: number;
-  campusMesh?: THREE.Mesh;
   vegetation?: VegetationChunk;
   grass?: THREE.Mesh;
 }
@@ -130,6 +129,14 @@ export class WorldEnvironment {
   private statsCallback: ((stats: EnvironmentStats) => void) | null = null;
 
   private readonly terrainMaterial: THREE.MeshStandardMaterial;
+  private readonly surfaceRoot=new THREE.Group();
+  private surface:THREE.Mesh|null=null;
+  private surfaceKey='';
+  private surfaceCenter={x:0,z:0};
+  private mapMesh:THREE.Mesh|null=null;
+  private mapPosition=new THREE.Vector3();
+  private mapBuildingCount=0;
+  private water:THREE.Mesh|null=null;
   private groundTextures: GroundTextures;
   private readonly vegetationMaterials: VegetationMaterials;
   private readonly grassField: GrassField;
@@ -150,7 +157,6 @@ export class WorldEnvironment {
   private readonly fog: THREE.Fog;
   private readonly sunVector = { x: 0.4, y: 0.8, z: 0.3 };
 
-  private readonly waterGeometry: THREE.PlaneGeometry;
   private readonly waterMaterial: THREE.MeshStandardMaterial;
 
   private readonly cloudGroup = new THREE.Group();
@@ -166,7 +172,6 @@ export class WorldEnvironment {
   private readonly rainCount = 1800;
 
   private readonly drone = { xM: 0, zM: 0, altitudeM: 0, strength: 0 };
-  private readonly tempColor = new THREE.Color();
 
 
   constructor(
@@ -193,6 +198,7 @@ export class WorldEnvironment {
     this.group.scale.setScalar(this.unitsPerMeter);
     this.group.visible = false;
     scene.add(this.group);
+    this.surfaceRoot.name='Continuous world surface';this.surfaceRoot.scale.setScalar(unitsPerMeter);this.surfaceRoot.visible=false;scene.add(this.surfaceRoot);
 
     this.resolvedQuality = resolveEnvironmentQuality('Auto', {
       coarsePointer: typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches,
@@ -286,7 +292,7 @@ export class WorldEnvironment {
       color: 0x2f7da6, roughness: 0.16, metalness: 0.05, transparent: true, opacity: 0.88,
       depthWrite: false,
     });
-    this.waterGeometry = new THREE.PlaneGeometry(CHUNK_SIZE_M, CHUNK_SIZE_M, 1, 1);
+
 
     // Cloud sprites share one soft canvas texture.
     this.cloudTexture = this.makeCloudTexture();
@@ -400,6 +406,7 @@ export class WorldEnvironment {
     if (!this.active) return;
     this.active = false;
     this.group.visible = false;
+    this.surfaceRoot.visible=false;
     this.sky.visible = false;
     this.cloudGroup.visible = false;
     this.rain.visible = false;
@@ -418,6 +425,7 @@ export class WorldEnvironment {
 
     this.active = true;
     this.group.visible = true;
+    this.surfaceRoot.visible=true;
     this.sky.visible = true;
 
     const resolved = resolveEnvironmentQuality(settings.quality, {
@@ -440,7 +448,7 @@ export class WorldEnvironment {
     if (key !== this.profileKey) {
       this.profileKey = key;
       this.profile = createRegionProfile({ id:settings.locationId, lat: settings.lat, lng: settings.lng, kind: settings.kind });
-      this.clearChunks();
+      this.clearChunks();this.clearSurface();
       this.origin = { x: xM, z: zM };
     }
 
@@ -449,8 +457,9 @@ export class WorldEnvironment {
     }
     const originX = this.origin.x;
     const originZ = this.origin.z;
+    this.updateSurface(xM,zM);
 
-    // Streaming: request nearby chunks, build within a frame budget, unload distant ones.
+    // Detail streaming: request nearby chunks, build within a frame budget, unload distant ones.
     const pCx = Math.floor(xM / CHUNK_SIZE_M);
     const pCz = Math.floor(zM / CHUNK_SIZE_M);
     // Rebuild the request list only when entering a different chunk.
@@ -600,7 +609,7 @@ export class WorldEnvironment {
   }
 
   private countBuildings(): number {
-    let total = 0;
+    let total = this.mapBuildingCount;
     for (const record of this.chunks.values()) total += record.buildings;
     return total;
   }
@@ -691,6 +700,31 @@ export class WorldEnvironment {
     this.rainMaterial.opacity = 0.35 + amount * 0.35;
   }
 
+  private updateSurface(x:number,z:number):void {
+    const center=groundCenter(x,z),key=`${center.x},${center.z}`;
+    if(!this.surface||this.surfaceKey!==key){
+      const next=buildContinuousTerrain(this.profile!,x,z);
+      const mesh=new THREE.Mesh(next.geometry,this.terrainMaterial);mesh.name='Continuous terrain';mesh.receiveShadow=true;
+      // Swap the complete surface only after all vertices and normals are ready.
+      if(this.surface){this.surfaceRoot.remove(this.surface);this.surface.geometry.dispose();}
+      this.surface=mesh;this.surfaceCenter=next.center;this.surfaceKey=key;this.surfaceRoot.add(mesh);
+      if(!this.water){const water=continuousWaterGeometry(this.profile!);if(water){this.water=new THREE.Mesh(water,this.waterMaterial);this.water.name='Continuous water';this.water.renderOrder=2;this.surfaceRoot.add(this.water);}}
+    }
+    if(this.profile!.campus&&!this.mapMesh){
+      const map=completeCampusMesh(this.profile!);this.mapBuildingCount=map.buildings;this.mapMesh=map.mesh;
+      if(this.mapMesh){this.mapPosition.copy(this.mapMesh.position);this.groundLights?.attach(this.mapMesh.material as THREE.MeshStandardMaterial);this.surfaceRoot.add(this.mapMesh);}
+    }
+    this.surface.position.set(this.surfaceCenter.x-this.origin.x,0,this.surfaceCenter.z-this.origin.z);
+    this.water?.position.copy(this.surface.position);
+    if(this.mapMesh)this.mapMesh.position.set(this.mapPosition.x-this.origin.x,0,this.mapPosition.z-this.origin.z);
+  }
+  private clearSurface():void{
+    if(this.surface){this.surfaceRoot.remove(this.surface);this.surface.geometry.dispose();this.surface=null;}
+    if(this.water){this.surfaceRoot.remove(this.water);this.water.geometry.dispose();this.water=null;}
+    if(this.mapMesh){this.surfaceRoot.remove(this.mapMesh);this.mapMesh.geometry.dispose();(this.mapMesh.material as THREE.Material).dispose();this.mapMesh=null;}
+    this.mapBuildingCount=0;this.surfaceKey='';
+  }
+
   private buildChunk(cx: number, cz: number, distanceM: number): ChunkRecord {
     const started = performance.now();
     const profile = this.profile!;
@@ -699,74 +733,8 @@ export class WorldEnvironment {
     const group = new THREE.Group();
     group.name = `Chunk ${cx},${cz}`;
 
-    const n = CHUNK_SEGMENTS;
-    const size = CHUNK_SIZE_M;
-    const count = (n + 1) * (n + 1);
-    const positions = new Float32Array(count * 3);
-    const colors = new Float32Array(count * 3);
-    const uvs = new Float32Array(count * 2);
-    const samples = new Array(count);
-    const color = this.tempColor;
-
-    for (let iz = 0; iz <= n; iz += 1) {
-      for (let ix = 0; ix <= n; ix += 1) {
-        const index = iz * (n + 1) + ix;
-        const lx = (ix / n) * size;
-        const lz = (iz / n) * size;
-        const wx = startX + lx;
-        const wz = startZ + lz;
-        const sample = sampleTerrain(profile, wx, wz);
-        samples[index] = sample;
-        positions[index * 3] = lx;
-        positions[index * 3 + 1] = sample.heightM;
-        positions[index * 3 + 2] = lz;
-        uvs[index*2]=lx/4;uvs[index*2+1]=lz/4;
-        color.setRGB(sample.color[0], sample.color[1], sample.color[2], THREE.SRGBColorSpace);
-        colors[index * 3] = color.r;
-        colors[index * 3 + 1] = color.g;
-        colors[index * 3 + 2] = color.b;
-      }
-    }
-
-    const indices: number[] = [];
-    for (let iz = 0; iz < n; iz += 1) {
-      for (let ix = 0; ix < n; ix += 1) {
-        const a = iz * (n + 1) + ix;
-        const b = a + 1;
-        const c = a + (n + 1);
-        const d = c + 1;
-        indices.push(a, c, b, b, c, d);
-      }
-    }
-    const terrainGeometry = new THREE.BufferGeometry();
-    terrainGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    terrainGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    terrainGeometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-    terrainGeometry.setIndex(indices);
-    terrainGeometry.computeVertexNormals();
-    terrainGeometry.computeBoundingSphere();
-    const terrain = new THREE.Mesh(terrainGeometry, this.terrainMaterial);
-    terrain.name = 'Terrain';
-    terrain.receiveShadow = true;
-    group.add(terrain);
-    // Water belongs only to loaded chunks that actually contain submerged terrain.
-    // A single world-wide water plane otherwise fills unloaded land with false ocean.
-    if (!profile.campus && samples.some(sample => sample.water)) {
-      const water = new THREE.Mesh(this.waterGeometry, this.waterMaterial);
-      water.name = 'Chunk water surface';
-      water.rotation.x = -Math.PI / 2;
-      water.position.set(size / 2, WATER_LEVEL_M, size / 2);
-      water.renderOrder = 2;
-      group.add(water);
-    }
-
     group.position.set(startX - this.origin.x, 0, startZ - this.origin.z);
     this.group.add(group);
-    const campus = profile.campus ? campusChunkMesh(profile, startX, startZ) : null;
-    if (campus?.mesh) {
-      this.groundLights?.attach(campus.mesh.material as THREE.MeshStandardMaterial);
-      group.add(campus.mesh);
-    }
     const vegetation = profile.campus
       ? campusVegetationChunk(profile, startX, startZ, this.quality, this.vegetationMaterials)
       : regionalVegetationChunk(profile, startX, startZ, this.quality, this.vegetationMaterials);
@@ -779,23 +747,19 @@ export class WorldEnvironment {
     if (grass) group.add(grass);
     this.lastChunkMs = performance.now() - started;
     return {
-      campusMesh: campus?.mesh ?? undefined,
       vegetation,
       grass: grass ?? undefined,
       key: `${cx},${cz}`,
       cx,
       cz,
       group,
-      terrain,
       trees: vegetation.trees,
-      buildings: campus?.buildings ?? 0,
+      buildings: 0,
     };
   }
 
   private disposeChunk(record: ChunkRecord): void {
     this.group.remove(record.group);
-    record.terrain.geometry.dispose();
-    if (record.campusMesh) { record.campusMesh.geometry.dispose(); (record.campusMesh.material as THREE.Material).dispose(); }
     record.vegetation?.dispose();
     record.grass?.geometry.dispose();
     record.group.clear();
@@ -813,13 +777,13 @@ export class WorldEnvironment {
 
   dispose(): void {
     this.clearChunks();
+    this.clearSurface();this.scene.remove(this.surfaceRoot);
     this.scene.remove(this.group);
     this.scene.remove(this.sky);
     this.scene.remove(this.cloudGroup);
     this.scene.remove(this.rain);
     this.sky.geometry.dispose();
     (this.sky.material as THREE.Material).dispose();
-    this.waterGeometry.dispose();
     this.waterMaterial.dispose();
     this.terrainMaterial.dispose();
     this.groundTextures.dispose();

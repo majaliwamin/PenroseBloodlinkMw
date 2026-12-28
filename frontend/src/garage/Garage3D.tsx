@@ -327,7 +327,7 @@ export function Garage3D(props: Garage3DProps) {
       {!available&&<canvas ref={softwareCanvasRef} tabIndex={0} aria-label="Interactive software-rendered 3D aircraft. Drag to orbit, pinch to zoom, click a component." onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} onLostPointerCapture={()=>{drag.current=null;pointers.current.clear();pinchDist.current=null;}} onKeyDown={onKeyDown}/>}
       {!available&&softwareLoading&&<div className="garage-canvas-fallback" role="status">Preparing the original aircraft in compatibility mode…</div>}
       {!available&&softwareFailed&&<div className="garage-canvas-fallback" role="alert">3D graphics could not be initialized. Try the graphics retry button or a WebGL-capable browser.</div>}
-      {!available&&<div className="garage-compatibility-note" role="status"><span>Software 3D · original aircraft · simplified environment{props.flightBound?' / external orbit only':''}</span><button type="button" onClick={retryWebGL}>Retry WebGL</button></div>}
+      {!available&&<div className="garage-compatibility-note" role="status"><span>Software 3D · original aircraft{props.flightBound?' · mapped terrain · reduced effects / external orbit only':''}</span><button type="button" onClick={retryWebGL}>Retry WebGL</button></div>}
       {!props.flightControls&&<div className="garage-scene-label"><span>Penrose BloodlinkMw</span><small>3D ENGINEERING MODEL · SIMULATION ONLY</small></div>}
       <div className="garage-scene-hint">Drag to orbit · Scroll or pinch to zoom · Click a part</div>
       {!props.flightControls&&utilityControls}

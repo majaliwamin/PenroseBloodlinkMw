@@ -18,7 +18,12 @@ describe('streamed world presentation',()=>{
       const settings:EnvironmentSettings={enabled:true,locationId:location.id,label:location.name,lat:location.lat,lng:location.lng,kind:location.kind,weatherId:'clear',timeHours:12};
       const samples:EnvironmentStats[]=[];
       world.setStatsCallback(stats=>samples.push(stats));
-      for(let i=0;i<4;i++){clock+=600;world.update(settings,0,0,i/30);}
+      clock+=600;world.update(settings,0,0,0);
+      const surface=scene.getObjectByName('Continuous terrain') as THREE.Mesh;
+      expect(surface).toBeInstanceOf(THREE.Mesh);
+      expect(world.group.getObjectByName('Terrain')).toBeUndefined();
+      for(let i=1;i<4;i++){clock+=600;world.update(settings,0,0,i/30);}
+      expect(scene.getObjectByName('Continuous terrain')).toBe(surface);
       expect(world.group.scale.toArray()).toEqual([scale,scale,scale]);
       expect(samples.map(s=>s.chunksLoaded)).toEqual([1,2,3,4]);
       expect(samples.map(s=>s.chunksPending)).toEqual([samples[0].chunksPending,samples[0].chunksPending-1,samples[0].chunksPending-2,samples[0].chunksPending-3]);
