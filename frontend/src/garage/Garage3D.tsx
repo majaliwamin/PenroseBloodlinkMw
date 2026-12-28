@@ -60,6 +60,12 @@ export interface Garage3DProps extends ModelOptions {
 
 export function Garage3D(props: Garage3DProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const softwareCanvasRef=useRef<HTMLCanvasElement>(null);
+  const softwarePickRef=useRef<((x:number,y:number)=>void)|null>(null);
+  const softwareRedrawRef=useRef<(()=>void)|null>(null);
+  const [softwareLoading,setSoftwareLoading]=useState(false);
+  const [softwareFailed,setSoftwareFailed]=useState(false);
+  const [rendererAttempt,setRendererAttempt]=useState(0);
   const viewportRef = useRef<HTMLDivElement>(null);
   const fullscreenButton = useRef<HTMLButtonElement>(null);
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
@@ -72,7 +78,7 @@ export function Garage3D(props: Garage3DProps) {
     mounted.current = true;
     const sync = () => {
       setNativeFullscreen(document.fullscreenElement === viewportRef.current);
-      requestAnimationFrame(() => redrawRef.current?.());
+      requestAnimationFrame(() => {redrawRef.current?.();softwareRedrawRef.current?.();});
     };
     document.addEventListener('fullscreenchange', sync);
     return () => {
@@ -100,7 +106,7 @@ export function Garage3D(props: Garage3DProps) {
   }, [expandedFallback]);
 
   useEffect(() => {
-    const frame = requestAnimationFrame(() => redrawRef.current?.());
+    const frame = requestAnimationFrame(() => {redrawRef.current?.();softwareRedrawRef.current?.();});
     return () => cancelAnimationFrame(frame);
   }, [expanded]);
 
@@ -163,12 +169,22 @@ export function Garage3D(props: Garage3DProps) {
       }).catch(error=>{if(!disposed){console.error('Unable to load 3D renderer',error);setAvailable(false);setLoading(false);}});
     },0);});
     return()=>{disposed=true;cancelAnimationFrame(frame);clearTimeout(timer);dispose?.();};
-  }, [props.simulation]);
+  }, [props.simulation,rendererAttempt]);
+
+  useEffect(()=>{
+    if(available||!softwareCanvasRef.current)return;
+    setSoftwareLoading(true);setSoftwareFailed(false);setRenderScale(1);
+    let cancelled=false,dispose:(()=>void)|undefined;const canvas=softwareCanvasRef.current;
+    void import('./softwareRenderer').then(({mountSoftwareRenderer})=>{if(!cancelled)dispose=mountSoftwareRenderer(canvas,propsRef,softwarePickRef,softwareRedrawRef,setSoftwareLoading,setSoftwareFailed,setMetrics);}).catch(error=>{if(!cancelled){console.error('Unable to load software preview',error);setSoftwareFailed(true);setSoftwareLoading(false);}});
+    return()=>{cancelled=true;dispose?.();};
+  },[available,props.simulation]);
+
+  const retryWebGL=()=>{setLoading(true);setAvailable(true);setRendererAttempt(n=>n+1);};
 
   // Redraw at once when a view prop changes (mode, explode, camera, drawers, selection, flight pose).
   const viewKey = JSON.stringify([props.viewMode, props.cutaway, props.explode, props.section ?? -1, props.wireframe, props.isolate, props.hidden, props.parts ? 1 : 0, props.drawers ?? null, props.access??null, props.compartments ?? null, props.flightBound ?? false,props.campusOverview,props.onboardView,props.onboardFov,props.onboardAngle,lightMaster,frontLight,rearLight,leftLight,rightLight,beaconLight,strobeLight,underLight,lightBrightness,nightMode,lightMode,props.environment??null,props.environmentQuality??null]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { redrawRef.current?.(); }, [viewKey, props.camera.yaw, props.camera.pitch, props.camera.zoom, props.selected,props.selectedDetail,props.parts,props.visualEdits,fullResolution]);
+  useEffect(() => { redrawRef.current?.();softwareRedrawRef.current?.(); }, [viewKey, props.camera.yaw, props.camera.pitch, props.camera.zoom, props.selected,props.selectedDetail,props.parts,props.visualEdits,fullResolution]);
 
   // ---------- pointer / touch / keyboard handlers ----------
   const onPointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
@@ -212,7 +228,7 @@ export function Garage3D(props: Garage3DProps) {
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
     drag.current = null;
-    if (!d.moved) pickRef.current?.(e.clientX, e.clientY);
+    if (!d.moved) (available?pickRef:softwarePickRef).current?.(e.clientX, e.clientY);
   };
   const onPointerCancel = (e: PointerEvent<HTMLCanvasElement>) => {
     pointers.current.delete(e.pointerId);
@@ -294,8 +310,11 @@ export function Garage3D(props: Garage3DProps) {
     }}>
       <div className="garage-canvas-wrap garage3d-wrap">
       <canvas
+        key={rendererAttempt}
         ref={canvasRef}
-        tabIndex={0}
+        style={{visibility:available?'visible':'hidden'}}
+        aria-hidden={!available}
+        tabIndex={available?0:-1}
         aria-label={props.flightControls?"Interactive 3D aircraft. Drag to orbit, pinch or focused scroll to zoom. Arrow keys fly the aircraft; zero resets the camera.":"Interactive 3D aircraft. Drag to orbit, pinch or focused scroll to zoom, click a component to select it. Arrow keys rotate, zero resets the camera."}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -305,7 +324,10 @@ export function Garage3D(props: Garage3DProps) {
         onKeyDown={onKeyDown}
       />
       {loading&&available&&<div className="garage-canvas-fallback" role="status">Loading 3D aircraft… Flight controls are available below.</div>}
-      {!available && <div className="garage-canvas-fallback">3D WebGL view unavailable in this browser. The simulation controls and telemetry remain available; onboard views require WebGL.</div>}
+      {!available&&<canvas ref={softwareCanvasRef} tabIndex={0} aria-label="Interactive software-rendered 3D aircraft. Drag to orbit, pinch to zoom, click a component." onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} onLostPointerCapture={()=>{drag.current=null;pointers.current.clear();pinchDist.current=null;}} onKeyDown={onKeyDown}/>}
+      {!available&&softwareLoading&&<div className="garage-canvas-fallback" role="status">Preparing the original aircraft in compatibility mode…</div>}
+      {!available&&softwareFailed&&<div className="garage-canvas-fallback" role="alert">3D graphics could not be initialized. Try the graphics retry button or a WebGL-capable browser.</div>}
+      {!available&&<div className="garage-compatibility-note" role="status"><span>Software 3D · original aircraft · simplified environment{props.flightBound?' / external orbit only':''}</span><button type="button" onClick={retryWebGL}>Retry WebGL</button></div>}
       {!props.flightControls&&<div className="garage-scene-label"><span>Penrose BloodlinkMw</span><small>3D ENGINEERING MODEL · SIMULATION ONLY</small></div>}
       <div className="garage-scene-hint">Drag to orbit · Scroll or pinch to zoom · Click a part</div>
       {!props.flightControls&&utilityControls}

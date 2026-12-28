@@ -12,8 +12,8 @@ type Review={checks:string[];notes:string;disposition:'Not reviewed'|'Review not
 type Design={visualEdits?:VisualEdits;physical?:Physical|null;config?:typeof options;study?:Study;parts:Assembly;scenario:typeof example;reviews:Record<string,Review>};
 type Revision={project:string;revision:number;author:string;saved:string;title:string};
 export function useLaboratory(id:string, reviews:Design['reviews'], replace:(r:Design['reviews'])=>void){
-  const {user}=useAuth();
-  const edit=(user?.username==='admin'&&user.role==='admin')||(user?.username==='dr.majaliwa'&&user.role==='control_director');
+  const {user,developmentMode}=useAuth();
+  const edit=(developmentMode&&user?.id==='development-operator'&&user.role==='admin')||(user?.username==='admin'&&user.role==='admin')||(user?.username==='dr.majaliwa'&&user.role==='control_director');
   const history=useApi<Revision[]>(edit&&id?'/garage?aircraft='+encodeURIComponent(id):null);
   const [parts,setParts]=useState(standard);
   const [visualEdits,setVisualEdits]=useState<VisualEdits>({});
