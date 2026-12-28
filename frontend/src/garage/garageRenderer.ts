@@ -69,8 +69,8 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
     try {
       renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     } catch {
-      setAvailable(false);setLoading(false);
-      return;
+      try { renderer = new THREE.WebGLRenderer({canvas, antialias:false, powerPreference:'low-power', failIfMajorPerformanceCaveat:false}); }
+      catch { setAvailable(false);setLoading(false);return; }
     }
     setAvailable(true);
     const smallDevice=window.matchMedia('(pointer: coarse)').matches||window.innerWidth<820||(navigator.hardwareConcurrency||8)<=4;
@@ -615,7 +615,8 @@ export function mountGarageRenderer(canvas:HTMLCanvasElement,propsRef:{current:G
       if(now-last<intervalTarget-1)return;
       const interval=now-last,dt=Math.min(.1,Math.max(0,interval/1000));last=now;
       const wasDirty=dirty,start=performance.now();
-      dirty=false;lastVisualState=visualState;draw(now,dt);
+      dirty=false;lastVisualState=visualState;
+      try{draw(now,dt);}catch(error){console.error('WebGL aircraft rendering failed',error);contextLost=true;setAvailable(false);setLoading(false);return;}
       // Ignore initial shader construction, idle gaps and edits. Adjust only display resolution.
       if((spinning||worldDriven&&s.phase!=='OFF')&&previousActive&&!wasDirty&&!propsRef.current.fullResolution&&interval<250&&quality.observe(performance.now()-start,interval))resize();
       previousActive=true;

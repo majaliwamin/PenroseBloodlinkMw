@@ -191,3 +191,17 @@ def test_visual_component_overrides_roundtrip(client):
     design['visualEdits'] = {'invalid component key': visual}
     assert client.post(api, headers=headers, json=body).status_code == 422
 
+
+
+def test_development_garage_save_and_read(client, monkeypatch):
+    from app import config, security
+    monkeypatch.setattr(config, "AUTH_MODE", "development")
+    monkeypatch.setattr(security, "AUTH_MODE", "development")
+    part = dict(installed=True, scale=1, x=0, y=0, z=0, angle=0, color="#123456", mass=20)
+    design = dict(parts={k: part for k in PARTS}, reviews={},
+                  scenario=dict(capacity=100, draw=50, duration=20, payload=200))
+    r = client.post("/api/garage", json=dict(title="Development check", aircraft="PB001", base=0, design=design))
+    assert r.status_code == 200, r.text
+    project = r.json()["project"]
+    assert client.get("/api/garage", params={"aircraft": "PB001"}).status_code == 200
+    assert client.get(f"/api/garage/{project}/1").status_code == 200

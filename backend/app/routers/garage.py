@@ -8,6 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from ..database import get_db
+from .. import config
 from ..models import Aircraft
 from ..security import get_current_user
 from ..utils import new_id, now_iso
@@ -17,6 +18,8 @@ PARTS = set("frame arms motors propellers esc battery controller navigation land
 
 
 def editor(user=Depends(get_current_user)):
+    if config.AUTH_MODE == "development" and (user.id, user.username, user.role) == ("development-operator", "developer", "admin"):
+        return user
     if (user.username, user.role) not in {("admin", "admin"), ("dr.majaliwa", "control_director")}:
         raise HTTPException(403, "Garage editor required")
     return user

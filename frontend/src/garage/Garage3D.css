@@ -78,3 +78,5 @@
 .garage-viewport-utilities .garage-service-controls details{max-width:none}
 .garage-viewport-utilities .garage-body-orientation{width:auto;align-self:start;justify-self:start}
 @media(max-width:480px){.garage-reset-view{top:12px;left:8px}}
+
+.garage-compatibility-note{position:absolute;left:12px;top:54px;z-index:4;display:flex;gap:8px;align-items:center;max-width:calc(100% - 30px);padding:5px 8px;background:#142235e8;color:#eef4ff;border:1px solid #7392ad;border-radius:6px;font-size:11px}.garage-compatibility-note button{color:#fff;background:#294661;border:1px solid #809db8;border-radius:4px;padding:4px 7px;cursor:pointer;white-space:nowrap}

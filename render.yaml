@@ -1,5 +1,5 @@
 # Render Blueprint for the Penrose BloodlinkMw DEMO.
-# The service runs a fresh, isolated, read-only DEMO dataset on every start.
+# The service runs a fresh, isolated, writable development DEMO dataset on every start.
 # Real flight commands and real blood transport stay disabled in code.
 services:
   - type: web
@@ -12,6 +12,6 @@ services:
     autoDeploy: true
     envVars:
       - key: AUTH_MODE
-        value: public_demo
+        value: development
       - key: BLOODLINK_SECRET
         generateValue: true
