@@ -59,7 +59,7 @@ export class SoftwareRaster {
     p[j]=(1+p[j+4]/safeW)*w*.5;
     p[j+1]=(1-p[j+5]/safeW)*h*.5;
     p[j+2]=p[j+6]/safeW;
-    if(norm){this.normal.fromBufferAttribute(norm,i).applyMatrix3(this.normalMatrix).normalize();p[j+3]=Math.max(0,this.normal.dot(sun));}
+    if(norm){this.normal.fromBufferAttribute(norm,i).applyMatrix3(this.normalMatrix).normalize();const direct=this.normal.dot(sun);p[j+3]=Math.max(0,colors&&mat.side===THREE.DoubleSide?Math.abs(direct):direct);}
     else p[j+3]=.5;
    }
    const tex=this.texture(mat.map),basic=mat instanceof THREE.MeshBasicMaterial;

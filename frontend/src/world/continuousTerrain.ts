@@ -1,6 +1,6 @@
 /** One continuous ground surface. Only visual detail streams; the earth never arrives in quadrants. */
 import * as THREE from 'three';
-import {CHUNK_SEGMENTS,CHUNK_SIZE_M,WATER_LEVEL_M,sampleTerrain,type RegionProfile} from './terrain';
+import {CHUNK_SEGMENTS,CHUNK_SIZE_M,WATER_LEVEL_M,visualTerrainSample,type RegionProfile} from './terrain';
 
 export const TERRAIN_RECENTER_M=128;
 const DETAIL_STEP=CHUNK_SIZE_M/CHUNK_SEGMENTS;
@@ -19,7 +19,7 @@ export function buildContinuousTerrain(profile:RegionProfile,x:number,z:number){
  const positions=new Float32Array(nx*nz*3),colors=new Float32Array(nx*nz*3),uvs=new Float32Array(nx*nz*2);
  const color=new THREE.Color();
  for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){
-  const wx=xs[i],wz=zs[j],k=j*nx+i,sample=sampleTerrain(profile,wx,wz);
+  const wx=xs[i],wz=zs[j],k=j*nx+i,sample=visualTerrainSample(profile,wx,wz);
   positions[k*3]=wx-center.x;positions[k*3+1]=sample.heightM;positions[k*3+2]=wz-center.z;
   color.setRGB(...sample.color,THREE.SRGBColorSpace);colors.set([color.r,color.g,color.b],k*3);
   // World-anchored UVs survive recentering; 2m photographic material scale.

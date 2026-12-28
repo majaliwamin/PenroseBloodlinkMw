@@ -20,16 +20,28 @@ export class SoftwareWorld {
  private textures;
  private terrainMaterial;private waterMaterial=new THREE.MeshStandardMaterial({color:'#597c83',roughness:.35});
  private materials=createVegetationMaterials();
- constructor(private scale:number,onReady:()=>void){
+ private shadowTexture:THREE.DataTexture;private shadow:THREE.Mesh;
+
+ constructor(private scale:number,private onReady:()=>void){
   this.textures=createGroundTextures(256,1,onReady);
   this.terrainMaterial=new THREE.MeshStandardMaterial({vertexColors:true,map:this.textures.map});
+  // Contact cue only; the existing landing gear and physics are unchanged.
+  const size=64,pixels=new Uint8Array(size*size*4);
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+   const r=Math.hypot((x+.5)/size*2-1,(y+.5)/size*2-1);
+   pixels[(y*size+x)*4+3]=Math.round(255*Math.max(0,1-r)**2);
+  }
+  this.shadowTexture=new THREE.DataTexture(pixels,size,size,THREE.RGBAFormat);this.shadowTexture.needsUpdate=true;
+  const shadowGeometry=new THREE.PlaneGeometry(2.8,2.8);shadowGeometry.rotateX(-Math.PI/2);
+  this.shadow=new THREE.Mesh(shadowGeometry,new THREE.MeshBasicMaterial({map:this.shadowTexture,transparent:true,opacity:.6,depthWrite:false,side:THREE.DoubleSide}));
+  this.group.add(this.shadow);
   this.group.name='Software continuous world';this.group.scale.setScalar(scale);this.group.add(this.detail);
  }
  private clearDetail(){for(const v of this.vegetation)v.dispose();this.vegetation=[];this.detail.clear();this.detailKey='';}
  private clear(){this.clearDetail();for(const m of [this.terrain,this.campus,this.water])if(m){this.group.remove(m);m.geometry.dispose();}
   if(this.campus)(this.campus.material as THREE.Material).dispose();
   this.terrain=this.campus=this.water=null;this.centerKey='';this.buildings=0;}
- update(settings:EnvironmentSettings|undefined,x:number,z:number,now:number,report?: (s:EnvironmentStats)=>void){
+ update(settings:EnvironmentSettings|undefined,x:number,z:number,now:number,report?: (s:EnvironmentStats)=>void,altitudeM=0){
   this.group.visible=Boolean(settings?.enabled);
   if(!settings?.enabled)return null;
   const key=[settings.locationId,settings.lat,settings.lng,settings.kind].join('|');
@@ -40,7 +52,7 @@ export class SoftwareWorld {
    const terrain=new THREE.Mesh(next.geometry,this.terrainMaterial);terrain.position.set(next.center.x,0,next.center.z);
    if(this.terrain){this.group.remove(this.terrain);this.terrain.geometry.dispose();}
    this.terrain=terrain;this.group.add(terrain);
-   if(!this.campus&&profile.campus){const m=completeCampusMesh(profile);this.campus=m.mesh;this.buildings=m.buildings;if(this.campus)this.group.add(this.campus);}
+   if(!this.campus&&profile.campus){const m=completeCampusMesh(profile,this.onReady);this.campus=m.mesh;this.buildings=m.buildings;if(this.campus)this.group.add(this.campus);}
    if(!this.water){const water=continuousWaterGeometry(profile);if(water){this.water=new THREE.Mesh(water,this.waterMaterial);this.group.add(this.water);}}
    this.water?.position.copy(terrain.position);this.centerKey=centerKey;this.rebuilds++;this.lastMs=performance.now()-started;
   }
@@ -58,7 +70,11 @@ export class SoftwareWorld {
   }
   const groundM=profile.campus&&campusCoverage(x,z)?terrainHeightAt(profile,x,z):Math.max(WATER_LEVEL_M,terrainHeightAt(profile,x,z));
   if(report&&now-this.lastStats>500){this.lastStats=now;report({chunksLoaded:this.vegetation.length,chunksPending:0,chunksBuilt:this.rebuilds,chunksDisposed:Math.max(0,this.rebuilds-1),trees:this.vegetation.reduce((n,v)=>n+v.trees,0),grassTufts:0,quality:'Low',buildings:this.buildings,lastChunkMs:this.lastMs,originX:0,originZ:0,groundM,geo:localToGeo({lat:settings.lat,lng:settings.lng},x,z),locationLabel:settings.label,weatherLabel:weatherPreset(settings.weatherId).label,profileKind:settings.kind});}
+  this.shadow.position.set(x,groundM+(profile.campus?campusPadLift(x,z,true):0)+.015,z);
+  this.shadow.scale.setScalar(1+Math.min(3,Math.max(0,altitudeM))*.13);
+  (this.shadow.material as THREE.MeshBasicMaterial).opacity=.65*Math.exp(-Math.max(0,altitudeM)/2.5);
+  this.shadow.visible=altitudeM<12;
   return (groundM+(profile.campus?campusPadLift(x,z):0))*this.scale;
  }
- dispose(){this.clear();this.textures.dispose();this.terrainMaterial.dispose();this.waterMaterial.dispose();this.materials.bark.dispose();this.materials.foliage.dispose();}
+ dispose(){this.clear();this.shadow.geometry.dispose();(this.shadow.material as THREE.Material).dispose();this.shadowTexture.dispose();this.textures.dispose();this.terrainMaterial.dispose();this.waterMaterial.dispose();this.materials.bark.dispose();this.materials.foliage.dispose();}
 }

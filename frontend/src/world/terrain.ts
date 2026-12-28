@@ -318,6 +318,41 @@ function scaleColor(c: readonly [number, number, number], factor: number): [numb
   return [clamp(c[0] * factor, 0, 1), clamp(c[1] * factor, 0, 1), clamp(c[2] * factor, 0, 1)];
 }
 
+/** Colour-only mapped ground, also used by the fast surface builder. */
+function campusSurfaceColor(profile:RegionProfile,x:number,z:number,micro:number):[number,number,number]{
+ const s=profile.seed;
+ const land=campusLanduse(x,z);
+ const cover=fbm(x/35+11,z/35-17,s+337,3);
+ const grass: [number,number,number]=[.40,.50,.23],soil: [number,number,number]=[.59,.40,.29];
+ const wear=smoothstep(.34,.67,cover);
+ let color=scaleColor(blendColor(grass,soil,wear*(land==='residential'?.86:.48)),micro);
+ if(land==='pitch')color=scaleColor(blendColor([.39,.51,.24],[.62,.49,.32],wear*.65),micro);
+ if(land==='industrial')color=scaleColor(blendColor([.52,.51,.45],soil,wear*.5),micro);
+ return color;
+}
+/** Same DEM and 8m height grid; no redundant procedural elevation where the
+ * DEM blend is exactly one. This is exclusively a rendering optimization. */
+export function visualHeightAt(profile:RegionProfile,x:number,z:number):number{
+ return profile.campus&&campusCoverage(x-100,z-100)&&campusCoverage(x+100,z+100)?campusTerrain(x,z,0):heightAt(profile,x,z);
+}
+export function visualTerrainSample(profile:RegionProfile,x:number,z:number){
+ if(!profile.campus||!campusCoverage(x,z))return sampleTerrain(profile,x,z);
+ const s=profile.seed,micro=.8+.4*fbm(x/18,z/18,s+211,2);
+ const macro=.93+.14*fbm(x/320+7,z/320+11,s+263,3),speckle=.93+.14*valueNoise(x/7.5,z/7.5,s+219);
+ return {heightM:visualHeightAt(profile,x,z),color:scaleColor(campusSurfaceColor(profile,x,z,micro),macro*speckle)};
+}
+/** Exact triangle interpolation with memoized visual samples. */
+export function createVisualHeightSampler(profile:RegionProfile){
+ const heights=new Map<string,number>(),step=CHUNK_SIZE_M/CHUNK_SEGMENTS;
+ const sample=(x:number,z:number)=>{const key=x+','+z;let value=heights.get(key);if(value===undefined){value=visualHeightAt(profile,x*step,z*step);heights.set(key,value);}return value;};
+ return (x:number,z:number)=>{
+  const gx=Math.floor(x/step),gz=Math.floor(z/step),tx=x/step-gx,tz=z/step-gz;
+  const a=sample(gx,gz),b=sample(gx+1,gz),c=sample(gx,gz+1);
+  if(tx+tz<=1)return a+(b-a)*tx+(c-a)*tz;
+  const d=sample(gx+1,gz+1);return d+(c-d)*(1-tx)+(b-d)*(1-tz);
+ };
+}
+
 export function sampleTerrain(profile: RegionProfile, x: number, z: number): TerrainSample {
   const s = profile.seed;
   const heightM = heightAt(profile, x, z);
@@ -404,16 +439,7 @@ export function sampleTerrain(profile: RegionProfile, x: number, z: number): Ter
 
   // Map-derived land-use colours with irregular lateritic soil and grass.
   // Surface appearance only; neither elevation nor aircraft physics is changed.
-  if(mapped){
-    const land=campusLanduse(x,z);
-    const cover=fbm(x/35+11,z/35-17,s+337,3);
-    const grass: [number,number,number]=[.40,.50,.23];
-    const soil: [number,number,number]=[.59,.40,.29];
-    const wear=smoothstep(.34,.67,cover);
-    color=scaleColor(blendColor(grass,soil,wear*(land==='residential'?.86:.48)),micro);
-    if(land==='pitch')color=scaleColor(blendColor([.39,.51,.24],[.62,.49,.32],wear*.65),micro);
-    if(land==='industrial')color=scaleColor(blendColor([.52,.51,.45],soil,wear*.5),micro);
-  }
+  if(mapped)color=campusSurfaceColor(profile,x,z,micro);
   // Subtle large-scale colour variation avoids a flat uniform surface.
   const macro = 0.93 + 0.14 * fbm(x / 320 + 7, z / 320 + 11, s + 263, 3);
   const speckle = 0.93 + 0.14 * valueNoise(x / 7.5, z / 7.5, s + 219);
