@@ -1,3 +1,4 @@
+import {campusLanduse} from "./campusLanduse";
 /**
  * Deterministic batched broadleaf vegetation for the Bloodlink natural world.
  *
@@ -222,11 +223,11 @@ export function campusVegetationChunk(
   let trees = 0;
   const gridStep = quality.id === 'Low' ? 20 : 15;
   const maxTrees = quality.id === 'Low' ? 24 : quality.id === 'Medium' ? 36 : 48;
-  for (let z = Math.max(-110, Math.ceil(startZ / gridStep) * gridStep); z < Math.min(endZ, 125); z += gridStep) {
-    for (let x = Math.max(-75, Math.ceil(startX / gridStep) * gridStep); x < Math.min(endX, 180); x += gridStep) {
+  for (let z = Math.ceil(startZ / gridStep) * gridStep; z < endZ; z += gridStep) {
+    for (let x = Math.ceil(startX / gridStep) * gridStep; x < endX; x += gridStep) {
       if (trees >= maxTrees) break;
       if (x < startX || x >= endX || z < startZ || z >= endZ) continue;
-      if (!campusClearOfStructures(x, z, 4) || campusRoadDistance(x, z) < 3.5) continue;
+      if (!campusCoverage(x,z)||campusLanduse(x,z)==='pitch'||campusLanduse(x,z)==='industrial'||!campusClearOfStructures(x, z, 4) || campusRoadDistance(x, z) < 3.5) continue;
       if (segmentDistance(x, z, [0, 0], [MUST_ARRIVAL.x, MUST_ARRIVAL.z]) < 10) continue;
       if (Math.hypot(x, z) < MUST_PAD_RADIUS + 4 || Math.hypot(x - MUST_ARRIVAL.x, z - MUST_ARRIVAL.z) < MUST_PAD_RADIUS + 4) continue;
       const rand = rngFor(x, z, 613);
@@ -238,6 +239,7 @@ export function campusVegetationChunk(
       trees += 1;
     }
   }
+  if(!trees&&!campusCoverage(startX+CHUNK_SIZE_M/2,startZ+CHUNK_SIZE_M/2))return regionalVegetationChunk(profile,startX,startZ,quality,materials);
   return finalize(bark, foliage, materials, trees);
 }
 

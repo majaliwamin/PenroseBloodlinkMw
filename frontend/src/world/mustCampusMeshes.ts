@@ -4,8 +4,8 @@ import { CHUNK_SIZE_M, terrainHeightAt, type RegionProfile } from './terrain';
 
 type P = [number,number,number];
 /** A single batched vertex-coloured mesh for all map objects owned by a terrain chunk. */
-export function campusChunkMesh(profile:RegionProfile,startX:number,startZ:number):{mesh:THREE.Mesh|null;buildings:number}{
-  const size=CHUNK_SIZE_M,endX=startX+size,endZ=startZ+size;
+export function campusChunkMesh(profile:RegionProfile,startX:number,startZ:number,size=CHUNK_SIZE_M):{mesh:THREE.Mesh|null;buildings:number}{
+  const endX=startX+size,endZ=startZ+size;
   const owns=(x:number,z:number)=>x>=startX&&x<endX&&z>=startZ&&z<endZ;
   const ground=(x:number,z:number)=>terrainHeightAt(profile,x,z);
   const vertices:number[]=[],colors:number[]=[];
@@ -176,4 +176,12 @@ export function campusChunkMesh(profile:RegionProfile,startX:number,startZ:numbe
   const material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.92,side:THREE.DoubleSide});
   const mesh=new THREE.Mesh(geometry,material);mesh.name='Mapped MUST campus and virtual pads';
   return {mesh,buildings};
+}
+
+/** One mapped campus, all roads, buildings and training pads, committed before first display. */
+export function completeCampusMesh(profile:RegionProfile){
+  const minX=Math.floor(Math.min(0,...CAMPUS_BUILDINGS.map(b=>b.minX),...CAMPUS_ROADS.map(r=>r.minX))/CHUNK_SIZE_M)*CHUNK_SIZE_M;
+  const minZ=Math.floor(Math.min(0,...CAMPUS_BUILDINGS.map(b=>b.minZ),...CAMPUS_ROADS.map(r=>r.minZ))/CHUNK_SIZE_M)*CHUNK_SIZE_M;
+  const size=Math.ceil(Math.max(...CAMPUS_BUILDINGS.map(b=>b.maxX-minX),...CAMPUS_BUILDINGS.map(b=>b.maxZ-minZ),...CAMPUS_ROADS.map(r=>r.maxX-minX),...CAMPUS_ROADS.map(r=>r.maxZ-minZ),MUST_ARRIVAL.x-minX+20,MUST_ARRIVAL.z-minZ+20)/CHUNK_SIZE_M)*CHUNK_SIZE_M;
+  const result=campusChunkMesh(profile,minX,minZ,size);if(result.mesh)result.mesh.position.set(minX,0,minZ);return result;
 }
